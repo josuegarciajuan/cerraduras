@@ -1783,6 +1783,10 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   (`/etc/cerraduras/zigbee-dev-map.json`). La polaridad se detecta con F95.
 - **Diagnóstico**: `bin/occupancy-replay.php --file=… --room=… --policy=v1|v2`
   repite el algoritmo sobre el corpus exportado, sin tocar BD ni MQTT.
+- **Consulta directa**: probada en oficina (2026-11-16). La orden
+  `manuSpecificTuya.dataQuery` se entrega (`status=OK`) pero el radar **no
+  responde**: solo emite DP 104. Con objetivo presente deja de emitir DP1 y DP9.
+  Ver `docs/hardware/radar-query-test-f139.md`. No se usa para decidir.
 - **Verificación**: units `PresenceEventIngestPolicyTest`,
   `PresenceCaptureWindowTest`, `StandardOccupancyV2Test`, `DeviceMapFileTest` y
   BLOCK 107. Prueba física en oficina pendiente.
