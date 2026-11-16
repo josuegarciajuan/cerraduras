@@ -129,8 +129,6 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ':llres' => $session->lightLastResult,
             ':rhealth' => $session->radarHealth,
             ':usince' => $session->uncertainSince,
-            ':lpmk'  => $session->lastPresenceMarker,
-            ':lact'  => $session->lastActivityAt,
         ]);
     }
 
@@ -250,6 +248,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ':llres' => $session->lightLastResult,
             ':rhealth' => $session->radarHealth,
             ':usince' => $session->uncertainSince,
+            ':lpmk'  => $session->lastPresenceMarker,
+            ':lact'  => $session->lastActivityAt,
         ]);
     }
 
