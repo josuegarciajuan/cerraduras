@@ -56,12 +56,25 @@ final class StandardOccupancyPolicy
     public const REASON_UNCERTAIN               = 'occupancy_uncertain';
     public const REASON_DOOR_CLOSED_UNKNOWN     = 'door_closed_presence_unknown';
 
+    // F139 (v2): evidencia dentro de la ventana de cortesía.
+    public const REASON_ACTIVITY_IN_WINDOW      = 'activity_in_courtesy_window';
+    public const REASON_EXIT_WATCH              = 'exit_watch_pending';
+    public const REASON_GHOST_IGNORED           = 'ghost_presence_ignored';
+    public const REASON_GHOST_SUSTAINED         = 'ghost_presence_sustained';
+    public const REASON_REVERTED                = 'occupancy_reverted';
+    public const REASON_UNCERTAIN_RESOLVED      = 'uncertain_resolved_by_silence';
+    public const REASON_RADAR_GAP               = 'radar_gap_invalidates_window';
+
     /**
      * @param array<string,mixed> $in
      * @return array<string,mixed>
      */
     public static function decide(array $in): array
     {
+        if (self::isV2($in)) {
+            return self::decideV2($in);
+        }
+
         $state = self::normalizeState((string) ($in['state'] ?? ''));
         $presence = self::normalizePresence((string) ($in['presence'] ?? ''));
         $sensor = strtoupper((string) ($in['sensor'] ?? ''));
@@ -254,6 +267,10 @@ final class StandardOccupancyPolicy
      */
     public static function resolve(array $in): array
     {
+        if (self::isV2($in)) {
+            return self::resolveV2($in);
+        }
+
         $state = self::normalizeState((string) ($in['state'] ?? ''));
         $presence = self::normalizePresence((string) ($in['presence'] ?? ''));
         $door = strtoupper((string) ($in['door_state'] ?? IotSession::DOOR_UNKNOWN));
@@ -370,6 +387,457 @@ final class StandardOccupancyPolicy
 
         $out['light'] = self::LIGHT_ON;
         return $out;
+    }
+
+    /**
+     * F139 — decisión v2: evidencia por ciclo de puerta y ventana de cortesía.
+     *
+     * Diferencias con v1 (F138):
+     *   - el cierre abre una ventana de vigilancia en lugar de vaciar por silencio;
+     *   - la actividad de toda la ventana cuenta, no solo el estado al cerrar;
+     *   - un fantasma en una sala vacía sin puerta no pasa a UNCERTAIN ni enciende;
+     *   - salir de VACANT confirmado es reversible dentro de una ventana.
+     *
+     * @param array<string,mixed> $in
+     * @return array<string,mixed>
+     */
+    private static function decideV2(array $in): array
+    {
+        $state = self::normalizeState((string) ($in['state'] ?? ''));
+        $presence = self::normalizePresence((string) ($in['presence'] ?? ''));
+        $sensor = strtoupper((string) ($in['sensor'] ?? ''));
+        $value = strtoupper((string) ($in['value'] ?? ''));
+        $door = strtoupper((string) ($in['door_state'] ?? IotSession::DOOR_UNKNOWN));
+        $cycle = strtolower((string) ($in['cycle_kind'] ?? ''));
+        $now = (int) ($in['now_ms'] ?? 0);
+        $entryWindow = max(1000, (int) ($in['entry_window_ms'] ?? 30000));
+        $exitWatch = max(5000, (int) ($in['exit_watch_ms'] ?? 90000));
+        $revertWindow = max(1000, (int) ($in['revert_window_ms'] ?? 300000));
+        $ghostSustain = max(1000, (int) ($in['ghost_sustain_ms'] ?? 20000));
+        $exitCycleMax = max(5000, (int) ($in['exit_cycle_max_ms'] ?? 30000));
+        $activeStay = (bool) ($in['active_stay'] ?? false);
+        $doorOpen = $door === IotSession::DOOR_OPEN;
+        $recentOpen = (bool) ($in['recent_open'] ?? false);
+        $entryConfirmed = (bool) ($in['entry_confirmed'] ?? false);
+        $isRepeat = (bool) ($in['is_repeat'] ?? false);
+        $lastCloseMs = self::nullableInt($in['last_close_ms'] ?? null);
+        $lastOpenMs = self::nullableInt($in['last_open_ms'] ?? null);
+        $lastActivityMs = self::nullableInt($in['last_activity_ms'] ?? null);
+        $vacatedMs = self::nullableInt($in['vacated_ms'] ?? null);
+        $ghostSince = self::nullableInt($in['ghost_since_ms'] ?? null);
+        $hasContext = $activeStay || $recentOpen || $doorOpen;
+
+        $out = self::base($state, $presence, $cycle, $in);
+        $out['light'] = self::LIGHT_NONE;
+        $out['reason'] = null;
+        $out['confirmed_entry'] = false;
+        $out['confirmed_exit'] = false;
+        $out['vacated_ms'] = $vacatedMs;
+        $out['ghost_since_ms'] = $ghostSince;
+
+        if ($sensor === PresenceEvent::SENSOR_PROXIMITY) {
+            if ($value === PresenceEvent::VALUE_OPEN) {
+                $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY, self::STATE_DOOR_OPEN], true)
+                    ? self::CYCLE_EXIT : self::CYCLE_ENTRY;
+                $out['state'] = self::STATE_DOOR_OPEN;
+                $out['door_state'] = IotSession::DOOR_OPEN;
+                $out['cycle_kind'] = $cycle;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['entry_deadline_ms'] = null;
+                $out['vacancy_deadline_ms'] = null;
+                $out['uncertain_since_ms'] = null;
+                $out['ghost_since_ms'] = null;
+                $out['reason'] = self::REASON_DOOR_OPEN;
+                return $out;
+            }
+            if ($value === PresenceEvent::VALUE_CLOSED) {
+                $out['door_state'] = IotSession::DOOR_CLOSED;
+                $wasOpen = $state === self::STATE_DOOR_OPEN || $state === self::STATE_ACCESS_PENDING;
+                $exitCycle = $cycle === self::CYCLE_EXIT || $state === self::STATE_EXIT_VERIFY;
+
+                if ($presence === IotSession::PRESENCE_PRESENT) {
+                    // Presencia ya conocida: la entrada se consolida; si el
+                    // ciclo era de salida se mantiene una ventana corta.
+                    $out['state'] = self::STATE_OCCUPIED;
+                    $out['cycle_kind'] = $exitCycle ? self::CYCLE_EXIT : null;
+                    $out['entry_deadline_ms'] = null;
+                    $out['vacancy_deadline_ms'] = null;
+                    $out['light'] = self::LIGHT_CANCEL_OFF;
+                    $out['confirmed_entry'] = !$entryConfirmed;
+                    $out['reason'] = self::REASON_DOOR_CLOSED;
+                    return $out;
+                }
+
+                if ($exitCycle || $state === self::STATE_OCCUPIED) {
+                    // Ventana de cortesía: alguien puede haber salido. Solo se
+                    // vaciará si no aparece actividad en toda la ventana.
+                    $out['state'] = self::STATE_EXIT_VERIFY;
+                    $out['vacancy_deadline_ms'] = $now + $exitWatch;
+                    $out['entry_deadline_ms'] = null;
+                    $out['light'] = $recentOpen ? self::LIGHT_ON : self::LIGHT_CANCEL_OFF;
+                    $out['reason'] = self::REASON_EXIT_WATCH;
+                    return $out;
+                }
+
+                // Evidencia de entrada: cualquier actividad entre la apertura y
+                // el cierre, aunque el estado ya haya vuelto a ABSENT (entrada
+                // rápida). Sin ella se espera la ventana de cortesía.
+                $entryEvidence = $lastActivityMs !== null
+                    && (($lastOpenMs !== null && $lastActivityMs >= $lastOpenMs)
+                        || ($lastCloseMs !== null && $lastActivityMs >= ($lastCloseMs - 2000)));
+                if ($entryEvidence && !$exitCycle) {
+                    $out['state'] = self::STATE_OCCUPIED;
+                    $out['entry_deadline_ms'] = null;
+                    $out['vacancy_deadline_ms'] = null;
+                    $out['light'] = self::LIGHT_CANCEL_OFF;
+                    $out['confirmed_entry'] = !$entryConfirmed;
+                    $out['reason'] = self::REASON_ACTIVITY_IN_WINDOW;
+                    return $out;
+                }
+
+                if ($wasOpen || $state === self::STATE_ENTRY_VERIFY) {
+                    // Posible entrada: se espera la ventana completa antes de
+                    // concluir que no entró nadie.
+                    $out['state'] = self::STATE_ENTRY_VERIFY;
+                    $out['entry_deadline_ms'] = $now + $entryWindow;
+                    $out['vacancy_deadline_ms'] = null;
+                    $out['light'] = self::LIGHT_ON;
+                    $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
+                    return $out;
+                }
+
+                return $out;
+            }
+        }
+
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE) {
+            if ($value === PresenceEvent::VALUE_PRESENT) {
+                $out['presence'] = IotSession::PRESENCE_PRESENT;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['ghost_since_ms'] = null;
+
+                if ($state === self::STATE_VACANT_CONFIRMED) {
+                    $revertible = $vacatedMs !== null && ($now - $vacatedMs) <= $revertWindow;
+                    if ($revertible || $doorOpen || $recentOpen) {
+                        $out['state'] = self::STATE_OCCUPIED;
+                        $out['entry_deadline_ms'] = null;
+                        $out['vacancy_deadline_ms'] = null;
+                        $out['uncertain_since_ms'] = null;
+                        $out['confirmed_entry'] = !$entryConfirmed;
+                        $out['reason'] = $revertible ? self::REASON_REVERTED : self::REASON_PRESENT;
+                        return $out;
+                    }
+                    // Fantasma: sin puerta ni ventana de reversión no se enciende
+                    // ni se protege. Se ignora, salvo que se sostenga.
+                    $since = $ghostSince ?? $now;
+                    $out['ghost_since_ms'] = $since;
+                    if ($now - $since < $ghostSustain) {
+                        $out['state'] = self::STATE_VACANT_CONFIRMED;
+                        $out['light'] = self::LIGHT_OFF;
+                        $out['reason'] = self::REASON_GHOST_IGNORED;
+                        return $out;
+                    }
+                    $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                    $out['uncertain_since_ms'] = $now;
+                    $out['light'] = self::LIGHT_ON;
+                    $out['reason'] = self::REASON_GHOST_SUSTAINED;
+                    return $out;
+                }
+
+                if ($isRepeat || $presence === IotSession::PRESENCE_PRESENT) {
+                    if (in_array($state, [
+                        self::STATE_OCCUPIED,
+                        self::STATE_DOOR_OPEN,
+                        self::STATE_ENTRY_VERIFY,
+                        self::STATE_EXIT_VERIFY,
+                        self::STATE_ACCESS_PENDING,
+                    ], true)) {
+                        $out['reason'] = self::REASON_HEARTBEAT;
+                        return $out;
+                    }
+                }
+
+                if ($state === self::STATE_DOOR_OPEN) {
+                    $out['reason'] = self::REASON_PRESENT_THRESHOLD;
+                    return $out;
+                }
+
+                if (in_array($state, [
+                    self::STATE_ENTRY_VERIFY,
+                    self::STATE_EXIT_VERIFY,
+                    self::STATE_ACCESS_PENDING,
+                    self::STATE_OCCUPIED,
+                    self::STATE_OCCUPANCY_UNCERTAIN,
+                ], true) || $hasContext) {
+                    $out['state'] = self::STATE_OCCUPIED;
+                    $out['entry_deadline_ms'] = null;
+                    $out['vacancy_deadline_ms'] = null;
+                    $out['uncertain_since_ms'] = null;
+                    $out['cycle_kind'] = null;
+                    $out['confirmed_entry'] = !$entryConfirmed;
+                    $out['reason'] = self::REASON_PRESENT;
+                    return $out;
+                }
+
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_PRESENT_WITHOUT_CONTEXT;
+                return $out;
+            }
+
+            if ($value === PresenceEvent::VALUE_ABSENT) {
+                $out['presence'] = IotSession::PRESENCE_ABSENT;
+                if ($isRepeat || $presence === IotSession::PRESENCE_ABSENT) {
+                    if (in_array($state, [
+                        self::STATE_OCCUPIED,
+                        self::STATE_ENTRY_VERIFY,
+                        self::STATE_EXIT_VERIFY,
+                        self::STATE_DOOR_OPEN,
+                    ], true)) {
+                        $out['light'] = self::LIGHT_ON;
+                    }
+                    $out['reason'] = self::REASON_HEARTBEAT;
+                    return $out;
+                }
+
+                if ($state === self::STATE_VACANT_CONFIRMED) {
+                    $out['light'] = self::LIGHT_OFF;
+                    return $out;
+                }
+
+                if ($state === self::STATE_ACCESS_PENDING || $state === self::STATE_ENTRY_VERIFY) {
+                    $out['state'] = self::STATE_ENTRY_VERIFY;
+                    $out['entry_deadline_ms'] = $out['entry_deadline_ms'] ?? ($now + $entryWindow);
+                    $out['light'] = self::LIGHT_ON;
+                    $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
+                    return $out;
+                }
+
+                if ($state === self::STATE_DOOR_OPEN) {
+                    $out['light'] = self::LIGHT_ON;
+                    return $out;
+                }
+
+                if ($state === self::STATE_EXIT_VERIFY) {
+                    $out['light'] = self::LIGHT_ON;
+                    return $out;
+                }
+
+                if ($state === self::STATE_OCCUPIED) {
+                    $sinceClose = $lastCloseMs !== null ? ($now - $lastCloseMs) : PHP_INT_MAX;
+                    if ($cycle === self::CYCLE_EXIT && $sinceClose <= $exitCycleMax) {
+                        $out['state'] = self::STATE_EXIT_VERIFY;
+                        $out['vacancy_deadline_ms'] = $lastCloseMs !== null
+                            ? $lastCloseMs + $exitWatch
+                            : $now + $exitWatch;
+                        $out['light'] = self::LIGHT_ON;
+                        $out['reason'] = self::REASON_EXIT_CONFIRMED;
+                        return $out;
+                    }
+                    // Sin ciclo: no se vacía. Puede ser una persona inmóvil.
+                    $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                    $out['uncertain_since_ms'] = $now;
+                    $out['light'] = self::LIGHT_ON;
+                    $out['reason'] = self::REASON_ABSENCE_NO_CYCLE;
+                    return $out;
+                }
+
+                $out['light'] = self::LIGHT_ON;
+                return $out;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * F139 — resolución de plazos v2.
+     *
+     * @param array<string,mixed> $in
+     * @return array<string,mixed>
+     */
+    private static function resolveV2(array $in): array
+    {
+        $state = self::normalizeState((string) ($in['state'] ?? ''));
+        $presence = self::normalizePresence((string) ($in['presence'] ?? ''));
+        $door = strtoupper((string) ($in['door_state'] ?? IotSession::DOOR_UNKNOWN));
+        $health = strtolower((string) ($in['radar_health'] ?? self::HEALTH_UNAVAILABLE));
+        $now = (int) ($in['now_ms'] ?? 0);
+        $entryDue = self::nullableInt($in['entry_deadline_ms'] ?? null);
+        $vacancyDue = self::nullableInt($in['vacancy_deadline_ms'] ?? null);
+        $uncertainSince = self::nullableInt($in['uncertain_since_ms'] ?? null);
+        $entryConfirmed = (bool) ($in['entry_confirmed'] ?? false);
+        $cycle = strtolower((string) ($in['cycle_kind'] ?? ''));
+        $activeStay = (bool) ($in['active_stay'] ?? false);
+        $recentOpen = (bool) ($in['recent_open'] ?? false);
+        $lastCloseMs = self::nullableInt($in['last_close_ms'] ?? null);
+        $lastActivityMs = self::nullableInt($in['last_activity_ms'] ?? null);
+        $vacatedMs = self::nullableInt($in['vacated_ms'] ?? null);
+        $grace = max(0, (int) ($in['close_grace_ms'] ?? 3000));
+        $uncertainResolve = max(60000, (int) ($in['uncertain_resolve_ms'] ?? 600000));
+        $hasContext = $activeStay || $recentOpen || $door === IotSession::DOOR_OPEN;
+
+        $out = self::base($state, $presence, $cycle, $in);
+        $out['light'] = self::LIGHT_NONE;
+        $out['reason'] = null;
+        $out['confirmed_entry'] = false;
+        $out['confirmed_exit'] = false;
+        $out['vacated_ms'] = $vacatedMs;
+        $out['ghost_since_ms'] = self::nullableInt($in['ghost_since_ms'] ?? null);
+
+        // Actividad posterior al cierre (ignorando el margen del que sale).
+        $activityAfterClose = $lastActivityMs !== null
+            && $lastCloseMs !== null
+            && $lastActivityMs >= ($lastCloseMs + $grace);
+
+        if ($state === self::STATE_ENTRY_VERIFY) {
+            if ($entryDue === null || $now < $entryDue) {
+                $out['light'] = self::LIGHT_ON;
+                return $out;
+            }
+            if ($presence === IotSession::PRESENCE_PRESENT) {
+                $out['state'] = self::STATE_OCCUPIED;
+                $out['entry_deadline_ms'] = null;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['confirmed_entry'] = !$entryConfirmed;
+                $out['reason'] = self::REASON_PRESENT;
+                return $out;
+            }
+            if ($activityAfterClose) {
+                $out['state'] = self::STATE_OCCUPIED;
+                $out['entry_deadline_ms'] = null;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['confirmed_entry'] = !$entryConfirmed;
+                $out['reason'] = self::REASON_ACTIVITY_IN_WINDOW;
+                return $out;
+            }
+            if ($health !== self::HEALTH_OK) {
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = $health === self::HEALTH_STALE ? self::REASON_RADAR_STALE : self::REASON_RADAR_GAP;
+                return $out;
+            }
+            if ($door !== IotSession::DOOR_CLOSED) {
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_UNCERTAIN;
+                return $out;
+            }
+            $out['state'] = self::STATE_VACANT_CONFIRMED;
+            $out['entry_deadline_ms'] = null;
+            $out['vacancy_deadline_ms'] = null;
+            $out['light'] = self::LIGHT_OFF;
+            $out['vacated_ms'] = $now;
+            $out['reason'] = self::REASON_ENTRY_TIMEOUT;
+            return $out;
+        }
+
+        if ($state === self::STATE_EXIT_VERIFY) {
+            if ($vacancyDue === null || $now < $vacancyDue) {
+                $out['light'] = self::LIGHT_ON;
+                return $out;
+            }
+            if ($presence === IotSession::PRESENCE_PRESENT) {
+                $out['state'] = self::STATE_OCCUPIED;
+                $out['vacancy_deadline_ms'] = null;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['reason'] = self::REASON_PRESENT;
+                return $out;
+            }
+            if ($activityAfterClose) {
+                // Hubo alguien después de cerrar: se queda dentro.
+                $out['state'] = self::STATE_OCCUPIED;
+                $out['vacancy_deadline_ms'] = null;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['reason'] = self::REASON_ACTIVITY_IN_WINDOW;
+                return $out;
+            }
+            if ($health !== self::HEALTH_OK) {
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = $health === self::HEALTH_STALE ? self::REASON_RADAR_STALE : self::REASON_RADAR_GAP;
+                return $out;
+            }
+            if ($door !== IotSession::DOOR_CLOSED) {
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_UNCERTAIN;
+                return $out;
+            }
+            $out['state'] = self::STATE_VACANT_CONFIRMED;
+            $out['entry_deadline_ms'] = null;
+            $out['vacancy_deadline_ms'] = null;
+            $out['light'] = self::LIGHT_OFF;
+            $out['confirmed_exit'] = true;
+            $out['vacated_ms'] = $now;
+            $out['reason'] = self::REASON_EXIT_CONFIRMED;
+            return $out;
+        }
+
+        if ($state === self::STATE_OCCUPANCY_UNCERTAIN) {
+            if ($presence === IotSession::PRESENCE_PRESENT && $hasContext) {
+                $out['state'] = self::STATE_OCCUPIED;
+                $out['uncertain_since_ms'] = null;
+                $out['light'] = self::LIGHT_CANCEL_OFF;
+                $out['confirmed_entry'] = !$entryConfirmed;
+                $out['reason'] = self::REASON_PRESENT;
+                return $out;
+            }
+            $since = $uncertainSince ?? $lastActivityMs;
+            if ($health === self::HEALTH_OK
+                && $door === IotSession::DOOR_CLOSED
+                && $since !== null
+                && ($now - $since) >= $uncertainResolve
+                && $presence !== IotSession::PRESENCE_PRESENT
+            ) {
+                $out['state'] = self::STATE_VACANT_CONFIRMED;
+                $out['uncertain_since_ms'] = null;
+                $out['light'] = self::LIGHT_OFF;
+                $out['vacated_ms'] = $now;
+                $out['reason'] = self::REASON_UNCERTAIN_RESOLVED;
+                return $out;
+            }
+            $out['light'] = self::LIGHT_ON;
+            $out['reason'] = self::REASON_UNCERTAIN;
+            return $out;
+        }
+
+        if ($state === self::STATE_OCCUPIED) {
+            if ($health !== self::HEALTH_OK) {
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_RADAR_STALE;
+                return $out;
+            }
+            $out['light'] = self::LIGHT_CANCEL_OFF;
+            return $out;
+        }
+
+        if ($state === self::STATE_DOOR_OPEN) {
+            $out['light'] = self::LIGHT_ON;
+            return $out;
+        }
+
+        if ($state === self::STATE_VACANT_CONFIRMED) {
+            $out['light'] = self::LIGHT_OFF;
+            $out['reason'] = self::REASON_ENTRY_TIMEOUT;
+            return $out;
+        }
+
+        $out['light'] = self::LIGHT_ON;
+        return $out;
+    }
+
+    /** @param array<string,mixed> $in */
+    private static function isV2(array $in): bool
+    {
+        return strtolower((string) ($in['policy'] ?? '')) === StandardOccupancyConfig::POLICY_V2;
     }
 
     /** @param array<string,mixed> $in */

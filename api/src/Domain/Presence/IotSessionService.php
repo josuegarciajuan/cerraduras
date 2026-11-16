@@ -66,6 +66,7 @@ final class IotSessionService
     private ?RoomSensorStateRepository $sensorStates;
     private ?RadarPresenceReportRepository $presenceReports;
     private ?RadarDistanceReportRepository $distanceReports;
+    private ?PresenceIngestGate $ingestGate;
 
     public function __construct(
         PresenceEventRepositoryInterface $presenceEvents,
@@ -83,7 +84,8 @@ final class IotSessionService
         ?\App\Domain\Warehouse\WarehouseRecordingServiceInterface $warehouseRecorder = null,
         ?RoomSensorStateRepository $sensorStates = null,
         ?RadarPresenceReportRepository $presenceReports = null,
-        ?RadarDistanceReportRepository $distanceReports = null
+        ?RadarDistanceReportRepository $distanceReports = null,
+        ?PresenceIngestGate $ingestGate = null
     ) {
         $this->presenceEvents = $presenceEvents;
         $this->iotSessions    = $iotSessions;
@@ -101,6 +103,7 @@ final class IotSessionService
         $this->sensorStates = $sensorStates;
         $this->presenceReports = $presenceReports;
         $this->distanceReports = $distanceReports;
+        $this->ingestGate = $ingestGate;
     }
 
     /**
@@ -143,9 +146,35 @@ final class IotSessionService
         $radarMode  = $this->resolveRadarMode($room, $roomType);
         $radarDecision = null;
 
+        // F139: fuera de una ventana de captura solo se persisten transiciones
+        // y marcadores DP1 nuevos. Una trama cacheada refresca la frescura sin
+        // escribir fila.
+        if ($this->ingestGate !== null) {
+            $gateNow = Clock::nowUtc();
+            $gate = $this->ingestGate->decide(
+                $roomId,
+                $sensor,
+                $value,
+                $provider,
+                $meta,
+                (int) $gateNow->format('U')
+            );
+            if (!$gate['store']) {
+                $this->ingestGate->refreshFreshness($roomId, $this->isoToMysqlUtc($occurredAt), (int) $gateNow->format('U'));
+                return [
+                    'accepted' => false,
+                    'derived_state' => [],
+                    'reason' => (string) $gate['reason'],
+                ];
+            }
+        }
+
         $raw       = $this->presenceEvents->insertOrGet(
             $roomId, $sensor, $value, $provider, $occurredAt, $sourceEvtId, $meta
         );
+        if ($this->ingestGate !== null && $sensor === PresenceEvent::SENSOR_PRESENCE) {
+            $this->ingestGate->remember($roomId, $value, $meta);
+        }
         $rawEvent  = $raw['event'];
         $isNewFact = $raw['is_new'];
         // F114+: una fila insertada pero no auditada (transacción abortada,
@@ -1067,6 +1096,12 @@ final class IotSessionService
                 $exitCycleMax = max(5, min(300, (int) (\App\Support\Config::get('STANDARD_EXIT_CYCLE_MAX_SECONDS') ?? 30))) * 1000;
                 $recentClose = $closeMs !== null && ($nowMs - $closeMs) <= $exitCycleMax;
 
+                $v2 = StandardOccupancyConfig::policyFor($roomId) === StandardOccupancyConfig::POLICY_V2;
+                $hourLocal = (int) $now->setTimezone(new \DateTimeZone(
+                    (string) (\App\Support\Config::get('STANDARD_V2_TIMEZONE') ?? 'Europe/Madrid')
+                ))->format('G');
+                $night = StandardOccupancyConfig::isNight($hourLocal);
+                $occData = is_array($session->occupancyData) ? $session->occupancyData : [];
                 $decision = StandardOccupancyPolicy::resolve([
                     'state' => $session->occupancyState ?? StandardOccupancyPolicy::STATE_VACANT_CONFIRMED,
                     'presence' => $session->presenceState,
@@ -1077,12 +1112,22 @@ final class IotSessionService
                     'vacancy_deadline_ms' => $vacancyDue,
                     'uncertain_since_ms' => $uncertainSince,
                     'entry_confirmed' => $activeStay !== null && $activeStay->entryConfirmedAt !== null,
-                    'cycle_kind' => is_array($session->occupancyData)
-                        ? ($session->occupancyData['cycle_kind'] ?? null) : null,
+                    'cycle_kind' => $occData['cycle_kind'] ?? null,
                     'active_stay' => $activeStay !== null,
                     'access_context' => $activeStay !== null,
                     'recent_open' => $recentOpen,
                     'recent_close' => $recentClose,
+                    'policy' => StandardOccupancyConfig::policyFor($roomId),
+                    'night' => $night,
+                    'close_grace_ms' => StandardOccupancyConfig::closeGraceSeconds() * 1000,
+                    'revert_window_ms' => StandardOccupancyConfig::revertWindowSeconds() * 1000,
+                    'ghost_sustain_ms' => StandardOccupancyConfig::ghostSustainSeconds() * 1000,
+                    'uncertain_resolve_ms' => StandardOccupancyConfig::uncertainResolveSeconds() * 1000,
+                    'last_close_ms' => $this->mysqlToMs($session->lastCloseAt),
+                    'last_open_ms' => $this->mysqlToMs($session->lastOpenAt),
+                    'last_activity_ms' => $this->mysqlToMs($session->lastActivityAt),
+                    'vacated_ms' => $occData['vacated_ms'] ?? null,
+                    'ghost_since_ms' => $occData['ghost_since_ms'] ?? null,
                 ]);
 
                 $previousState = $session->occupancyState;
@@ -1106,7 +1151,12 @@ final class IotSessionService
 
                 $session->occupancyData = array_merge(
                     is_array($session->occupancyData) ? $session->occupancyData : [],
-                    ['reason' => $decision['reason'] ?? null, 'resolved_at' => $now->format('Y-m-d\TH:i:s.v\Z')]
+                    [
+                        'reason' => $decision['reason'] ?? null,
+                        'resolved_at' => $now->format('Y-m-d\TH:i:s.v\Z'),
+                        'vacated_ms' => $decision['vacated_ms'] ?? ($occData['vacated_ms'] ?? null),
+                        'ghost_since_ms' => $decision['ghost_since_ms'] ?? ($occData['ghost_since_ms'] ?? null),
+                    ]
                 );
                 $session->presenceOutcome = [
                     'state' => $session->occupancyState,
@@ -1194,6 +1244,16 @@ final class IotSessionService
         } elseif ($sensor === PresenceEvent::SENSOR_PRESENCE) {
             $session->lastPresenceEventAt = $evtUtc;
             $session->lastPresenceValue   = $value;
+            // F139: marcador DP1 y evidencia de actividad para el ingreso
+            // selectivo y la ventana de cortesía.
+            $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
+            $marker = PresenceEventIngestPolicy::presenceMarker($meta);
+            if ($marker !== null) {
+                $session->lastPresenceMarker = $marker;
+            }
+            if ($value === PresenceEvent::VALUE_PRESENT) {
+                $session->lastActivityAt = $evtUtc;
+            }
 
             if ($value === PresenceEvent::VALUE_PRESENT) {
                 $session->presenceState   = IotSession::PRESENCE_PRESENT;

@@ -49,6 +49,9 @@ final class IotSession
     public ?string $lastPresenceEventAt;
     public ?string $lastDoorValue;
     public ?string $lastPresenceValue;
+    // F139: ingreso selectivo y evidencia de actividad.
+    public ?string $lastPresenceMarker = null;
+    public ?string $lastActivityAt = null;
 
     // F132: transición pendiente y resultado operativo final.
     public ?string $presencePendingState = null;
@@ -112,7 +115,9 @@ final class IotSession
         ?string $lightDesired = null,
         ?string $lightLastResult = null,
         ?string $radarHealth = null,
-        ?string $uncertainSince = null
+        ?string $uncertainSince = null,
+        ?string $lastPresenceMarker = null,
+        ?string $lastActivityAt = null
     ) {
         $this->id                  = $id;
         $this->roomId              = $roomId;
@@ -147,6 +152,8 @@ final class IotSession
         $this->lightLastResult = $lightLastResult;
         $this->radarHealth = $radarHealth;
         $this->uncertainSince = $uncertainSince;
+        $this->lastPresenceMarker = $lastPresenceMarker;
+        $this->lastActivityAt = $lastActivityAt;
     }
 
     /** @return array<string,mixed> */
@@ -181,6 +188,8 @@ final class IotSession
             'light_last_result' => $this->lightLastResult,
             'radar_health' => $this->radarHealth,
             'uncertain_since' => $this->uncertainSince,
+            'last_presence_marker' => $this->lastPresenceMarker,
+            'last_activity_at' => $this->lastActivityAt,
         ];
     }
 }

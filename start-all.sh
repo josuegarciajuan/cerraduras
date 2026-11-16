@@ -161,6 +161,14 @@ else
   echo "       (unit cerraduras-switch-evidence-retention.timer ausente — ejecutar 'php bin/switch-evidence-retention.php' a mano)"
 fi
 
+echo "[4d4/8] Retención de ruido de presence_events (F139)..."
+# F139: solo se persisten transiciones; el ruido histórico se purga por lotes.
+if systemctl enable --now cerraduras-presence-retention.timer 2>/dev/null; then
+  echo "       presence-retention: timer diario activo"
+else
+  echo "       (unit cerraduras-presence-retention.timer ausente — ejecutar 'php bin/presence-events-retention.php --apply' a mano)"
+fi
+
 echo "[4e/8] Detector de movimiento de cámaras (systemd — F88/RF-122)..."
 # F88: verificación física de presencia por diferencia de frames (local, sin cuota).
 if systemctl restart cerraduras-camera-motion 2>/dev/null; then
