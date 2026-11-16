@@ -1790,3 +1790,28 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: units `PresenceEventIngestPolicyTest`,
   `PresenceCaptureWindowTest`, `StandardOccupancyV2Test`, `DeviceMapFileTest` y
   BLOCK 107. Prueba física en oficina pendiente.
+
+### F139 (continuación) — Módulo único del radar y salida por fases
+
+- **Algoritmo**: `docs/radar-algoritmo-f139.md` es la referencia. Buffer por tiempo
+  (5 s), zona por DP9 nueva, niveles `none/weak/probable/confirmed/unknown`.
+  `unknown` nunca es ausencia. Con ciclo de puerta se baja el umbral.
+- **Estado compartido**: `RadarStateStore` (`api/run/radar-state/device-<id>.json`)
+  con `flock` y escritura atómica. Se actualiza con cada trama y **no escribe en
+  BD**; lo consumen motor, `/radar/live` y diagnóstico.
+- **Ingreso**: solo se persiste DP1 nuevo, DP9 nueva, evento de puerta o ventana
+  de captura. Una república cacheada no crea fila ni `UPDATE`. La salud sale del
+  último fotograma, no de la BD.
+- **Salida por fases**: `pending` (G=3 s) → `residual` (espera liberación) →
+  `quiet` (Q corto 30 s / largo 180 s / degradado 20 min) → `VACANT_CONFIRMED`.
+  `M=3 min` sin liberar pasa a «ocupado, salida sin confirmar» y **no vacía**.
+- **Acceso**: credencial aceptada → `ACCESS_PENDING` con validez propia (600 s);
+  T_entry se cuenta desde el cierre, no desde el escaneo.
+- **Puerta no fiable**: credencial sin evento de puerta o puerta abierta horas.
+  Con puerta no fiable la calma es de 20 min y de noche no se vacía por silencio.
+- **Radar Studio**: `/radar/live` expone `assessment`, la misma evaluación que el
+  motor. La captura se activa por sala (`bin/presence-capture.php`).
+- **Retención**: `bin/presence-events-retention.php` purga por defecto solo
+  `noop`/`heartbeat_noop` con retención de 2 días.
+- **Verificación**: `RadarModuleTest`, `StandardOccupancyV2Test`,
+  `PresenceCaptureWindowTest`, `DeviceMapFileTest` y BLOCK 107.
