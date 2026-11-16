@@ -279,5 +279,16 @@ check('noche 2:00', C::isNight(2) === true && C::isNight(12) === false);
 $r = P::decide(base(['policy' => 'v1', 'state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1]));
 check('v1 conserva su comportamiento', isset($r['state']));
 
+
+// --- Autocuración de estados huérfanos --------------------------------------
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => null, 'exit_phase' => null, 'exit_close_ms' => null]);
+check('EXIT_VERIFY sin plazo se reprograma', $r['state'] === P::STATE_EXIT_VERIFY && $r['exit_phase'] === 'pending');
+check('EXIT_VERIFY sin plazo fija un vencimiento', ($r['vacancy_deadline_ms'] ?? 0) > NOW);
+
+$r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_CLOSED]);
+check('DOOR_OPEN con puerta cerrada se resuelve', $r['state'] === P::STATE_ENTRY_VERIFY);
+$r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_CLOSED, 'presence' => IotSession::PRESENCE_PRESENT]);
+check('DOOR_OPEN con puerta cerrada y presencia → OCCUPIED', $r['state'] === P::STATE_OCCUPIED);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

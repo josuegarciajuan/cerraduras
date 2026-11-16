@@ -333,7 +333,18 @@ final class StandardOccupancyPolicy
         }
 
         if ($state === self::STATE_EXIT_VERIFY) {
-            if ($vacancyDue === null || $now < $vacancyDue) {
+            // Autocuración: una verificación de salida sin plazo (estado viejo o
+            // migración a medias) no puede quedarse esperando para siempre.
+            if ($vacancyDue === null) {
+                $out['state'] = self::STATE_EXIT_VERIFY;
+                $out['exit_phase'] = 'pending';
+                $out['exit_close_ms'] = $lastCloseMs ?? $now;
+                $out['vacancy_deadline_ms'] = $now + $exitGrace;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_EXIT_WATCH;
+                return $out;
+            }
+            if ($now < $vacancyDue) {
                 $out['light'] = self::LIGHT_ON;
                 return $out;
             }
@@ -387,6 +398,22 @@ final class StandardOccupancyPolicy
         }
 
         if ($state === self::STATE_DOOR_OPEN) {
+            // Autocuración: si el sensor ya dice CLOSED y la sesión quedó en
+            // umbral (p. ej. por un reset o un reinicio), se resuelve con la
+            // evidencia actual en vez de quedarse abierta para siempre.
+            if ($door === IotSession::DOOR_CLOSED) {
+                if ($presence === IotSession::PRESENCE_PRESENT) {
+                    $out['state'] = self::STATE_OCCUPIED;
+                    $out['light'] = self::LIGHT_CANCEL_OFF;
+                    $out['reason'] = self::REASON_DOOR_CLOSED;
+                    return $out;
+                }
+                $out['state'] = self::STATE_ENTRY_VERIFY;
+                $out['entry_deadline_ms'] = $now + max(5000, $entryWindowMs);
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
+                return $out;
+            }
             $out['light'] = self::LIGHT_ON;
             return $out;
         }
@@ -722,6 +749,7 @@ final class StandardOccupancyPolicy
         $quietDegraded = max($quietLong, (int) ($in['quiet_degraded_ms'] ?? 1200000));
         $exitPhase = (string) ($in['exit_phase'] ?? '');
         $exitCloseMs = self::nullableInt($in['exit_close_ms'] ?? null);
+        $entryWindowMs = max(1000, (int) ($in['entry_window_ms'] ?? 30000));
         $recheckMs = max(5000, (int) ($in['exit_recheck_ms'] ?? 15000));
         $accessPending = (bool) ($in['access_pending'] ?? false);
         $doorTrusted = (bool) ($in['door_trusted'] ?? true);
@@ -790,7 +818,16 @@ final class StandardOccupancyPolicy
         }
 
         if ($state === self::STATE_EXIT_VERIFY) {
-            if ($vacancyDue === null || $now < $vacancyDue) {
+            if ($vacancyDue === null) {
+                $out['state'] = self::STATE_EXIT_VERIFY;
+                $out['exit_phase'] = 'pending';
+                $out['exit_close_ms'] = $lastCloseMs ?? $now;
+                $out['vacancy_deadline_ms'] = $now + $exitGrace;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_EXIT_WATCH;
+                return $out;
+            }
+            if ($now < $vacancyDue) {
                 $out['light'] = self::LIGHT_ON;
                 return $out;
             }
@@ -954,6 +991,19 @@ final class StandardOccupancyPolicy
         }
 
         if ($state === self::STATE_DOOR_OPEN) {
+            if ($door === IotSession::DOOR_CLOSED) {
+                if ($presence === IotSession::PRESENCE_PRESENT) {
+                    $out['state'] = self::STATE_OCCUPIED;
+                    $out['light'] = self::LIGHT_CANCEL_OFF;
+                    $out['reason'] = self::REASON_DOOR_CLOSED;
+                    return $out;
+                }
+                $out['state'] = self::STATE_ENTRY_VERIFY;
+                $out['entry_deadline_ms'] = $now + max(5000, $entryWindowMs);
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
+                return $out;
+            }
             $out['light'] = self::LIGHT_ON;
             return $out;
         }
