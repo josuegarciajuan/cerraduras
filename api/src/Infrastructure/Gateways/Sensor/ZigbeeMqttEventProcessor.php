@@ -7,6 +7,9 @@ use App\Domain\Devices\Device;
 use App\Domain\Devices\DeviceRepositoryInterface;
 use App\Domain\Presence\DoorPolarity;
 use App\Domain\Presence\PresenceEvent;
+use App\Domain\Radar\RadarAssessment;
+use App\Domain\Radar\RadarStateStore;
+use App\Domain\Presence\PresenceCaptureWindow;
 use App\Domain\Presence\IotSessionService;
 use App\Domain\Sensors\RadarDistanceReportRepository;
 use App\Domain\Sensors\RadarPresenceReportRepository;
@@ -23,7 +26,9 @@ final class ZigbeeMqttEventProcessor
         private ?ZigbeeSwitchStateService $switchStates = null,
         private ?RadarDistanceReportRepository $distanceReports = null,
         private ?RadarPresenceReportRepository $presenceReports = null,
-        private ?RadarCalibrationConvergence $calibrationConvergence = null
+        private ?RadarCalibrationConvergence $calibrationConvergence = null,
+        private ?RadarStateStore $radarStates = null,
+        private ?PresenceCaptureWindow $capture = null
     ) {
         $this->switchStates ??= new ZigbeeSwitchStateService($devices);
     }
@@ -35,6 +40,32 @@ final class ZigbeeMqttEventProcessor
      * @param array<string,mixed> $mapped Output from ZigbeeMqttMessageMapper.
      * @return array{status:string,reason?:string,state?:string}
      */
+    /**
+     * F139: ¿la trama aporta información nueva que merezca una fila?
+     * Un marcador DP1 nuevo, una DP9 nueva o un cambio de ajustes sí; una
+     * república cacheada no. La salud se sigue con el estado del radar.
+     *
+     * @param array<string,mixed> $meta
+     * @return array{store:bool,reason:string}
+     */
+    private function materialHint(array $meta, string $sensor, int $roomId): array
+    {
+        if ($sensor !== PresenceEvent::SENSOR_PRESENCE) {
+            return ['store' => true, 'reason' => 'door_event'];
+        }
+        // Una ventana de captura guarda todo: calibración y pruebas guionizadas.
+        if ($this->capture !== null && $this->capture->isActive($roomId)) {
+            return ['store' => true, 'reason' => 'capture'];
+        }
+        $presenceNew = (bool) ($meta['presence_report']['is_new'] ?? true);
+        $distanceNew = is_array($meta['distance_report'] ?? null)
+            && (bool) ($meta['distance_report']['is_new'] ?? true);
+        if ($presenceNew || $distanceNew) {
+            return ['store' => true, 'reason' => $presenceNew ? 'dp1_new' : 'dp9_new'];
+        }
+        return ['store' => false, 'reason' => 'cached'];
+    }
+
     public function applyAvailability(array $mapped): array
     {
         $diagnostic = is_array($mapped['diagnostic'] ?? null) ? $mapped['diagnostic'] : null;
@@ -132,10 +163,12 @@ final class ZigbeeMqttEventProcessor
         // F107/RF-231: evidencia de distancia separada del ciclo de presencia.
         // Es un hecho del radar, no una transición de estancia: no toca
         // iot_sessions, visitas, luces ni anomalías.
+        $distanceIsNew = false;
         if ($this->distanceReports !== null
             && is_array($meta['distance_report'] ?? null)
             && !$isBootstrap) {
-            $this->distanceReports->record($device->id, $externalId, $roomId, $meta['distance_report']);
+            $distanceIsNew = $this->distanceReports->record($device->id, $externalId, $roomId, $meta['distance_report']);
+            $meta['distance_report']['is_new'] = $distanceIsNew;
         }
 
         // F111: evidencia del DP 1, separada de la fusion de presencia. Un
@@ -195,6 +228,25 @@ final class ZigbeeMqttEventProcessor
         // proyección física quede ligada al dispositivo correcto.
         $meta['device_external_id'] = $externalId;
 
+        // F139: estado único del radar. Se actualiza con CADA trama (incluidas
+        // las republicaciones cacheadas, que prueban que el sensor sigue vivo)
+        // en un fichero atómico, sin escribir en BD. El motor y el panel leen
+        // este mismo resultado.
+        $radarAssessment = null;
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE && $this->radarStates !== null) {
+            try {
+                $radarAssessment = $this->radarStates->ingest(
+                    $device->id,
+                    $roomId,
+                    (string) ($mappedEvent['value'] ?? ''),
+                    $meta,
+                    (int) (strtotime((string) ($mappedEvent['occurred_at'] ?? 'now') . ' UTC') * 1000)
+                );
+            } catch (Throwable $e) {
+                error_log('[radar-state] ' . $e->getMessage());
+            }
+        }
+
         $event = [
             'room_id' => $roomId,
             'sensor' => $sensor,
@@ -203,6 +255,8 @@ final class ZigbeeMqttEventProcessor
             'occurred_at' => (string) ($mappedEvent['occurred_at'] ?? ''),
             'source_event_id' => (string) ($mappedEvent['source_event_id'] ?? ''),
             'meta' => $meta,
+            'material' => $this->materialHint($meta, $sensor, $roomId),
+            'radar' => $radarAssessment instanceof RadarAssessment ? $radarAssessment->toArray((int) (microtime(true) * 1000)) : null,
         ];
 
         $result = $this->iotSessions->processEvent($event, $correlationId);

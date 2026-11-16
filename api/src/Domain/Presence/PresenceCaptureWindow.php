@@ -8,7 +8,7 @@ namespace App\Domain\Presence;
  *
  * Ventana temporal (por sala) en la que se guardan TODAS las tramas del sensor
  * para calibración y pruebas guionizadas. Fuera de ella solo se persisten
- * transiciones (ver PresenceEventIngestPolicy).
+ * transiciones (ver RadarFrameInterpreter).
  *
  * Estado en ficheros (`api/run/presence-capture/room-<id>.json`), con flock y
  * escritura atómica. Sin BD, sin MQTT y sin temporizadores de fondo.

@@ -56,6 +56,48 @@ final class StandardOccupancyConfig
         return self::envInt('STANDARD_V2_ENTRY_WINDOW_SECONDS', 30, 5, 300);
     }
 
+    /** F139: margen tras cerrar antes de evaluar la liberación (G). */
+    public static function exitGraceSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_EXIT_GRACE_SECONDS', 3, 0, 30);
+    }
+
+    /** F139: límite para informar «salida sin confirmar» (M), no para vaciar. */
+    public static function exitUnconfirmedSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_EXIT_UNCONFIRMED_SECONDS', 180, 30, 900);
+    }
+
+    /** F139: calma corta cuando el riesgo de que quede alguien es bajo. */
+    public static function quietShortSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_QUIET_SHORT_SECONDS', 30, 5, 300);
+    }
+
+    /** F139: calma larga cuando hubo visitas, de noche o modo degradado. */
+    public static function quietLongSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_QUIET_LONG_SECONDS', 180, 30, 1800);
+    }
+
+    /** F139: calma con sensor de puerta no fiable. */
+    public static function quietDegradedSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_QUIET_DEGRADED_SECONDS', 1200, 120, 7200);
+    }
+
+    /** F139: validez del contexto de acceso creado por una credencial. */
+    public static function accessPendingSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_ACCESS_PENDING_SECONDS', 600, 60, 3600);
+    }
+
+    /** F139: antigüedad de una puerta abierta que pasa a sospechosa. */
+    public static function doorOpenSuspectSeconds(): int
+    {
+        return self::envInt('STANDARD_V2_DOOR_OPEN_SUSPECT_SECONDS', 10800, 600, 86400);
+    }
+
     /** Ventana de cortesía tras un cierre de salida. */
     public static function exitWatchSeconds(bool $night = false): int
     {

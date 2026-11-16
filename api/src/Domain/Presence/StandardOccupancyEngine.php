@@ -35,6 +35,9 @@ final class StandardOccupancyEngine
         $sensor = strtoupper((string) ($event['sensor'] ?? ''));
         $value = strtoupper((string) ($event['value'] ?? ''));
         $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
+        if (is_array($event['radar'] ?? null)) {
+            $meta['radar'] = $event['radar'];
+        }
         $evtUtc = self::toMysqlUtc((string) ($event['occurred_at'] ?? ''));
         $nowMs = (int) $now->format('Uv');
         $evtMs = self::toMs($evtUtc) ?? $nowMs;
@@ -51,6 +54,25 @@ final class StandardOccupancyEngine
             (string) (\App\Support\Config::get('STANDARD_V2_TIMEZONE') ?? 'Europe/Madrid')
         ))->format('G');
         $night = StandardOccupancyConfig::isNight($hourLocal);
+
+        // F139: contexto de acceso y confianza en el sensor de puerta.
+        $accessUntilMs = self::toMs($session->accessPendingUntil);
+        $lastAccessMs = self::toMs($session->lastAccessAt);
+        $accessPending = $accessUntilMs !== null && $accessUntilMs > $nowMs;
+        $vacatedData = is_array($session->occupancyData) ? ($session->occupancyData['vacated_ms'] ?? null) : null;
+        $riskHigh = $lastAccessMs !== null && ($vacatedData === null || $lastAccessMs > (int) $vacatedData);
+        $doorTrusted = true;
+        $openMsForTrust = self::toMs($session->lastOpenAt);
+        $doorEventMs = self::toMs($session->lastDoorEventAt);
+        if ($session->doorState === IotSession::DOOR_OPEN
+            && $openMsForTrust !== null
+            && ($nowMs - $openMsForTrust) > (StandardOccupancyConfig::doorOpenSuspectSeconds() * 1000)) {
+            $doorTrusted = false;
+        }
+        if ($lastAccessMs !== null && $accessUntilMs !== null && $nowMs > $accessUntilMs
+            && ($doorEventMs === null || $doorEventMs < $lastAccessMs)) {
+            $doorTrusted = false;
+        }
 
         // F138: un mensaje recuperado del spool puede ser histórico. Nunca
         // debe reescribir la frescura ni la ocupación actual.
@@ -97,16 +119,13 @@ final class StandardOccupancyEngine
         $isRepeat = $sensor === PresenceEvent::SENSOR_PRESENCE
             && $value === $session->presenceState;
 
-        // F139: evidencia de actividad y marcador DP1. La actividad incluye una
-        // presencia retenida y una distancia positiva dentro de alcance; nunca
-        // una trama cacheada sin marcador nuevo.
+        // F139: la actividad sale de la evaluación única del radar (presencia
+        // sostenida o distancia nueva en zona). Una república cacheada no crea
+        // actividad por sí sola.
         if ($sensor === PresenceEvent::SENSOR_PRESENCE) {
-            $marker = PresenceEventIngestPolicy::presenceMarker($meta);
-            if ($marker !== null) {
-                $session->lastPresenceMarker = $marker;
-            }
+            $radarLevel = is_array($event['radar'] ?? null) ? (string) ($event['radar']['level'] ?? '') : '';
             $activity = $value === PresenceEvent::VALUE_PRESENT
-                || self::distanceActivity($meta, $session);
+                || in_array($radarLevel, ['probable', 'confirmed'], true);
             if ($activity) {
                 $session->lastActivityAt = $evtUtc;
             }
@@ -142,8 +161,19 @@ final class StandardOccupancyEngine
             'last_close_ms' => self::toMs($session->lastCloseAt),
             'last_open_ms' => self::toMs($session->lastOpenAt),
             'last_activity_ms' => self::toMs($session->lastActivityAt),
-            'vacated_ms' => is_array($session->occupancyData) ? ($session->occupancyData['vacated_ms'] ?? null) : null,
+            'vacated_ms' => $vacatedData,
             'ghost_since_ms' => is_array($session->occupancyData) ? ($session->occupancyData['ghost_since_ms'] ?? null) : null,
+            'exit_grace_ms' => StandardOccupancyConfig::exitGraceSeconds() * 1000,
+            'exit_unconfirmed_ms' => StandardOccupancyConfig::exitUnconfirmedSeconds() * 1000,
+            'exit_recheck_ms' => 15_000,
+            'quiet_short_ms' => StandardOccupancyConfig::quietShortSeconds() * 1000,
+            'quiet_long_ms' => StandardOccupancyConfig::quietLongSeconds() * 1000,
+            'quiet_degraded_ms' => StandardOccupancyConfig::quietDegradedSeconds() * 1000,
+            'exit_phase' => is_array($session->occupancyData) ? ($session->occupancyData['exit_phase'] ?? '') : '',
+            'exit_close_ms' => is_array($session->occupancyData) ? ($session->occupancyData['exit_close_ms'] ?? null) : null,
+            'access_pending' => $accessPending,
+            'door_trusted' => $doorTrusted,
+            'risk_high' => $riskHigh,
         ];
         $decision = StandardOccupancyPolicy::decide($input);
 
@@ -212,6 +242,9 @@ final class StandardOccupancyEngine
                 'cycle_kind' => $decision['cycle_kind'] ?? null,
                 'vacated_ms' => $decision['vacated_ms'] ?? null,
                 'ghost_since_ms' => $decision['ghost_since_ms'] ?? null,
+                'exit_phase' => $decision['exit_phase'] ?? null,
+                'exit_close_ms' => $decision['exit_close_ms'] ?? null,
+                'door_trusted' => $doorTrusted,
                 'sensor_presence' => $sensor === PresenceEvent::SENSOR_PRESENCE ? $value : null,
                 'last_dp1_at' => $sensor === PresenceEvent::SENSOR_PRESENCE ? $evtUtc : null,
                 'last_dp9_at' => is_array($meta['distance_report'] ?? null)
@@ -282,6 +315,16 @@ final class StandardOccupancyEngine
     /** @param array<string,mixed> $meta */
     private static function healthFor(IotSession $session, string $sensor, array $meta, int $nowMs): string
     {
+        // F139: la salud la dicta el estado único del radar (tramas recibidas),
+        // no la existencia de una fila nueva en BD.
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE
+            && is_array($meta['radar'] ?? null)
+        ) {
+            $health = (string) ($meta['radar']['health'] ?? '');
+            if (in_array($health, [StandardOccupancyPolicy::HEALTH_OK, StandardOccupancyPolicy::HEALTH_STALE], true)) {
+                return $health;
+            }
+        }
         if ($sensor === PresenceEvent::SENSOR_PRESENCE
             && is_array($meta['presence_report'] ?? null)
         ) {
