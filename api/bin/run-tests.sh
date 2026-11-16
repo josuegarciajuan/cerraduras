@@ -10787,6 +10787,92 @@ else
 fi
 
 # =============================================================================
+# BLOCK 107 — F139: ingreso selectivo y motor de ocupación v2
+# Trazabilidad: F139 · docs/standard-ocupacion-sensores.md §9
+# =============================================================================
+block "BLOCK 107 — F139: ingreso selectivo y ocupación v2"
+
+for _f139_file in \
+    src/Domain/Presence/PresenceEventIngestPolicy.php \
+    src/Domain/Presence/PresenceIngestGate.php \
+    src/Domain/Presence/PresenceCaptureWindow.php \
+    src/Domain/Presence/StandardOccupancyConfig.php \
+    migrations/0156_presence_ingest_and_activity.sql \
+    bin/presence-events-retention.php \
+    bin/presence-capture.php \
+    bin/occupancy-replay.php \
+    tests/Unit/PresenceEventIngestPolicyTest.php \
+    tests/Unit/PresenceCaptureWindowTest.php \
+    tests/Unit/StandardOccupancyV2Test.php \
+    tests/Unit/DeviceMapFileTest.php \
+    docs/systemd/cerraduras-presence-retention.timer; do
+    if [ -f "$_f139_file" ]; then
+        pass "F139: existe $_f139_file"
+    else
+        fail "F139: falta $_f139_file"
+    fi
+done
+
+for _f139_php in \
+    src/Domain/Presence/PresenceEventIngestPolicy.php \
+    src/Domain/Presence/PresenceIngestGate.php \
+    src/Domain/Presence/PresenceCaptureWindow.php \
+    src/Domain/Presence/StandardOccupancyConfig.php \
+    src/Domain/Presence/StandardOccupancyPolicy.php \
+    src/Domain/Presence/StandardOccupancyEngine.php \
+    src/Domain/Presence/IotSessionService.php \
+    src/Domain/Presence/IotSessionRepository.php \
+    src/Infrastructure/Zigbee/DeviceMapFile.php \
+    bin/presence-events-retention.php \
+    bin/presence-capture.php \
+    bin/occupancy-replay.php; do
+    if php -l "$_f139_php" >/dev/null 2>&1; then
+        pass "F139: sintaxis $_f139_php"
+    else
+        fail "F139: sintaxis $_f139_php"
+    fi
+done
+
+for _f139_unit in \
+    PresenceEventIngestPolicyTest \
+    PresenceCaptureWindowTest \
+    StandardOccupancyV2Test \
+    DeviceMapFileTest; do
+    if php "tests/Unit/${_f139_unit}.php" >"/tmp/f139-${_f139_unit}.log" 2>&1; then
+        pass "F139: unit ${_f139_unit}"
+    else
+        fail "F139: unit ${_f139_unit}" "$(tail -3 "/tmp/f139-${_f139_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+F139_COLS=$($MYSQL -sN -e "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='iot_sessions' AND column_name IN ('last_presence_marker','last_activity_at')" 2>/dev/null)
+if [ "${F139_COLS:-0}" -ge 2 ]; then
+    pass "F139: migración 0156 aplicada"
+else
+    fail "F139: migración 0156" "columnas de ingreso ausentes"
+fi
+
+F139_V2=$(grep -c '^STANDARD_OCCUPANCY_V2_ROOMS=' .env 2>/dev/null || true)
+if [ "${F139_V2:-0}" -ge 1 ]; then
+    pass "F139: v2 activable por sala (config presente)"
+else
+    pass "F139: v2 desactivada (sin STANDARD_OCCUPANCY_V2_ROOMS)"
+fi
+
+F139_TIMER=$(systemctl is-enabled cerraduras-presence-retention.timer 2>/dev/null || true)
+if [ "$F139_TIMER" = "enabled" ] || [ -f docs/systemd/cerraduras-presence-retention.timer ]; then
+    pass "F139: retención diaria declarada"
+else
+    fail "F139: retención diaria" "timer ausente"
+fi
+
+if node tests/Unit/croquis-logic.test.js >/tmp/f139-croquis.log 2>&1; then
+    pass "F139: monigote sin regresiones"
+else
+    fail "F139: monigote sin regresiones" "$(tail -3 /tmp/f139-croquis.log | tr '\n' ' ')"
+fi
+
+# =============================================================================
 # POST-FLIGHT F118 — restaurar la calibración del radar
 # =============================================================================
 _restore_radar_profile

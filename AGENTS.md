@@ -264,6 +264,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F135 Radar door: presencia sin DP9 y UI sensor/política** | **`RadarEvidenceCorrelationTest`/`IotSessionServiceTest`/`radar-scope.test.js` + `/radar/live`** | **Implementado: PROTO2 en `radar_door`, ventana de puerta 60 s, fallback DP1 con puerta, banner de sensor separado del badge de política** |
 | **F137 Apagado de luz en salas con política radar** | **`RadarRoomLightPolicyTest`/`IotSessionServiceTest` + BLOCK 105** | **Implementado: OFF diferido tras ciclo de puerta + ausencia, cancelable con OPEN/PRESENT; PROTO2/radar_door incluido; almacén y TIMBRADO intactos** |
 | **F138 Ocupación única STANDARD + radar DP1 + luz fiel** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest` + `croquis-logic.test.js`** | **Implementado: motor único para todas las STANDARD; DP1 principal, DP9 auxiliar; puerta abierta = umbral; sin OFF por silencio/DP9 exterior; bombilla = switch; GET de Radar Studio sin escritura en `/wizard`; migraciones 0153/0154** |
+| **F139 Ingreso selectivo de sensores y ocupación v2** | **BLOCK 107 + `StandardOccupancyV2Test`/`PresenceEventIngestPolicyTest`** | **Implementado: transiciones + ventana de captura, retención diaria, sensor de puerta de oficina dado de alta** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1755,3 +1756,33 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: `StandardOccupancyPolicyTest` (33),
   `StandardOccupancyEngineTest` (17), comprobación de integración real con
   restauración de BD y regresión pendiente del runner completo.
+
+### F139 — Ingreso selectivo de sensores y ocupación v2 (RF-441…RF-448)
+
+- **Motivo**: una sola sala generaba ~48.000 filas/día en `presence_events`
+  (el 90 % republicaciones cacheadas). A 60 habitaciones serían ~4 GB/día y el
+  disco se llenaría en semanas.
+- **Ingreso**: `PresenceEventIngestPolicy` + `PresenceIngestGate` guardan solo
+  transiciones y marcadores DP1 nuevos. Una trama cacheada refresca
+  `iot_sessions.last_presence_event_at` (máx. cada
+  `PRESENCE_FRESHNESS_REFRESH_SECONDS`) sin escribir fila. Una habitación vacía
+  no genera filas.
+- **Captura**: `bin/presence-capture.php --room=ID --seconds=N` guarda todo el
+  flujo mientras dura una calibración o una prueba guionizada.
+- **Retención**: `bin/presence-events-retention.php --report|--dry-run|--apply`
+  y `cerraduras-presence-retention.timer` (diario). Borra por lotes solo ruido
+  (`applied=0` y motivos de descarte), nunca transiciones.
+- **Motor v2** (`STANDARD_OCCUPANCY_V2_ROOMS`, ids): el cierre abre una ventana
+  de vigilancia en lugar de vaciar por silencio; la actividad de toda la ventana
+  cuenta (incluida la DP9 positiva y la presencia retenida); un fantasma sin
+  puerta no enciende; el vacío es reversible durante
+  `STANDARD_V2_REVERT_WINDOW_SECONDS`; `UNCERTAIN` se resuelve por silencio
+  prolongado. Por defecto la lista está vacía: sin ella, F138 sigue mandando.
+- **Oficina**: sensor de puerta SNZB-04P `dev-zb-puerta` (IEEE
+  `0x983268fffe99107b`) en el pack `DEVELOPMENT` y en el mapa DEV aislado
+  (`/etc/cerraduras/zigbee-dev-map.json`). La polaridad se detecta con F95.
+- **Diagnóstico**: `bin/occupancy-replay.php --file=… --room=… --policy=v1|v2`
+  repite el algoritmo sobre el corpus exportado, sin tocar BD ni MQTT.
+- **Verificación**: units `PresenceEventIngestPolicyTest`,
+  `PresenceCaptureWindowTest`, `StandardOccupancyV2Test`, `DeviceMapFileTest` y
+  BLOCK 107. Prueba física en oficina pendiente.

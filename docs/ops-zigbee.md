@@ -369,3 +369,40 @@ hay una lectura válida dentro de la ventana de frescura, el estado usa la
 válida y deja el inválido como aviso secundario (`reported_invalid`). Sin
 lectura válida reciente se mantiene `invalid_reported` de forma estable; no se
 alterna con `converging`.
+
+## Canal DEV de oficina (aislado)
+
+El banco de oficina usa su propia antena y su propio broker, con mapa y spool
+separados. Nunca comparte el feed de producción (1884):
+
+| Pieza | Valor |
+|---|---|
+| Coordinador | `tcp://172.16.51.251:6638` |
+| Zigbee2MQTT | contenedor `zigbee-dev-zigbee2mqtt-1` (oficina) |
+| Broker / túnel | `127.0.0.1:1886` (túnel SSH `cerraduras-zigbee-tunnel-dev`) |
+| Mapa | `/etc/cerraduras/zigbee-dev-map.json` |
+| Spool | `run/zigbee-spool-dev` |
+| Unidades | `cerraduras-zigbee-ingress-dev`, `cerraduras-zigbee-spool-dev` |
+
+Dispositivos: `dev-zb-presencia` (ZY-M100-S_2, IEEE `0xa4c138718a950dcf`) y
+`dev-zb-puerta` (SNZB-04P, IEEE `0x983268fffe99107b`), ambos en el pack
+`DEVELOPMENT` de la sala `DEVELOPMENTROOM` (201).
+
+### Emparejar un dispositivo en DEV
+
+1. Abrir el emparejamiento (máximo 254 s por petición):
+   ```bash
+   ssh oficina 'PW=$(docker exec zigbee-dev-zigbee2mqtt-1 sh -c "grep -m1 password /app/data/configuration.yaml" | sed "s/.*password: *//");
+     docker exec zigbee-dev-mosquitto-1 mosquitto_pub -h localhost -u zigbee2mqtt-dev -P "$PW" \
+       -t zigbee2mqtt/bridge/request/permit_join -m "{\"value\":true,\"time\":240}"'
+   ```
+2. Pulsar el botón del dispositivo (5 s) mientras la ventana está abierta.
+3. Renombrar a `dev-zb-<algo>` y cerrar el emparejamiento con `{"value":false,"time":0}`.
+4. Dar de alta el dispositivo y el mapa:
+   ```bash
+   php bin/provision-dev-door.php            # dry-run
+   php bin/provision-dev-door.php --apply
+   sudo systemctl restart cerraduras-zigbee-ingress-dev cerraduras-zigbee-spool-dev
+   ```
+5. La polaridad de la puerta **no se supone**: se detecta con el flujo F95
+   (`v2/door/polarity`) con la puerta cerrada.
