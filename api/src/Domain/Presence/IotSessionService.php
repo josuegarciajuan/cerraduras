@@ -66,7 +66,6 @@ final class IotSessionService
     private ?RoomSensorStateRepository $sensorStates;
     private ?RadarPresenceReportRepository $presenceReports;
     private ?RadarDistanceReportRepository $distanceReports;
-    private ?PresenceIngestGate $ingestGate;
 
     public function __construct(
         PresenceEventRepositoryInterface $presenceEvents,
@@ -85,7 +84,6 @@ final class IotSessionService
         ?RoomSensorStateRepository $sensorStates = null,
         ?RadarPresenceReportRepository $presenceReports = null,
         ?RadarDistanceReportRepository $distanceReports = null,
-        ?PresenceIngestGate $ingestGate = null
     ) {
         $this->presenceEvents = $presenceEvents;
         $this->iotSessions    = $iotSessions;
@@ -103,7 +101,6 @@ final class IotSessionService
         $this->sensorStates = $sensorStates;
         $this->presenceReports = $presenceReports;
         $this->distanceReports = $distanceReports;
-        $this->ingestGate = $ingestGate;
     }
 
     /**
@@ -146,35 +143,22 @@ final class IotSessionService
         $radarMode  = $this->resolveRadarMode($room, $roomType);
         $radarDecision = null;
 
-        // F139: fuera de una ventana de captura solo se persisten transiciones
-        // y marcadores DP1 nuevos. Una trama cacheada refresca la frescura sin
-        // escribir fila.
-        if ($this->ingestGate !== null) {
-            $gateNow = Clock::nowUtc();
-            $gate = $this->ingestGate->decide(
-                $roomId,
-                $sensor,
-                $value,
-                $provider,
-                $meta,
-                (int) $gateNow->format('U')
-            );
-            if (!$gate['store']) {
-                $this->ingestGate->refreshFreshness($roomId, $this->isoToMysqlUtc($occurredAt), (int) $gateNow->format('U'));
-                return [
-                    'accepted' => false,
-                    'derived_state' => [],
-                    'reason' => (string) $gate['reason'],
-                ];
-            }
+        // F139: solo se persiste una fila cuando la trama aporta información
+        // nueva (DP1 nueva, DP9 nueva o evento de puerta). El estado de salud y
+        // la evidencia viven en el estado del radar (fichero atómico), así que
+        // una república cacheada no necesita fila ni UPDATE alguno.
+        $material = is_array($event['material'] ?? null) ? $event['material'] : null;
+        if ($material !== null && ($material['store'] ?? true) === false) {
+            return [
+                'accepted' => false,
+                'derived_state' => [],
+                'reason' => (string) ($material['reason'] ?? 'cached'),
+            ];
         }
 
         $raw       = $this->presenceEvents->insertOrGet(
             $roomId, $sensor, $value, $provider, $occurredAt, $sourceEvtId, $meta
         );
-        if ($this->ingestGate !== null && $sensor === PresenceEvent::SENSOR_PRESENCE) {
-            $this->ingestGate->remember($roomId, $value, $meta);
-        }
         $rawEvent  = $raw['event'];
         $isNewFact = $raw['is_new'];
         // F114+: una fila insertada pero no auditada (transacción abortada,
@@ -1128,6 +1112,19 @@ final class IotSessionService
                     'last_activity_ms' => $this->mysqlToMs($session->lastActivityAt),
                     'vacated_ms' => $occData['vacated_ms'] ?? null,
                     'ghost_since_ms' => $occData['ghost_since_ms'] ?? null,
+                    'exit_grace_ms' => StandardOccupancyConfig::exitGraceSeconds() * 1000,
+                    'exit_unconfirmed_ms' => StandardOccupancyConfig::exitUnconfirmedSeconds() * 1000,
+                    'quiet_short_ms' => StandardOccupancyConfig::quietShortSeconds() * 1000,
+                    'quiet_long_ms' => StandardOccupancyConfig::quietLongSeconds() * 1000,
+                    'quiet_degraded_ms' => StandardOccupancyConfig::quietDegradedSeconds() * 1000,
+                    'exit_phase' => $occData['exit_phase'] ?? '',
+                    'exit_close_ms' => $occData['exit_close_ms'] ?? null,
+                    'access_pending' => $this->mysqlToMs($session->accessPendingUntil) !== null
+                        && $this->mysqlToMs($session->accessPendingUntil) > $nowMs,
+                    'door_trusted' => ($occData['door_trusted'] ?? true) !== false,
+                    'risk_high' => $this->mysqlToMs($session->lastAccessAt) !== null
+                        && (($occData['vacated_ms'] ?? null) === null
+                            || $this->mysqlToMs($session->lastAccessAt) > (int) $occData['vacated_ms']),
                 ]);
 
                 $previousState = $session->occupancyState;
@@ -1156,6 +1153,8 @@ final class IotSessionService
                         'resolved_at' => $now->format('Y-m-d\TH:i:s.v\Z'),
                         'vacated_ms' => $decision['vacated_ms'] ?? ($occData['vacated_ms'] ?? null),
                         'ghost_since_ms' => $decision['ghost_since_ms'] ?? ($occData['ghost_since_ms'] ?? null),
+                        'exit_phase' => $decision['exit_phase'] ?? ($occData['exit_phase'] ?? null),
+                        'exit_close_ms' => $decision['exit_close_ms'] ?? ($occData['exit_close_ms'] ?? null),
                     ]
                 );
                 $session->presenceOutcome = [
@@ -1244,12 +1243,10 @@ final class IotSessionService
         } elseif ($sensor === PresenceEvent::SENSOR_PRESENCE) {
             $session->lastPresenceEventAt = $evtUtc;
             $session->lastPresenceValue   = $value;
-            // F139: marcador DP1 y evidencia de actividad para el ingreso
-            // selectivo y la ventana de cortesía.
-            $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
-            $marker = PresenceEventIngestPolicy::presenceMarker($meta);
-            if ($marker !== null) {
-                $session->lastPresenceMarker = $marker;
+            // F139: la actividad la aporta la evaluación única del radar.
+            $radar = is_array($event['radar'] ?? null) ? $event['radar'] : [];
+            if (($radar['level'] ?? 'none') !== 'none' && ($radar['level'] ?? '') !== 'unknown') {
+                $session->lastActivityAt = $evtUtc;
             }
             if ($value === PresenceEvent::VALUE_PRESENT) {
                 $session->lastActivityAt = $evtUtc;

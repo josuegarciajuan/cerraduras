@@ -28,7 +28,7 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
          presence_episode_started_at, presence_episode_distance_marker, light_off_at,
          occupancy_state, occupancy_json, entry_deadline_at, vacancy_deadline_at,
          light_desired, light_last_result, radar_health, uncertain_since,
-         last_presence_marker, last_activity_at';
+         last_presence_marker, last_activity_at, access_pending_until, last_access_at';
 
     private PDO $pdo;
 
@@ -214,6 +214,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
                 uncertain_since                  = :usince,
                 last_presence_marker             = :lpmk,
                 last_activity_at                 = :lact,
+                access_pending_until             = :apu,
+                last_access_at                   = :lac,
                 updated_at             = UTC_TIMESTAMP(3)
              WHERE id = :id'
         )->execute([
@@ -250,6 +252,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ':usince' => $session->uncertainSince,
             ':lpmk'  => $session->lastPresenceMarker,
             ':lact'  => $session->lastActivityAt,
+            ':apu'   => $session->accessPendingUntil,
+            ':lac'   => $session->lastAccessAt,
         ]);
     }
 
@@ -316,7 +320,9 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ($row['radar_health'] ?? null) === null ? null : (string) $row['radar_health'],
             ($row['uncertain_since'] ?? null) === null ? null : (string) $row['uncertain_since'],
             ($row['last_presence_marker'] ?? null) === null ? null : (string) $row['last_presence_marker'],
-            ($row['last_activity_at'] ?? null) === null ? null : (string) $row['last_activity_at']
+            ($row['last_activity_at'] ?? null) === null ? null : (string) $row['last_activity_at'],
+            ($row['access_pending_until'] ?? null) === null ? null : (string) $row['access_pending_until'],
+            ($row['last_access_at'] ?? null) === null ? null : (string) $row['last_access_at']
         );
     }
 

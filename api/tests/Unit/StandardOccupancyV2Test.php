@@ -90,42 +90,62 @@ check('cierre tras salida sin presencia → EXIT_VERIFY, no vacío', $r['state']
 check('la ventana de vigilancia queda abierta', ($r['vacancy_deadline_ms'] ?? 0) > NOW);
 check('la luz no se apaga al cerrar', $r['light'] !== P::LIGHT_OFF);
 
-$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1]);
-check('ventana vencida sin actividad → VACANT_CONFIRMED', $r['state'] === P::STATE_VACANT_CONFIRMED);
+// Fase pendiente → calma (nadie visible tras el margen del que sale)
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'pending', 'exit_close_ms' => CLOSE_MS]);
+check('pendiente vencida sin presencia → fase calma', $r['state'] === P::STATE_EXIT_VERIFY && $r['exit_phase'] === 'quiet');
+check('la calma tiene su propio plazo', ($r['vacancy_deadline_ms'] ?? 0) === NOW + 30_000);
+check('fin del margen no apaga la luz', $r['light'] === P::LIGHT_ON);
+
+// Fase pendiente → residuo (el radar sigue viendo a alguien)
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'pending', 'exit_close_ms' => CLOSE_MS, 'presence' => IotSession::PRESENCE_PRESENT]);
+check('pendiente con presencia → fase residuo', $r['state'] === P::STATE_EXIT_VERIFY && $r['exit_phase'] === 'residual');
+check('residuo se reevalúa', ($r['vacancy_deadline_ms'] ?? 0) === NOW + 15_000);
+
+// Residuo antes de M: se sigue esperando
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'residual', 'exit_close_ms' => NOW - 60_000, 'presence' => IotSession::PRESENCE_PRESENT]);
+check('residuo antes de M mantiene la espera', $r['state'] === P::STATE_EXIT_VERIFY && $r['exit_phase'] === 'residual');
+
+// Residuo al llegar a M: NO vacía, informa
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'residual', 'exit_close_ms' => NOW - 200_000, 'presence' => IotSession::PRESENCE_PRESENT]);
+check('M no fuerza el vacío: pasa a ocupado sin confirmar', $r['state'] === P::STATE_OCCUPIED);
+check('M deja constancia del motivo', $r['reason'] === P::REASON_EXIT_UNCONFIRMED);
+check('M mantiene la luz', $r['light'] === P::LIGHT_CANCEL_OFF);
+
+// Calma vencida: solo ahora se declara vacío
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'exit_close_ms' => CLOSE_MS]);
+check('calma vencida sin actividad → VACANT_CONFIRMED', $r['state'] === P::STATE_VACANT_CONFIRMED);
 check('salida confirmada', ($r['confirmed_exit'] ?? false) === true);
 check('luz OFF al confirmar', $r['light'] === P::LIGHT_OFF);
 check('se guarda el instante de vacío (reversible)', $r['vacated_ms'] === NOW);
+check('la fase de salida se limpia', ($r['exit_phase'] ?? null) === null);
 
-$r = resolve([
-    'state' => P::STATE_EXIT_VERIFY,
-    'vacancy_deadline_ms' => NOW - 1,
-    'last_activity_ms' => CLOSE_MS + 20_000,
-]);
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'last_activity_ms' => CLOSE_MS + 20_000]);
 check('actividad tras el cierre → OCCUPIED (alguien quedó)', $r['state'] === P::STATE_OCCUPIED);
 check('OCCUPIED cancela el OFF', $r['light'] !== P::LIGHT_OFF);
 
-$r = resolve([
-    'state' => P::STATE_EXIT_VERIFY,
-    'vacancy_deadline_ms' => NOW - 1,
-    'last_activity_ms' => CLOSE_MS + 1_000,
-]);
-check('actividad dentro del margen del que sale no cuenta',
-    $r['state'] === P::STATE_VACANT_CONFIRMED);
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'last_activity_ms' => CLOSE_MS + 1_000]);
+check('actividad dentro del margen del que sale no cuenta', $r['state'] === P::STATE_VACANT_CONFIRMED);
 
-$r = resolve([
-    'state' => P::STATE_EXIT_VERIFY,
-    'vacancy_deadline_ms' => NOW - 1,
-    'radar_health' => P::HEALTH_STALE,
-]);
-check('radar sin datos en la ventana → UNCERTAIN (no vacía)', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'radar_health' => P::HEALTH_STALE]);
+check('radar sin datos en la calma → UNCERTAIN (no vacía)', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
 check('luz protegida en incertidumbre', $r['light'] === P::LIGHT_ON);
 
-$r = resolve([
-    'state' => P::STATE_EXIT_VERIFY,
-    'vacancy_deadline_ms' => NOW - 1,
-    'door_state' => IotSession::DOOR_OPEN,
-]);
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'door_state' => IotSession::DOOR_OPEN]);
 check('puerta abierta al vencer → UNCERTAIN', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+// Puerta no fiable: la calma es mucho más larga
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'pending', 'exit_close_ms' => CLOSE_MS, 'door_trusted' => false]);
+check('puerta no fiable → calma degradada', ($r['vacancy_deadline_ms'] ?? 0) >= NOW + 1_000_000);
+
+// Acceso pendiente: una credencial no es una entrada
+$r = decide(['state' => P::STATE_VACANT_CONFIRMED, 'sensor' => PresenceEvent::SENSOR_PRESENCE, 'value' => PresenceEvent::VALUE_PRESENT, 'access_pending' => true, 'vacated_ms' => NOW - 3_600_000]);
+check('presencia con acceso pendiente → ACCESS_PENDING', $r['state'] === P::STATE_ACCESS_PENDING);
+check('acceso pendiente no se trata como fantasma', $r['reason'] === P::REASON_ACCESS_PENDING);
+
+$r = resolve(['state' => P::STATE_ACCESS_PENDING, 'access_pending' => true]);
+check('acceso pendiente vigente se mantiene', $r['state'] === P::STATE_ACCESS_PENDING);
+$r = resolve(['state' => P::STATE_ACCESS_PENDING, 'access_pending' => false]);
+check('acceso pendiente caducado sin abrir → vacío', $r['state'] === P::STATE_VACANT_CONFIRMED);
 
 // --- Entrada ----------------------------------------------------------------
 $r = decide([

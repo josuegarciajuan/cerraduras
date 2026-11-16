@@ -130,6 +130,8 @@ final class RadarLiveService
             'last_distance_age_s' => $distanceAge,
             'last_distance_source' => $distanceSource,
             'door_state' => $live['door_state'] ?? null,
+            // F139: la interpretación única del radar, la misma que usa el motor.
+            'assessment' => $this->assessmentFor((int) $device['id']),
             'presence_mode' => $this->presenceMode($roomId),
             'presence_stale' => (bool) ($live['presence_stale'] ?? false),
             'stale_seconds' => (int) ($status['stale_seconds'] ?? RadarFreshness::staleSeconds()),
@@ -181,6 +183,25 @@ final class RadarLiveService
      *
      * @return array<string,mixed>|null
      */
+    /**
+     * F139: evaluación única del radar desde el estado compartido. Es la misma
+     * que consume el motor de ocupación, así el panel no puede contradecirlo.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function assessmentFor(int $deviceId): ?array
+    {
+        try {
+            $store = new \App\Domain\Radar\RadarStateStore(
+                (string) (\App\Support\Config::get('RADAR_STATE_DIR') ?? (dirname(__DIR__, 3) . '/run/radar-state'))
+            );
+            $assessment = $store->assess($deviceId, (int) round(microtime(true) * 1000));
+            return $assessment?->toArray((int) round(microtime(true) * 1000));
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     private function latestRadarDecision(int $roomId): ?array
     {
         $stmt = $this->pdo->prepare(

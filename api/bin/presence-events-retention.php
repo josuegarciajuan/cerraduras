@@ -51,11 +51,21 @@ foreach (array_slice($argv, 1) as $arg) {
     }
 }
 
-$days = $days ?? (int) (Config::get('PRESENCE_EVENTS_RETENTION_DAYS') ?? 7);
+$days = $days ?? (int) (Config::get('PRESENCE_EVENTS_RETENTION_DAYS') ?? 2);
 $days = max(0, min(3650, $days));
 $batch = max(200, min(50000, $batch ?? 5000));
 
-$noiseReasons = ['noop', 'heartbeat_noop', 'candidate', 'candidate_absent', 'candidate_present', 'range_unverified', 'range_exceeded', 'refresh', 'no_context', 'uncorroborated', 'stale', 'too_old'];
+// Solo republicaciones sin información. El resto de descartes conserva valor
+// diagnóstico (candidatos, fuera de alcance, refrescos) y no se purga.
+$noiseReasons = ['noop', 'heartbeat_noop'];
+foreach (array_slice($argv, 1) as $arg) {
+    if (str_starts_with($arg, '--reasons=')) {
+        $list = array_filter(array_map('trim', explode(',', substr($arg, 10))));
+        if ($list !== []) {
+            $noiseReasons = $list;
+        }
+    }
+}
 $reasonsSql = implode(',', array_map(static fn (string $r): string => "'" . $r . "'", $noiseReasons));
 
 $log = static function (string $msg): void {
@@ -80,9 +90,10 @@ foreach ($pdo->query('SELECT room_id FROM iot_sessions') as $row) {
     }
 }
 
-$totals = $pdo->query('SELECT COUNT(*) AS n, ROUND((data_length + index_length) / 1048576) AS mb
-                         FROM information_schema.tables
-                        WHERE table_schema = DATABASE() AND table_name = "presence_events"')->fetch(PDO::FETCH_ASSOC) ?: [];
+$size = $pdo->query('SELECT ROUND((data_length + index_length) / 1048576) AS mb
+                       FROM information_schema.tables
+                      WHERE table_schema = DATABASE() AND table_name = "presence_events"')->fetch(PDO::FETCH_ASSOC) ?: [];
+$totals = ['n' => (int) $pdo->query('SELECT COUNT(*) FROM presence_events')->fetchColumn(), 'mb' => $size['mb'] ?? '?'];
 $noise = $pdo->query("SELECT COUNT(*) FROM presence_events
                        WHERE applied = 0 AND discard_reason IN ({$reasonsSql})")->fetchColumn();
 

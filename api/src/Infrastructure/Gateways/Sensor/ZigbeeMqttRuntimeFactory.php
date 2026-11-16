@@ -17,11 +17,11 @@ use App\Domain\Devices\SwitchService;
 use App\Domain\Locks\AccessEventRepository;
 use App\Domain\Presence\IotSessionRepository;
 use App\Domain\Presence\PresenceCaptureWindow;
-use App\Domain\Presence\PresenceIngestGate;
 use App\Domain\Presence\IotSessionServiceFactory;
 use App\Domain\Presence\PresenceEventRepository;
 use App\Domain\Presence\RoomAutomationPauseRepository;
 use App\Domain\Presence\RoomSensorStateRepository;
+use App\Domain\Radar\RadarStateStore;
 use App\Domain\Rooms\RoomRepository;
 use App\Domain\Rooms\RoomTypeRepository;
 use App\Domain\Sensors\RadarDistanceReportRepository;
@@ -105,14 +105,7 @@ final class ZigbeeMqttRuntimeFactory
             $recording,
             new RoomSensorStateRepository($pdo),
             new RadarPresenceReportRepository($pdo),
-            new RadarDistanceReportRepository($pdo),
-            // F139: ingreso selectivo (transiciones + marcador nuevo).
-            new PresenceIngestGate(
-                $pdo,
-                new PresenceCaptureWindow(
-                    (string) (Config::get('PRESENCE_CAPTURE_DIR') ?? (dirname(__DIR__, 4) . '/run/presence-capture'))
-                )
-            )
+            new RadarDistanceReportRepository($pdo)
         );
 
         return new ZigbeeMqttEventProcessor(
@@ -121,7 +114,9 @@ final class ZigbeeMqttRuntimeFactory
             null,
             new RadarDistanceReportRepository($pdo),
             new RadarPresenceReportRepository($pdo),
-            new RadarCalibrationConvergence($pdo)
+            new RadarCalibrationConvergence($pdo),
+            new RadarStateStore((string) (Config::get('RADAR_STATE_DIR') ?? (dirname(__DIR__, 4) . '/run/radar-state'))),
+            new PresenceCaptureWindow((string) (Config::get('PRESENCE_CAPTURE_DIR') ?? (dirname(__DIR__, 4) . '/run/presence-capture')))
         );
     }
 }

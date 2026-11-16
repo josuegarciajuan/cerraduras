@@ -391,6 +391,7 @@ final class QrValidateService
                 $roomType = $this->roomTypes->findById($room->roomTypeId);
                 $roomTypeCode = $roomType?->code;
             }
+            \App\Domain\Presence\AccessContextService::record($tokenRoomId);
             $this->switchService->turnOnForCredentialOpen($tokenRoomId, $roomTypeCode);
         }
 

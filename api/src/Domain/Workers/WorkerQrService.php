@@ -176,6 +176,7 @@ final class WorkerQrService
         // F124/RF-344: encender la luz al abrir con el QR maestro, solo si el
         // cerrojo abre. Best-effort; almacén y timbrado conservan su flujo.
         if (!empty($openResult['ok']) && $this->switchService !== null) {
+            \App\Domain\Presence\AccessContextService::record($roomId);
             $this->switchService->turnOnForCredentialOpen($roomId, $roomType?->code);
         }
 

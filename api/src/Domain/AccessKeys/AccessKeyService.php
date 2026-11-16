@@ -724,6 +724,7 @@ final class AccessKeyService
         // solo si el cerrojo abre. Best-effort: no bloquea el acceso. El
         // almacén y el timbrado conservan su automatización propia.
         if (!empty($openResult['ok']) && $this->switchService !== null) {
+            \App\Domain\Presence\AccessContextService::record($room->id);
             $this->switchService->turnOnForCredentialOpen($room->id, $roomType?->code);
         }
 

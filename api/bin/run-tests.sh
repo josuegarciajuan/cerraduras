@@ -10793,15 +10793,19 @@ fi
 block "BLOCK 107 — F139: ingreso selectivo y ocupación v2"
 
 for _f139_file in \
-    src/Domain/Presence/PresenceEventIngestPolicy.php \
-    src/Domain/Presence/PresenceIngestGate.php \
+    src/Domain/Radar/RadarProfile.php \
+    src/Domain/Radar/RadarFrameInterpreter.php \
+    src/Domain/Radar/RadarEvidenceBuffer.php \
+    src/Domain/Radar/RadarPresenceAssessor.php \
+    src/Domain/Radar/RadarStateStore.php \
+    src/Domain/Presence/AccessContextService.php \
     src/Domain/Presence/PresenceCaptureWindow.php \
     src/Domain/Presence/StandardOccupancyConfig.php \
     migrations/0156_presence_ingest_and_activity.sql \
     bin/presence-events-retention.php \
     bin/presence-capture.php \
     bin/occupancy-replay.php \
-    tests/Unit/PresenceEventIngestPolicyTest.php \
+    tests/Unit/RadarModuleTest.php \
     tests/Unit/PresenceCaptureWindowTest.php \
     tests/Unit/StandardOccupancyV2Test.php \
     tests/Unit/DeviceMapFileTest.php \
@@ -10814,8 +10818,12 @@ for _f139_file in \
 done
 
 for _f139_php in \
-    src/Domain/Presence/PresenceEventIngestPolicy.php \
-    src/Domain/Presence/PresenceIngestGate.php \
+    src/Domain/Radar/RadarProfile.php \
+    src/Domain/Radar/RadarFrameInterpreter.php \
+    src/Domain/Radar/RadarEvidenceBuffer.php \
+    src/Domain/Radar/RadarPresenceAssessor.php \
+    src/Domain/Radar/RadarStateStore.php \
+    src/Domain/Presence/AccessContextService.php \
     src/Domain/Presence/PresenceCaptureWindow.php \
     src/Domain/Presence/StandardOccupancyConfig.php \
     src/Domain/Presence/StandardOccupancyPolicy.php \
@@ -10834,7 +10842,7 @@ for _f139_php in \
 done
 
 for _f139_unit in \
-    PresenceEventIngestPolicyTest \
+    RadarModuleTest \
     PresenceCaptureWindowTest \
     StandardOccupancyV2Test \
     DeviceMapFileTest; do
