@@ -92,7 +92,7 @@ export ROOM_TYPE_PRIMARY ROOM_TYPE_ALT
 ZIGBEE_ROOM_ID=$($MYSQL -sN -e "SELECT r.id FROM rooms r
     JOIN devices d ON d.pack_id = r.pack_id
    WHERE d.kind='PRESENCE' AND d.transport='ZIGBEE2MQTT'
-   ORDER BY (r.code='DEVELOPMENTROOM') DESC, (r.code='PROTO2') DESC, r.id LIMIT 1" 2>/dev/null)
+   ORDER BY (r.code='PROTO2') DESC, (r.code='DEVELOPMENTROOM') DESC, r.id LIMIT 1" 2>/dev/null)
 [ -z "$ZIGBEE_ROOM_ID" ] && ZIGBEE_ROOM_ID=$($MYSQL -sN -e "SELECT r.id FROM rooms r JOIN device_packs p ON p.id=r.pack_id WHERE p.code='PACK_ZIGBEE' ORDER BY r.id LIMIT 1" 2>/dev/null)
 [ -z "$ZIGBEE_ROOM_ID" ] && ZIGBEE_ROOM_ID=14
 WA_ROOM_ID=$($MYSQL -sN -e "SELECT r.id FROM rooms r JOIN room_types rt ON rt.id=r.room_type_id WHERE rt.code='ALMACEN_BEBIDAS' AND r.pack_id IS NOT NULL ORDER BY r.id LIMIT 1" 2>/dev/null)
