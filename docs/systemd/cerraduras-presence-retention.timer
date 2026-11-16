@@ -1,0 +1,10 @@
+[Unit]
+Description=Cerraduras — retención diaria de presence_events (F139)
+
+[Timer]
+OnCalendar=*-*-* 04:20:00
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

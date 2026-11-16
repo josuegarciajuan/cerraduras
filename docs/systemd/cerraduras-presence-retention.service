@@ -1,0 +1,11 @@
+[Unit]
+Description=Cerraduras — retención de presence_events (ruido del radar, F139)
+Documentation=file:///root/cerraduras/docs/standard-ocupacion-sensores.md
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/cerraduras/api
+ExecStart=/usr/bin/php bin/presence-events-retention.php --apply
+Nice=10
+IOSchedulingClass=idle

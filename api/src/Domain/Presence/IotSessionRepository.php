@@ -27,7 +27,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
          presence_episode_marker, presence_episode_session,
          presence_episode_started_at, presence_episode_distance_marker, light_off_at,
          occupancy_state, occupancy_json, entry_deadline_at, vacancy_deadline_at,
-         light_desired, light_last_result, radar_health, uncertain_since';
+         light_desired, light_last_result, radar_health, uncertain_since,
+         last_presence_marker, last_activity_at';
 
     private PDO $pdo;
 
@@ -128,6 +129,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ':llres' => $session->lightLastResult,
             ':rhealth' => $session->radarHealth,
             ':usince' => $session->uncertainSince,
+            ':lpmk'  => $session->lastPresenceMarker,
+            ':lact'  => $session->lastActivityAt,
         ]);
     }
 
@@ -211,6 +214,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
                 light_last_result                = :llres,
                 radar_health                     = :rhealth,
                 uncertain_since                  = :usince,
+                last_presence_marker             = :lpmk,
+                last_activity_at                 = :lact,
                 updated_at             = UTC_TIMESTAMP(3)
              WHERE id = :id'
         )->execute([
@@ -309,7 +314,9 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ($row['light_desired'] ?? null) === null ? null : (string) $row['light_desired'],
             ($row['light_last_result'] ?? null) === null ? null : (string) $row['light_last_result'],
             ($row['radar_health'] ?? null) === null ? null : (string) $row['radar_health'],
-            ($row['uncertain_since'] ?? null) === null ? null : (string) $row['uncertain_since']
+            ($row['uncertain_since'] ?? null) === null ? null : (string) $row['uncertain_since'],
+            ($row['last_presence_marker'] ?? null) === null ? null : (string) $row['last_presence_marker'],
+            ($row['last_activity_at'] ?? null) === null ? null : (string) $row['last_activity_at']
         );
     }
 

@@ -39,9 +39,18 @@ final class StandardOccupancyEngine
         $nowMs = (int) $now->format('Uv');
         $evtMs = self::toMs($evtUtc) ?? $nowMs;
 
-        $entryWindow = max(5, min(300, (int) $roomType->presenceEntryWindowSeconds)) * 1000;
+        $policy = StandardOccupancyConfig::policyFor($session->roomId);
+        if ($policy === StandardOccupancyConfig::POLICY_V2) {
+            $entryWindow = StandardOccupancyConfig::entryWindowSeconds() * 1000;
+        } else {
+            $entryWindow = max(5, min(300, (int) $roomType->presenceEntryWindowSeconds)) * 1000;
+        }
         $presenceGuard = self::envInt('STANDARD_PRESENCE_GUARD_MS', 400, 0, 3000);
         $vacancyGuard = self::envInt('STANDARD_VACANCY_GUARD_SECONDS', 10, 1, 120) * 1000;
+        $hourLocal = (int) $now->setTimezone(new \DateTimeZone(
+            (string) (\App\Support\Config::get('STANDARD_V2_TIMEZONE') ?? 'Europe/Madrid')
+        ))->format('G');
+        $night = StandardOccupancyConfig::isNight($hourLocal);
 
         // F138: un mensaje recuperado del spool puede ser histórico. Nunca
         // debe reescribir la frescura ni la ocupación actual.
@@ -88,6 +97,21 @@ final class StandardOccupancyEngine
         $isRepeat = $sensor === PresenceEvent::SENSOR_PRESENCE
             && $value === $session->presenceState;
 
+        // F139: evidencia de actividad y marcador DP1. La actividad incluye una
+        // presencia retenida y una distancia positiva dentro de alcance; nunca
+        // una trama cacheada sin marcador nuevo.
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE) {
+            $marker = PresenceEventIngestPolicy::presenceMarker($meta);
+            if ($marker !== null) {
+                $session->lastPresenceMarker = $marker;
+            }
+            $activity = $value === PresenceEvent::VALUE_PRESENT
+                || self::distanceActivity($meta, $session);
+            if ($activity) {
+                $session->lastActivityAt = $evtUtc;
+            }
+        }
+
         $input = [
             'state' => $currentState,
             'presence' => $session->presenceState,
@@ -107,6 +131,19 @@ final class StandardOccupancyEngine
             'entry_confirmed' => $entryConfirmed,
             'is_repeat' => $isRepeat,
             'radar_health' => $health,
+            'policy' => $policy,
+            'night' => $night,
+            'exit_watch_ms' => StandardOccupancyConfig::exitWatchSeconds($night) * 1000,
+            'close_grace_ms' => StandardOccupancyConfig::closeGraceSeconds() * 1000,
+            'revert_window_ms' => StandardOccupancyConfig::revertWindowSeconds() * 1000,
+            'ghost_sustain_ms' => StandardOccupancyConfig::ghostSustainSeconds() * 1000,
+            'uncertain_resolve_ms' => StandardOccupancyConfig::uncertainResolveSeconds() * 1000,
+            'exit_cycle_max_ms' => StandardOccupancyConfig::exitCycleMaxSeconds() * 1000,
+            'last_close_ms' => self::toMs($session->lastCloseAt),
+            'last_open_ms' => self::toMs($session->lastOpenAt),
+            'last_activity_ms' => self::toMs($session->lastActivityAt),
+            'vacated_ms' => is_array($session->occupancyData) ? ($session->occupancyData['vacated_ms'] ?? null) : null,
+            'ghost_since_ms' => is_array($session->occupancyData) ? ($session->occupancyData['ghost_since_ms'] ?? null) : null,
         ];
         $decision = StandardOccupancyPolicy::decide($input);
 
@@ -173,6 +210,8 @@ final class StandardOccupancyEngine
             [
                 'reason' => $decision['reason'] ?? null,
                 'cycle_kind' => $decision['cycle_kind'] ?? null,
+                'vacated_ms' => $decision['vacated_ms'] ?? null,
+                'ghost_since_ms' => $decision['ghost_since_ms'] ?? null,
                 'sensor_presence' => $sensor === PresenceEvent::SENSOR_PRESENCE ? $value : null,
                 'last_dp1_at' => $sensor === PresenceEvent::SENSOR_PRESENCE ? $evtUtc : null,
                 'last_dp9_at' => is_array($meta['distance_report'] ?? null)
@@ -261,6 +300,33 @@ final class StandardOccupancyEngine
         return ($nowMs - $lastMs) > $staleMs
             ? StandardOccupancyPolicy::HEALTH_STALE
             : StandardOccupancyPolicy::HEALTH_OK;
+    }
+
+    /**
+     * F139: una DP9 positiva dentro del alcance configurado es evidencia de
+     * actividad aunque DP1 no haya cambiado en esa trama.
+     *
+     * @param array<string,mixed> $meta
+     */
+    private static function distanceActivity(array $meta, IotSession $session): bool
+    {
+        $distance = null;
+        if (is_array($meta['distance_report'] ?? null)
+            && is_numeric($meta['distance_report']['distance_m'] ?? null)
+        ) {
+            $distance = (float) $meta['distance_report']['distance_m'];
+        }
+        if ($distance === null || $distance <= 0) {
+            return false;
+        }
+        $range = null;
+        if (is_array($meta['settings'] ?? null) && is_numeric($meta['settings']['maximum_range'] ?? null)) {
+            $range = (float) $meta['settings']['maximum_range'];
+        }
+        if ($range !== null && $range > 0) {
+            return $distance <= $range + 0.2;
+        }
+        return true;
     }
 
     private static function envInt(string $key, int $default, int $min, int $max): int

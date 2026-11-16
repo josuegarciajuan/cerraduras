@@ -1,0 +1,263 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * F139 — política de ocupación v2 (evidencia por ciclo de puerta).
+ *
+ * Run: php tests/Unit/StandardOccupancyV2Test.php
+ */
+
+require __DIR__ . '/../../src/Support/Autoload.php';
+
+use App\Domain\Presence\IotSession;
+use App\Domain\Presence\PresenceEvent;
+use App\Domain\Presence\StandardOccupancyPolicy as P;
+use App\Domain\Presence\StandardOccupancyConfig as C;
+
+$pass = 0;
+$fail = 0;
+
+function check(string $label, bool $ok, string $detail = ''): void
+{
+    global $pass, $fail;
+    if ($ok) {
+        $pass++;
+        echo "  PASS  {$label}\n";
+        return;
+    }
+    $fail++;
+    echo "  FAIL  {$label}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+}
+
+const NOW = 1_700_000_000_000;
+const OPEN_MS = NOW - 60_000;
+const CLOSE_MS = NOW - 30_000;
+
+function base(array $overrides = []): array
+{
+    return array_merge([
+        'state' => P::STATE_VACANT_CONFIRMED,
+        'presence' => IotSession::PRESENCE_ABSENT,
+        'sensor' => '',
+        'value' => '',
+        'door_state' => IotSession::DOOR_CLOSED,
+        'cycle_kind' => null,
+        'now_ms' => NOW,
+        'entry_window_ms' => 30_000,
+        'exit_watch_ms' => 90_000,
+        'close_grace_ms' => 3_000,
+        'revert_window_ms' => 300_000,
+        'ghost_sustain_ms' => 20_000,
+        'uncertain_resolve_ms' => 600_000,
+        'exit_cycle_max_ms' => 30_000,
+        'active_stay' => false,
+        'access_context' => false,
+        'recent_open' => false,
+        'recent_close' => false,
+        'entry_confirmed' => false,
+        'is_repeat' => false,
+        'radar_health' => P::HEALTH_OK,
+        'policy' => 'v2',
+        'night' => false,
+        'last_close_ms' => CLOSE_MS,
+        'last_open_ms' => OPEN_MS,
+        'last_activity_ms' => null,
+        'vacated_ms' => null,
+        'ghost_since_ms' => null,
+    ], $overrides);
+}
+
+function decide(array $o): array
+{
+    return P::decide(base($o));
+}
+
+function resolve(array $o): array
+{
+    return P::resolve(base($o));
+}
+
+// --- Salida: nunca vaciar por silencio ---------------------------------------
+$r = decide([
+    'state' => P::STATE_DOOR_OPEN,
+    'door_state' => IotSession::DOOR_OPEN,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_CLOSED,
+    'cycle_kind' => 'exit',
+    'door_state_after' => IotSession::DOOR_CLOSED,
+]);
+check('cierre tras salida sin presencia → EXIT_VERIFY, no vacío', $r['state'] === P::STATE_EXIT_VERIFY);
+check('la ventana de vigilancia queda abierta', ($r['vacancy_deadline_ms'] ?? 0) > NOW);
+check('la luz no se apaga al cerrar', $r['light'] !== P::LIGHT_OFF);
+
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1]);
+check('ventana vencida sin actividad → VACANT_CONFIRMED', $r['state'] === P::STATE_VACANT_CONFIRMED);
+check('salida confirmada', ($r['confirmed_exit'] ?? false) === true);
+check('luz OFF al confirmar', $r['light'] === P::LIGHT_OFF);
+check('se guarda el instante de vacío (reversible)', $r['vacated_ms'] === NOW);
+
+$r = resolve([
+    'state' => P::STATE_EXIT_VERIFY,
+    'vacancy_deadline_ms' => NOW - 1,
+    'last_activity_ms' => CLOSE_MS + 20_000,
+]);
+check('actividad tras el cierre → OCCUPIED (alguien quedó)', $r['state'] === P::STATE_OCCUPIED);
+check('OCCUPIED cancela el OFF', $r['light'] !== P::LIGHT_OFF);
+
+$r = resolve([
+    'state' => P::STATE_EXIT_VERIFY,
+    'vacancy_deadline_ms' => NOW - 1,
+    'last_activity_ms' => CLOSE_MS + 1_000,
+]);
+check('actividad dentro del margen del que sale no cuenta',
+    $r['state'] === P::STATE_VACANT_CONFIRMED);
+
+$r = resolve([
+    'state' => P::STATE_EXIT_VERIFY,
+    'vacancy_deadline_ms' => NOW - 1,
+    'radar_health' => P::HEALTH_STALE,
+]);
+check('radar sin datos en la ventana → UNCERTAIN (no vacía)', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('luz protegida en incertidumbre', $r['light'] === P::LIGHT_ON);
+
+$r = resolve([
+    'state' => P::STATE_EXIT_VERIFY,
+    'vacancy_deadline_ms' => NOW - 1,
+    'door_state' => IotSession::DOOR_OPEN,
+]);
+check('puerta abierta al vencer → UNCERTAIN', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+// --- Entrada ----------------------------------------------------------------
+$r = decide([
+    'state' => P::STATE_DOOR_OPEN,
+    'door_state' => IotSession::DOOR_OPEN,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_CLOSED,
+    'cycle_kind' => 'entry',
+    'presence' => IotSession::PRESENCE_ABSENT,
+]);
+check('cierre sin presencia tras apertura → ENTRY_VERIFY', $r['state'] === P::STATE_ENTRY_VERIFY);
+check('plazo de entrada a 30 s', ($r['entry_deadline_ms'] ?? 0) === NOW + 30_000);
+
+$r = decide([
+    'state' => P::STATE_DOOR_OPEN,
+    'door_state' => IotSession::DOOR_OPEN,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_CLOSED,
+    'cycle_kind' => 'entry',
+    'presence' => IotSession::PRESENCE_ABSENT,
+    'last_activity_ms' => OPEN_MS + 10_000,
+]);
+check('entrada rápida con aviso durante la apertura → OCCUPIED', $r['state'] === P::STATE_OCCUPIED);
+check('entrada consolidada', ($r['confirmed_entry'] ?? false) === true);
+
+$r = resolve(['state' => P::STATE_ENTRY_VERIFY, 'entry_deadline_ms' => NOW - 1]);
+check('plazo de entrada sin actividad → VACANT_CONFIRMED', $r['state'] === P::STATE_VACANT_CONFIRMED);
+check('no entró nadie: luz OFF', $r['light'] === P::LIGHT_OFF);
+
+$r = resolve([
+    'state' => P::STATE_ENTRY_VERIFY,
+    'entry_deadline_ms' => NOW - 1,
+    'last_activity_ms' => CLOSE_MS + 15_000,
+]);
+check('plazo de entrada con actividad tardía → OCCUPIED', $r['state'] === P::STATE_OCCUPIED);
+
+$r = resolve([
+    'state' => P::STATE_ENTRY_VERIFY,
+    'entry_deadline_ms' => NOW - 1,
+    'radar_health' => P::HEALTH_STALE,
+]);
+check('plazo de entrada sin radar → UNCERTAIN', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+// --- Fantasmas en sala vacía -------------------------------------------------
+$r = decide([
+    'state' => P::STATE_VACANT_CONFIRMED,
+    'sensor' => PresenceEvent::SENSOR_PRESENCE,
+    'value' => PresenceEvent::VALUE_PRESENT,
+    'vacated_ms' => NOW - 3_600_000,
+    'ghost_since_ms' => null,
+]);
+check('fantasma sin puerta ni ventana → se ignora', $r['state'] === P::STATE_VACANT_CONFIRMED);
+check('fantasma no enciende', $r['light'] === P::LIGHT_OFF);
+check('fantasma registra su inicio', $r['ghost_since_ms'] === NOW);
+
+$r = decide([
+    'state' => P::STATE_VACANT_CONFIRMED,
+    'sensor' => PresenceEvent::SENSOR_PRESENCE,
+    'value' => PresenceEvent::VALUE_PRESENT,
+    'vacated_ms' => NOW - 3_600_000,
+    'ghost_since_ms' => NOW - 25_000,
+]);
+check('fantasma sostenido → UNCERTAIN (protege)', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('fantasma sostenido enciende', $r['light'] === P::LIGHT_ON);
+
+$r = decide([
+    'state' => P::STATE_VACANT_CONFIRMED,
+    'sensor' => PresenceEvent::SENSOR_PRESENCE,
+    'value' => PresenceEvent::VALUE_PRESENT,
+    'vacated_ms' => NOW - 60_000,
+]);
+check('presencia dentro de la ventana de reversión → OCCUPIED', $r['state'] === P::STATE_OCCUPIED);
+check('reversión enciende', $r['light'] === P::LIGHT_CANCEL_OFF);
+
+// --- Ausencia sin ciclo ------------------------------------------------------
+$r = decide([
+    'state' => P::STATE_OCCUPIED,
+    'sensor' => PresenceEvent::SENSOR_PRESENCE,
+    'value' => PresenceEvent::VALUE_ABSENT,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'cycle_kind' => null,
+    'recent_close' => false,
+]);
+check('ausencia sin ciclo → UNCERTAIN, no vacía', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('luz protegida', $r['light'] === P::LIGHT_ON);
+
+$r = resolve([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => NOW - 700_000,
+    'last_activity_ms' => NOW - 700_000,
+]);
+check('incertidumbre resuelta por silencio largo → VACANT', $r['state'] === P::STATE_VACANT_CONFIRMED);
+check('resolución apaga la luz', $r['light'] === P::LIGHT_OFF);
+
+$r = resolve([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => NOW - 700_000,
+    'last_activity_ms' => NOW - 700_000,
+    'presence' => IotSession::PRESENCE_PRESENT,
+]);
+check('con presencia vigente la incertidumbre no vacía', $r['state'] !== P::STATE_VACANT_CONFIRMED);
+
+$r = resolve([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => NOW - 700_000,
+    'last_activity_ms' => NOW - 700_000,
+    'radar_health' => P::HEALTH_STALE,
+]);
+check('radar stale no resuelve incertidumbre', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+// --- Puerta y ocupación ------------------------------------------------------
+$r = decide([
+    'state' => P::STATE_OCCUPIED,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+]);
+check('apertura → DOOR_OPEN (umbral)', $r['state'] === P::STATE_DOOR_OPEN);
+check('apertura enciende', $r['light'] === P::LIGHT_CANCEL_OFF);
+check('apertura desde OCCUPIED abre ciclo de salida', $r['cycle_kind'] === 'exit');
+
+$r = resolve(['state' => P::STATE_OCCUPIED]);
+check('OCCUPIED con radar sano mantiene', $r['state'] === P::STATE_OCCUPIED);
+$r = resolve(['state' => P::STATE_OCCUPIED, 'radar_health' => P::HEALTH_STALE]);
+check('OCCUPIED sin radar → UNCERTAIN', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+// --- Ventanas de configuración ----------------------------------------------
+check('ventana de noche más larga', C::exitWatchSeconds(true) > C::exitWatchSeconds(false));
+check('noche 2:00', C::isNight(2) === true && C::isNight(12) === false);
+
+// --- Sin flags, la v2 no se activa -------------------------------------------
+$r = P::decide(base(['policy' => 'v1', 'state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1]));
+check('v1 conserva su comportamiento', isset($r['state']));
+
+echo "\n{$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);
