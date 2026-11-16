@@ -290,5 +290,11 @@ check('DOOR_OPEN con puerta cerrada se resuelve', $r['state'] === P::STATE_ENTRY
 $r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_CLOSED, 'presence' => IotSession::PRESENCE_PRESENT]);
 check('DOOR_OPEN con puerta cerrada y presencia → OCCUPIED', $r['state'] === P::STATE_OCCUPIED);
 
+
+// Puerta «abierta» demasiado tiempo: sensor sospechoso, no se vacía.
+$r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_OPEN, 'last_open_ms' => NOW - 4 * 3600 * 1000]);
+check('puerta abierta horas → incertidumbre protegida', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('motivo de puerta no fiable', $r['reason'] === P::REASON_DEGRADED_DOOR);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

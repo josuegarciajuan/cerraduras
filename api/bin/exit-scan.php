@@ -179,6 +179,11 @@ while ($running) {
                   OR (s.vacancy_deadline_at IS NOT NULL AND s.vacancy_deadline_at <= UTC_TIMESTAMP(3))
                   OR (s.light_off_at IS NOT NULL AND s.light_off_at <= UTC_TIMESTAMP(3)
                       AND s.light_desired = 'OFF')
+                  -- F139: reparación única de estados huérfanos (sin plazo o
+                  -- incoherentes). Deja de aplicar en cuanto se resuelven.
+                  OR (s.occupancy_state = 'EXIT_VERIFY' AND s.vacancy_deadline_at IS NULL)
+                  OR (s.occupancy_state = 'ENTRY_VERIFY' AND s.entry_deadline_at IS NULL)
+                  OR (s.occupancy_state = 'DOOR_OPEN' AND s.door_state <> 'OPEN')
                 )"
         )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
 

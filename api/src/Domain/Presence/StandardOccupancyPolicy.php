@@ -738,6 +738,7 @@ final class StandardOccupancyPolicy
         $activeStay = (bool) ($in['active_stay'] ?? false);
         $recentOpen = (bool) ($in['recent_open'] ?? false);
         $lastCloseMs = self::nullableInt($in['last_close_ms'] ?? null);
+        $lastOpenMs = self::nullableInt($in['last_open_ms'] ?? null);
         $lastActivityMs = self::nullableInt($in['last_activity_ms'] ?? null);
         $vacatedMs = self::nullableInt($in['vacated_ms'] ?? null);
         $grace = max(0, (int) ($in['close_grace_ms'] ?? 3000));
@@ -750,6 +751,7 @@ final class StandardOccupancyPolicy
         $exitPhase = (string) ($in['exit_phase'] ?? '');
         $exitCloseMs = self::nullableInt($in['exit_close_ms'] ?? null);
         $entryWindowMs = max(1000, (int) ($in['entry_window_ms'] ?? 30000));
+        $doorSuspectMs = max(600000, (int) ($in['door_open_suspect_ms'] ?? 10800000));
         $recheckMs = max(5000, (int) ($in['exit_recheck_ms'] ?? 15000));
         $accessPending = (bool) ($in['access_pending'] ?? false);
         $doorTrusted = (bool) ($in['door_trusted'] ?? true);
@@ -991,6 +993,18 @@ final class StandardOccupancyPolicy
         }
 
         if ($state === self::STATE_DOOR_OPEN) {
+            // Autocuración: una puerta «abierta» durante horas sin reporte de
+            // cierre es un sensor que pudo perder el evento. No se vacía; se
+            // pasa a incertidumbre protegida y la puerta deja de ser fiable.
+            if ($door === IotSession::DOOR_OPEN
+                && $lastOpenMs !== null
+                && ($now - $lastOpenMs) > $doorSuspectMs) {
+                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
+                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
+                $out['light'] = self::LIGHT_ON;
+                $out['reason'] = self::REASON_DEGRADED_DOOR;
+                return $out;
+            }
             if ($door === IotSession::DOOR_CLOSED) {
                 if ($presence === IotSession::PRESENCE_PRESENT) {
                     $out['state'] = self::STATE_OCCUPIED;

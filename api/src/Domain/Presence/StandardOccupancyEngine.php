@@ -174,6 +174,7 @@ final class StandardOccupancyEngine
             'access_pending' => $accessPending,
             'door_trusted' => $doorTrusted,
             'risk_high' => $riskHigh,
+            'door_open_suspect_ms' => StandardOccupancyConfig::doorOpenSuspectSeconds() * 1000,
         ];
         $decision = StandardOccupancyPolicy::decide($input);
 

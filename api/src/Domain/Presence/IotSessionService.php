@@ -1122,6 +1122,7 @@ final class IotSessionService
                     'access_pending' => $this->mysqlToMs($session->accessPendingUntil) !== null
                         && $this->mysqlToMs($session->accessPendingUntil) > $nowMs,
                     'door_trusted' => ($occData['door_trusted'] ?? true) !== false,
+                    'door_open_suspect_ms' => StandardOccupancyConfig::doorOpenSuspectSeconds() * 1000,
                     'risk_high' => $this->mysqlToMs($session->lastAccessAt) !== null
                         && (($occData['vacated_ms'] ?? null) === null
                             || $this->mysqlToMs($session->lastAccessAt) > (int) $occData['vacated_ms']),
