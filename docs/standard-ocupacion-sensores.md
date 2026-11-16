@@ -114,3 +114,38 @@ o servicio antiguo presente otra política. Las salas especiales no se tocan.
 
 La validación física se hace en PROTO2 con puerta, radar y luz. DEVELOPMENTROOM
 sirve para probar el sensor aislado, no para validar la ocupación completa.
+
+## 9. F139 — ingreso selectivo y ventana de cortesía (v2)
+
+**Persistencia.** Fuera de una ventana de captura solo se guarda una fila en
+`presence_events` cuando cambia el valor o llega un marcador DP1 nuevo
+(`PresenceEventIngestPolicy`). Las republicaciones cacheadas solo refrescan
+`iot_sessions.last_presence_event_at` (como mucho cada
+`PRESENCE_FRESHNESS_REFRESH_SECONDS`). Una habitación vacía no genera filas.
+
+- `php bin/presence-capture.php --room=201 --seconds=900 --reason=radar-studio`
+  activa la captura íntegra (calibración y pruebas guionizadas).
+- `php bin/presence-events-retention.php --report|--dry-run|--apply` purga el
+  ruido histórico; `cerraduras-presence-retention.timer` lo hace a diario.
+
+**Motor v2.** Se activa por sala con `STANDARD_OCCUPANCY_V2_ROOMS` (ids). Sin
+esa lista el motor sigue siendo F138.
+
+| Regla | v1 (F138) | v2 (F139) |
+|---|---|---|
+| Cierre sin presencia | vacío a los 10 s | ventana de vigilancia (`STANDARD_V2_EXIT_WATCH_SECONDS`, 90 s; de noche 180 s) |
+| Evidencia | estado en el instante del cierre | cualquier actividad entre apertura y fin de la ventana |
+| Sala vacía con aviso suelto | `UNCERTAIN` con luz | fantasma ignorado; luz OFF |
+| Fantasma sostenido (>20 s) | — | `UNCERTAIN` (protege) |
+| Actividad tras declarar vacío | no se reconsidera | vuelve a `OCCUPIED` durante `STANDARD_V2_REVERT_WINDOW_SECONDS` (300 s) |
+| `UNCERTAIN` sin ciclo | sin salida | se resuelve por silencio (`STANDARD_V2_UNCERTAIN_RESOLVE_SECONDS`, 600 s) |
+
+La actividad incluye una presencia retenida y una DP9 positiva dentro del
+alcance configurado. Un hueco de radar durante la ventana no vacía: pasa a
+`UNCERTAIN` con luz protegida.
+
+**Repetición sin tocar producción:**
+
+```bash
+php bin/occupancy-replay.php --file=/root/cerraduras-data/corpus/frames-rooms-12-201.tsv --room=201 --policy=v2
+```
