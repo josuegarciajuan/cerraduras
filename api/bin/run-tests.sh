@@ -2787,6 +2787,9 @@ fi
 
 # ── 33.2 Prerrequisitos de los casos stateful ────────────────────────────────
 F41_ROOM=1
+# F41_NOW nunca estaba definido: los eventos de prueba se fechaban en 1970 y
+# el motor los descartaba. Se fija la base temporal del bloque.
+F41_NOW=$(date -u +%s)
 F41_SIM_KEY=$(get_key SIM-CLIENT)
 F41_SCHEMA=$($MYSQL -sN -e "SHOW COLUMNS FROM presence_events LIKE 'event_fingerprint'" 2>/dev/null || echo "")
 F41_ROOM_COL=$($MYSQL -sN -e "SHOW COLUMNS FROM iot_sessions LIKE 'last_door_value'" 2>/dev/null || echo "")
