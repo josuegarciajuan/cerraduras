@@ -10809,7 +10809,7 @@ for _f139_file in \
     tests/Unit/PresenceCaptureWindowTest.php \
     tests/Unit/StandardOccupancyV2Test.php \
     tests/Unit/DeviceMapFileTest.php \
-    docs/systemd/cerraduras-presence-retention.timer; do
+    ../docs/systemd/cerraduras-presence-retention.timer; do
     if [ -f "$_f139_file" ]; then
         pass "F139: existe $_f139_file"
     else
@@ -10868,7 +10868,7 @@ else
 fi
 
 F139_TIMER=$(systemctl is-enabled cerraduras-presence-retention.timer 2>/dev/null || true)
-if [ "$F139_TIMER" = "enabled" ] || [ -f docs/systemd/cerraduras-presence-retention.timer ]; then
+if [ "$F139_TIMER" = "enabled" ] || [ -f ../docs/systemd/cerraduras-presence-retention.timer ]; then
     pass "F139: retención diaria declarada"
 else
     fail "F139: retención diaria" "timer ausente"
