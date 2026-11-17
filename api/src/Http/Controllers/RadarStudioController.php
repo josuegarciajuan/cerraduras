@@ -96,6 +96,17 @@ final class RadarStudioController
             $payload['pipeline'] = $device !== null
                 ? $this->pipelineService()->forDevice($device)
                 : $this->pipelineService()->forProfile('prod');
+            // F142: perfil y límites del modelo (aditivo).
+            if ($device !== null) {
+                $model = $this->radarModel($device);
+                $payload['profile'] = [
+                    'id' => $model->id,
+                    'label' => $model->label(),
+                    'verified' => $model->isVerified(),
+                    'traits' => \App\Domain\Radar\RadarTraits::fromModel($model)->toArray(),
+                ];
+                $payload['dp_caps'] = ZigbeeRadarCalibrationService::capabilities($model);
+            }
             return Response::json(200, $payload)->withHeader('Cache-Control', 'no-store');
         } catch (RuntimeException $e) {
             return $this->runtimeError($e);
@@ -1264,7 +1275,8 @@ final class RadarStudioController
         }
         $status = $this->service()->status($roomId, $device);
         $settings = (array) ($status['settings'] ?? []);
-        $valid = ZigbeeRadarCalibrationService::isValidSettings($settings);
+        $modelForScope = $this->radarModel($device);
+        $valid = ZigbeeRadarCalibrationService::isValidSettings($settings, $modelForScope);
         $now = $this->nowIso();
         $sinceSql = gmdate('Y-m-d H:i:s', time() - $window);
         $configKey = RadarDistanceReport::configKey($settings);
@@ -1298,7 +1310,7 @@ final class RadarStudioController
                 'now' => $now,
                 'window_seconds' => $window,
                 'settings_valid' => $valid,
-                'settings_invalid_reason' => ZigbeeRadarCalibrationService::settingsInvalidReason($settings),
+                'settings_invalid_reason' => ZigbeeRadarCalibrationService::settingsInvalidReason($settings, $modelForScope),
                 'stale_seconds' => $status['stale_seconds'] ?? RadarFreshness::staleSeconds(),
                 'presence_mode' => $room['presence_mode'],
                 'door_state' => $live['door_state'] ?? null,
@@ -1332,7 +1344,15 @@ final class RadarStudioController
             ],
             'saved' => $status['saved'] ?? null,
             'calibration' => $this->calibrationPayload($device, $status, $settings),
-            'baseline' => ZigbeeRadarCalibrationService::BASELINE,
+            // F142: base y límites del modelo, no del ZY por defecto.
+            'baseline' => ZigbeeRadarCalibrationService::baselineFor($modelForScope),
+            'dp_caps' => ZigbeeRadarCalibrationService::capabilities($modelForScope),
+            'profile' => [
+                'id' => $modelForScope->id,
+                'label' => $modelForScope->label(),
+                'verified' => $modelForScope->isVerified(),
+                'traits' => \App\Domain\Radar\RadarTraits::fromModel($modelForScope)->toArray(),
+            ],
             'scope' => $scope,
             'pipeline' => $this->pipelineService()->forDevice($device),
         ];

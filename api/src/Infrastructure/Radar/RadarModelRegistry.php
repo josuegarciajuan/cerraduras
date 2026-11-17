@@ -267,11 +267,20 @@ final class RadarModelRegistry
             }
         }
         $modelId = $meta['model'] ?? null;
-        if (is_string($modelId)) {
+        if (is_string($modelId) && trim($modelId) !== '') {
+            $normalize = static fn (string $v): string => strtolower(preg_replace('/[^A-Za-z0-9]/', '', $v) ?? '');
+            $needle = $normalize($modelId);
             foreach ($this->models as $model) {
                 if ($model->family() === $modelId || $model->id === $modelId
                     || strcasecmp($model->family(), $modelId) === 0
                 ) {
+                    return $model;
+                }
+            }
+            // `ZY-M100-S_2` o `WZ-M100 (Wenzhi)` contienen la familia.
+            foreach ($this->models as $model) {
+                $family = $normalize($model->family());
+                if ($family !== '' && str_contains($needle, $family)) {
                     return $model;
                 }
             }

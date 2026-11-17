@@ -41,6 +41,11 @@ final class RadarIdentification
     public function identify(Device $device, array $meta, ?array $identity): array
     {
         $current = is_array($meta['radar_profile'] ?? null) ? $meta['radar_profile'] : null;
+        // F142: sin identidad publicada no se adivina el modelo. Un radar en
+        // marcha no puede degradarse a `generic-dp1` por una trama sin datos.
+        if (trim((string) ($identity['manufacturer'] ?? '')) === '' && $current === null) {
+            return ['changed' => false, 'profile' => ['id' => null, 'status' => 'unknown']];
+        }
         if ($current !== null) {
             $reconciled = $this->resolver->reconcile($current, $identity);
             if ($reconciled === null) {

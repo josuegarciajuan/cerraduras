@@ -73,6 +73,49 @@ final class ZigbeeRadarCalibrationService
     ];
 
     /**
+     * F142: rejilla real del modelo.
+     *
+     * @return array<string,array{min:float,max:float,step:float,unit:?string}>
+     */
+    public static function parametersFor(?RadarModel $model): array
+    {
+        return $model === null ? self::PARAMETERS : $model->parameters();
+    }
+
+    /**
+     * F142: base sin calibrar del modelo.
+     *
+     * @return array<string,float>
+     */
+    public static function baselineFor(?RadarModel $model): array
+    {
+        return $model === null ? self::BASELINE : $model->baseline();
+    }
+
+    /** F142: rasgos del hardware que ve el algoritmo. */
+    public static function traitsFor(?RadarModel $model): RadarTraits
+    {
+        return RadarTraits::fromModel($model ?? self::modelRegistry()->defaultModel());
+    }
+
+    private static function modelRegistry(): RadarModelRegistry
+    {
+        static $registry = null;
+        return $registry ??= RadarModelRegistry::default();
+    }
+
+    /**
+     * F142: modelo de radar de un dispositivo (perfil guardado > `model` > defecto).
+     *
+     * @param array{id?:int,external_id?:string,label?:string,meta?:array<string,mixed>|null}|null $device
+     */
+    public static function modelForDevice(?array $device): RadarModel
+    {
+        $meta = is_array($device) && is_array($device['meta'] ?? null) ? $device['meta'] : [];
+        return self::modelRegistry()->forDeviceMeta($meta);
+    }
+
+    /**
      * F96.5: valores que el dispositivo puede reportar y que tienen sentido.
      * Un alcance máximo de 0,01 m o 4.866.048,01 m deja el radar inservible;
      * hay que detectarlo y ofrecer restauración, nunca seguir calibrando.
@@ -365,7 +408,15 @@ final class ZigbeeRadarCalibrationService
             'topic' => (string) ($decoded['topic'] ?? $topic),
             'received_at' => $decoded['received_at'] ?? null,
             'payload' => $payload,
-            'settings' => ZigbeeMqttMessageMapper::radarSettings((object) $payload),
+            // F142: los ajustes llegan con el nombre del sistema, aunque el
+            // radar publique los suyos (`sensitivity` en el WZ-M100). Los
+            // ajustes propios del modelo viajan en `settings_all` para que la
+            // confirmación de `apply` los pueda comparar.
+            'settings' => ($canonicalRead = ZigbeeMqttMessageMapper::canonicalSettings(
+                (object) $payload,
+                self::modelForDevice($device)
+            ))['settings'],
+            'settings_all' => array_merge($canonicalRead['settings'], $canonicalRead['extras']),
             'presence' => $payload['presence'] ?? null,
             'target_distance' => $payload['target_distance'] ?? null,
         ];
@@ -407,7 +458,8 @@ final class ZigbeeRadarCalibrationService
                 continue;
             }
             $settings = is_array($read['settings'] ?? null) ? $read['settings'] : [];
-            if ($settings !== [] && self::settingsMatch($commands, $settings)) {
+            $reportedAll = is_array($read['settings_all'] ?? null) ? $read['settings_all'] : $settings;
+            if ($settings !== [] && self::settingsMatch($commands, $reportedAll)) {
                 return $read;
             }
             // F125.4.1: si el radar solo emite valores imposibles, no se agota
