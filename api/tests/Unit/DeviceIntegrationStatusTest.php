@@ -200,8 +200,76 @@ if ($st['status'] === 'operational' && $st['mapping_configured'] === true) {
     fail('forDevice() inesperado: ' . json_encode($st));
 }
 
+// 12. Canal dev: mapa y spool propios (F125.1.2 / HOTEL1-3)
+$devMap = $tmp . '/dev-map.json';
+file_put_contents($devMap, json_encode([
+    'version' => 2,
+    'devices' => [
+        'zigbee2mqtt/dev-zb-puerta' => ['external_id' => '0x983268fffe99107b', 'entities' => []],
+    ],
+]));
+putenv('ZIGBEE_DEV_MAP_FILE=' . $devMap);
+putenv('ZIGBEE_DEV_SPOOL_DIR=' . $tmp . '/spool-dev');
+@mkdir($tmp . '/spool-dev/quarantine', 0700, true);
+$st = $service->forRow(row([
+    'kind' => Device::KIND_PROXIMITY,
+    'external_id' => '0x983268fffe99107b',
+    'last_seen_at' => $recent,
+    'mqtt_profile' => 'dev',
+]));
+if ($st['status'] === 'operational' && $st['mapping_configured'] === true) {
+    pass('device con mqtt_profile=dev usa el mapa DEV');
+} else {
+    fail('device dev inesperado: ' . json_encode($st));
+}
+
+$st = $service->forRow(row([
+    'external_id' => '0x983268fffe99107b',
+    'last_seen_at' => $recent,
+]));
+if ($st['status'] === 'pending_mapping') {
+    pass('el mapa DEV no se aplica al canal de producción');
+} else {
+    fail('perfil default inesperado: ' . json_encode($st));
+}
+
+$stale = $tmp . '/spool-dev/quarantine/viejo.json';
+file_put_contents($stale, '{}');
+@touch($stale, time() - 3 * 86400);
+$st = $service->forRow(row([
+    'kind' => Device::KIND_PROXIMITY,
+    'external_id' => '0x983268fffe99107b',
+    'last_seen_at' => $recent,
+    'mqtt_profile' => 'dev',
+]));
+if ($st['status'] === 'operational') {
+    pass('cuarentena histórica no degrada el estado');
+} else {
+    fail('cuarentena histórica inesperada: ' . json_encode($st));
+}
+file_put_contents($tmp . '/spool-dev/quarantine/nuevo.json', '{}');
+$st = $service->forRow(row([
+    'kind' => Device::KIND_PROXIMITY,
+    'external_id' => '0x983268fffe99107b',
+    'last_seen_at' => $recent,
+    'mqtt_profile' => 'dev',
+]));
+if ($st['status'] === 'attention' && $st['reason'] === 'quarantine') {
+    pass('cuarentena reciente del canal dev → attention');
+} else {
+    fail('cuarentena reciente inesperada: ' . json_encode($st));
+}
+putenv('ZIGBEE_DEV_MAP_FILE');
+putenv('ZIGBEE_DEV_SPOOL_DIR');
+
 // Cleanup
 @unlink($mapFile);
+@unlink($devMap);
+@unlink($tmp . '/spool-dev/quarantine/nuevo.json');
+@unlink($stale);
+@rmdir($tmp . '/spool-dev/quarantine');
+@rmdir($tmp . '/spool-dev');
+@unlink($spoolDir . '/quarantine/bad.json');
 @rmdir($spoolDir . '/quarantine');
 @rmdir($spoolDir);
 @rmdir($tmp);

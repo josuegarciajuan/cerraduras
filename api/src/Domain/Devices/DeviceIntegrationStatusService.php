@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\Devices;
 
 use App\Domain\Sensors\RadarFreshness;
+use App\Support\Config;
 use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;
@@ -36,8 +37,11 @@ final class DeviceIntegrationStatusService
     private string $spoolDir;
     private int $presenceStaleSeconds;
 
-    /** @var array<string,true>|null */
-    private ?array $mappedExternalIds = null;
+    /** Ventana de cuarentena que degrada el estado (evita ruido histórico). */
+    private const QUARANTINE_WINDOW_SECONDS = 86400;
+
+    /** @var array<string,array<string,true>> */
+    private array $mappedByFile = [];
 
     public function __construct(
         ?string $mapFile = null,
@@ -59,6 +63,7 @@ final class DeviceIntegrationStatusService
             'external_id' => $device->externalId,
             'transport' => $device->transport,
             'last_seen_at' => $device->lastSeenAt,
+            'mqtt_profile' => is_array($device->meta) ? ($device->meta['mqtt_profile'] ?? null) : null,
         ]);
     }
 
@@ -79,6 +84,9 @@ final class DeviceIntegrationStatusService
             ? (string) $row['last_seen_at']
             : null;
         $age = $this->ageSeconds($lastSignalAt);
+        [$mapFile, $spoolDir] = $this->pathsFor(
+            isset($row['mqtt_profile']) && is_string($row['mqtt_profile']) ? $row['mqtt_profile'] : null
+        );
 
         if ($packId === null) {
             return $this->result(self::STATUS_DRAFT, false, $lastSignalAt, $age, 'no_pack');
@@ -92,9 +100,9 @@ final class DeviceIntegrationStatusService
             return $this->result(self::STATUS_ASSOCIATED, false, $lastSignalAt, $age, null);
         }
 
-        $mapped = $this->isMapped($externalId);
+        $mapped = $this->isMapped($externalId, $mapFile);
 
-        if ($this->quarantineCount() > 0) {
+        if ($this->quarantineCount($spoolDir) > 0) {
             return $this->result(self::STATUS_ATTENTION, $mapped, $lastSignalAt, $age, 'quarantine');
         }
         if (!$mapped) {
@@ -130,24 +138,49 @@ final class DeviceIntegrationStatusService
         ];
     }
 
-    private function isMapped(string $externalId): bool
+    private function isMapped(string $externalId, string $mapFile): bool
     {
         if ($externalId === '') {
             return false;
         }
-        if ($this->mappedExternalIds === null) {
-            $this->mappedExternalIds = $this->loadMappedExternalIds();
+        if (!isset($this->mappedByFile[$mapFile])) {
+            $this->mappedByFile[$mapFile] = $this->loadMappedExternalIds($mapFile);
         }
-        return isset($this->mappedExternalIds[$externalId]);
+        return isset($this->mappedByFile[$mapFile][$externalId]);
+    }
+
+    /**
+     * Mapa y spool del canal MQTT del dispositivo.
+     *
+     * Un dispositivo de producción usa el mapa/spool del `.env`. Un
+     * dispositivo con `meta.mqtt_profile=dev` vive en el canal aislado de
+     * oficina: comprobarlo contra el mapa de producción lo dejaría siempre
+     * en `pending_mapping`.
+     *
+     * @return array{0:string,1:string}
+     */
+    private function pathsFor(?string $profile): array
+    {
+        $name = strtolower(trim((string) $profile));
+        if ($name === '' || $name === 'default' || $name === 'prod') {
+            return [$this->mapFile, $this->spoolDir];
+        }
+        if ($name !== 'dev') {
+            // Perfil desconocido: no se adivina el canal.
+            return [$this->mapFile, $this->spoolDir];
+        }
+        $devMap = (string) (Config::get('ZIGBEE_DEV_MAP_FILE') ?? '/etc/cerraduras/zigbee-dev-map.json');
+        $devSpool = (string) (Config::get('ZIGBEE_DEV_SPOOL_DIR') ?? 'run/zigbee-spool-dev');
+        return [self::resolvePath($devMap), self::resolvePath($devSpool)];
     }
 
     /** @return array<string,true> */
-    private function loadMappedExternalIds(): array
+    private function loadMappedExternalIds(string $mapFile): array
     {
-        if (!is_file($this->mapFile)) {
+        if (!is_file($mapFile)) {
             return [];
         }
-        $raw = @file_get_contents($this->mapFile);
+        $raw = @file_get_contents($mapFile);
         if ($raw === false || $raw === '') {
             return [];
         }
@@ -164,14 +197,24 @@ final class DeviceIntegrationStatusService
         return $ids;
     }
 
-    private function quarantineCount(): int
+    /**
+     * Mensajes en cuarentena *recientes*. La cuarentena se conserva días por
+     * auditoría (`zigbee-spool-prune`); contar el histórico marcaría `attention`
+     * para siempre.
+     */
+    private function quarantineCount(string $spoolDir): int
     {
-        $dir = $this->spoolDir . '/quarantine';
-        if (!is_dir($dir)) {
-            return 0;
+        $dir = $spoolDir . '/quarantine';
+        $count = 0;
+        $files = is_dir($dir) ? glob($dir . '/*') : [];
+        $limit = time() - self::QUARANTINE_WINDOW_SECONDS;
+        foreach (is_array($files) ? $files : [] as $file) {
+            $mtime = @filemtime($file);
+            if ($mtime !== false && $mtime >= $limit) {
+                $count++;
+            }
         }
-        $files = @glob($dir . '/*');
-        return is_array($files) ? count($files) : 0;
+        return $count;
     }
 
     private function ageSeconds(?string $value): ?int
