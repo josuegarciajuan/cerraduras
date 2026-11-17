@@ -62,6 +62,26 @@ const freshNoDistance = RadarScope.detectionModel({
 });
 check('PRESENT sin distancia → no disponible', freshNoDistance.subtitle.indexOf('distancia no disponible') >= 0);
 
+// ─── F142.2: eco fuera de la zona ────────────────────────────────────────
+const outOfZone = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true, last_distance: 3.21, last_distance_age_s: 1 },
+  settings: { maximum_range: 1.5 },
+  assessment: { zone: 'outside' },
+  presence_decision: { outcome: 'protected', effective_presence: 'ABSENT' },
+  range_evaluation: { status: 'out_of_range', reason: 'distance_above_maximum_range' },
+  decision_age_seconds: 1,
+});
+check('F142.2 banner dice fuera de la zona',
+  outOfZone.subtitle.indexOf('FUERA DE LA ZONA') >= 0 && outOfZone.subtitle.indexOf('3.21 m') >= 0);
+check('F142.2 banner conserva la zona configurada', outOfZone.subtitle.indexOf('zona 1.50 m') >= 0);
+const outBadge = RadarScope.operationalModel({
+  presence_decision: { outcome: 'protected', effective_presence: 'ABSENT' },
+  range_evaluation: { status: 'out_of_range', reason: 'distance_above_maximum_range' },
+  decision_age_seconds: 1,
+});
+check('F142.2 badge operativo → FUERA DE ALCANCE', outBadge.state === 'OUT_OF_RANGE' && outBadge.tone === 'bad');
+
 // ─── Banner principal: SOLO sensor (F135) ────────────────────────────────
 const presentBlocked = RadarScope.detectionModel({
   raw: { state: 'PRESENT', age_seconds: 1 },
