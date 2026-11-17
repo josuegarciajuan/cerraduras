@@ -160,7 +160,9 @@ if ($opts['permit-join'] !== null) {
     if ($res['code'] !== 0) {
         $fail('el broker no confirmó permit_join: ' . trim($res['stderr']));
     }
-    $log('Pulsa el botón del sensor (5 s) dentro de la ventana y luego usa --list.');
+    $log($seconds > 0
+        ? 'Pulsa el botón del sensor (5 s) dentro de la ventana y luego usa --list.'
+        : 'Ventana de emparejamiento cerrada.');
     exit(0);
 }
 

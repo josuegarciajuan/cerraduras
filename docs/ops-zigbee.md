@@ -449,7 +449,13 @@ php bin/provision-door.php --list          # aparece como 0x... sin alta
 # 3. Renombrarlo en Z2M para que el topic sea legible
 node bin/zigbee-ingress/publish-request.js device/rename \
   '{"from":"0x00124b0024c1a2b3","to":"hotel2-zb-puerta"}'
+```
 
+El rename solo funciona cuando Z2M ya terminó la entrevista. Si responde
+`Device '0x…' does not exist`, espera unos segundos y reintenta; si responde
+`friendly_name '…' is already in use`, el renombrado ya estaba hecho.
+
+```bash
 # 4. Alta en el sistema (pack de la sala) y en el mapa
 php bin/provision-door.php --room=HOTEL2 --ieee=0x00124b0024c1a2b3
 php bin/provision-door.php --room=HOTEL2 --ieee=0x00124b0024c1a2b3 --apply
