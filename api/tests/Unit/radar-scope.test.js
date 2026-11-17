@@ -256,9 +256,40 @@ check('eco fuera de alcance con exceso', oorModel && oorModel.beyond_m === 0.9);
 check('eco fuera de alcance con texto', oorModel.label.indexOf('3.40 m') >= 0 && oorModel.label.indexOf('alcance 2.50 m') >= 0);
 check('sin eco fuera → null', RadarScope.outOfRangeModel({ out_of_range: null }, 1) === null);
 
-const histModel = RadarScope.bufferHistoryModel(bufferPayload, 100000);
-check('histórico usa history_s', histModel.window_s === 60);
+const histModel = RadarScope.bufferHistoryModel(bufferPayload, 100000);check('histórico usa history_s', histModel.window_s === 60);
 check('histórico con tramos', histModel.segments.length >= 2);
+
+// ─── F140 · Tramos reconstruidos desde intervalos crudos ────────────────
+const intervalBuffer = {
+  window_s: 5,
+  history_s: 60,
+  thresholds: { probable_pct: 35, strong_pct: 90, door_cycle_pct: 5 },
+  level: 'probable',
+  last_frame_ms: 100000,
+  stale_ms: 30000,
+  first_evidence_ms: 90000,
+  intervals: [
+    { from_ms: 90000, to_ms: 97000 },
+    { from_ms: 97000, to_ms: null },
+  ],
+  distances: [],
+  out_of_range: null,
+  now: { at_ms: 100000, presence_pct: 100, current_episode_s: 3 },
+};
+const ivModel = RadarScope.bufferModel(intervalBuffer, 100000);
+check('intervalos: 100 % con presencia continua', ivModel.presence_pct === 100);
+check('intervalos: tramo present abierto', ivModel.segments[ivModel.segments.length - 1].state === 'present');
+const ivLate = RadarScope.bufferModel(intervalBuffer, 140000);
+check('intervalos: tras la frescura todo gris', ivLate.hasData === false && ivLate.tone === 'dim');
+const ivOld = RadarScope.bufferModel(Object.assign({}, intervalBuffer, {
+  intervals: [{ from_ms: 90000, to_ms: 96000 }],
+}), 100000);
+check('intervalos: presencia que se escapa baja el %', ivOld.presence_pct === 20 && ivOld.tone === 'warn');
+const ivNone = RadarScope.bufferModel(Object.assign({}, intervalBuffer, {
+  intervals: [], first_evidence_ms: null, last_frame_ms: 100000,
+}), 100000);
+check('intervalos: sin evidencia es nodata', ivNone.hasData === false && ivNone.segments[0].state === 'nodata');
+check('intervalos: el intervalo cerrado se ve', ivOld.segments.some((s) => s.state === 'present'));
 
 const svgBuffer = RadarScope.buildSvg(Object.assign({}, baseScope, {
   out_of_range: bufferPayload.out_of_range,

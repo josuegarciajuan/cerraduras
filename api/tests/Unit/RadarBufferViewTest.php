@@ -65,6 +65,7 @@ foreach ([
     'window_s', 'history_s', 'config_key', 'maximum_range_m', 'minimum_range_m',
     'thresholds', 'level', 'reasons', 'transitions', 'episodes', 'last_frame_ms',
     'stale_ms', 'segments', 'history_segments', 'distances', 'out_of_range', 'now',
+    'first_evidence_ms', 'intervals',
 ] as $key) {
     check("contrato: existe {$key}", array_key_exists($key, $view));
 }
@@ -75,6 +76,9 @@ check('segmentos de la ventana', is_array($view['segments']) && count($view['seg
 check('histórico más largo o igual que la ventana', count($view['history_segments']) >= count($view['segments']));
 check('last_frame_s expuesto', $view['last_frame_ms'] === 97_000, (string) $view['last_frame_ms']);
 check('stale_ms coherente', $view['stale_ms'] === RadarConfig::staleSeconds() * 1000);
+check('intervals crudos presentes', is_array($view['intervals']) && count($view['intervals']) === 1, (string) count($view['intervals']));
+check('intervalo abierto en crudo', array_key_exists('to_ms', $view['intervals'][0]) && $view['intervals'][0]['to_ms'] === null);
+check('first_evidence_ms expuesto', $view['first_evidence_ms'] === 95_000, (string) $view['first_evidence_ms']);
 
 // ── Umbrales: los MISMOS que el motor ────────────────────────────────────
 $t = $view['thresholds'];

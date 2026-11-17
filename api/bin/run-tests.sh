@@ -11078,10 +11078,10 @@ else
     fail "F140: Radar Studio" "no pinta el buffer"
 fi
 # El bloque estático del buffer entra en el hash SSE; la parte del reloj no.
-if grep -q "unset(\$hashData\['buffer'\]\['now'\])" src/Http/Controllers/RadarEventStreamController.php; then
+if grep -q "unset(\$hashData\['buffer'\]\['segments'\]" src/Http/Controllers/RadarEventStreamController.php; then
     pass "F140: SSE excluye la parte dinámica del buffer"
 else
-    fail "F140: SSE" "el hash incluye buffer.now"
+    fail "F140: SSE" "el hash incluye tramos que se desplazan"
 fi
 if grep -q "'buffer' => \$this->bufferFor" src/Infrastructure/Sensors/RadarLiveService.php; then
     pass "F140: /radar/live expone el buffer"
@@ -11112,7 +11112,8 @@ if not isinstance(buf, dict):
     print('skip')
     sys.exit(0)
 required = ('window_s', 'history_s', 'thresholds', 'level', 'segments',
-            'history_segments', 'distances', 'out_of_range', 'now', 'last_frame_ms', 'stale_ms')
+            'history_segments', 'distances', 'out_of_range', 'now', 'last_frame_ms',
+            'stale_ms', 'intervals', 'first_evidence_ms')
 missing = [k for k in required if k not in buf]
 if missing:
     print('bad missing:' + ','.join(missing))

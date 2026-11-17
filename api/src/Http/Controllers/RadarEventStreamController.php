@@ -87,6 +87,9 @@ final class RadarEventStreamController
                 // disparar un evento cada 500 ms; el cliente la recalcula.
                 if (is_array($hashData['buffer'] ?? null)) {
                     unset($hashData['buffer']['now']);
+                    // Los tramos recortados se desplazan con el reloj; el
+                    // cliente los reconstruye desde `intervals`.
+                    unset($hashData['buffer']['segments'], $hashData['buffer']['history_segments']);
                 }
                 if (is_array($hashData['buffer']['out_of_range'] ?? null)) {
                     unset($hashData['buffer']['out_of_range']['age_s']);

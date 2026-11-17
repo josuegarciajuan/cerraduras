@@ -17482,6 +17482,8 @@ radar.
   "level": "probable", "reasons": ["probable_activity", "distance_inside"],
   "transitions": 1, "episodes": 0,
   "last_frame_ms": 1763000000000, "stale_ms": 30000,
+  "first_evidence_ms": 1762990000000,
+  "intervals": [{ "from_ms": 1762997000000, "to_ms": null }],
   "segments":  [{ "from_ms": 1763000000000, "to_ms": null, "state": "present" }],
   "history_segments": [ … ],
   "distances": [{ "at_ms": 1763000000000, "distance_m": 1.82, "zone": "inside" }],
@@ -17496,4 +17498,8 @@ radar.
 - `out_of_range.zone ∈ {border, outside}` y `null` si no hay eco reciente.
 - `now.presence_pct` = `round(presenceFraction × 100)`; `now` no entra en el
   hash SSE.
+- `intervals` son los intervalos DP1 crudos en marcas absolutas. El cliente
+  reconstruye la tira con ellos; `segments` y `history_segments` son el mismo
+  dato ya recortado (útil fuera del navegador) y **no** entran en el hash SSE
+  porque su borde se desplaza con el reloj.
 - Sin nuevos endpoints, códigos de error ni cabeceras.
