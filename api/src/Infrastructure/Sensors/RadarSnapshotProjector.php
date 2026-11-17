@@ -81,7 +81,12 @@ final class RadarSnapshotProjector
                 'distance_m' => $assessment['distance_m'] ?? null,
                 'config_key' => $assessment['config_key'] ?? null,
                 'reasons' => is_array($assessment['reasons'] ?? null) ? $assessment['reasons'] : [],
+                // F142.1: diagnóstico de la política DP1/DP9 y señal efectiva.
+                'distance_consistency' => $assessment['distance_consistency'] ?? null,
             ],
+            'signal' => \App\Domain\Radar\RadarOccupancySignal::fromArray($assessment)->signal,
+            'would_signal' => is_array($assessment['distance_consistency'] ?? null)
+                ? ($assessment['distance_consistency']['would_signal'] ?? null) : null,
         ];
     }
 

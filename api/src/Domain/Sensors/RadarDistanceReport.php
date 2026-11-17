@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Sensors;
 
+use App\Domain\Radar\RadarConfigurationFingerprint;
+
 /**
  * RadarDistanceReport — F107/RF-230.
  *
@@ -64,29 +66,15 @@ final class RadarDistanceReport
      * F108/RF-242: huella estable de la configuración que afecta a la
      * distancia. No incluye iluminancia ni target_distance.
      *
+     * F142.1: delega en `RadarConfigurationFingerprint` para que exista UNA
+     * sola huella en todo el sistema. Antes esta clase emitía SHA-256 de 64
+     * caracteres y `RadarProfile` SHA-1 de 32, y el buffer las comparaba:
+     * todas las DP9 nuevas se descartaban por "otra configuración".
+     *
      * @param array<string,mixed> $settings
      */
     public static function configKey(array $settings): ?string
     {
-        $keys = [
-            'maximum_range', 'minimum_range', 'radar_sensitivity',
-            'fading_time', 'detection_delay',
-        ];
-        $out = [];
-        $known = 0;
-        foreach ($keys as $key) {
-            if (!array_key_exists($key, $settings) || !is_numeric($settings[$key])) {
-                $out[$key] = null;
-                continue;
-            }
-            $out[$key] = round((float) $settings[$key], 3);
-            $known++;
-        }
-        if ($known === 0) {
-            return null;
-        }
-        // F108: la columna es VARCHAR(64); se guarda un hash estable de 64
-        // caracteres en lugar del JSON, que se truncaría.
-        return hash('sha256', json_encode($out, JSON_THROW_ON_ERROR));
+        return RadarConfigurationFingerprint::fromSettings($settings);
     }
 }

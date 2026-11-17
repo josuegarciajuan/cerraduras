@@ -21,7 +21,11 @@ namespace App\Domain\Radar;
  */
 final class RadarStateStore
 {
-    public const VERSION = 2;
+    /**
+     * F142.1: v3 añade el esquema de huella y la migración de configuraciones
+     * SHA-1 antiguas. Un snapshot v2 se migra en lectura sin perder presencia.
+     */
+    public const VERSION = 3;
 
     private string $baseDir;
 
@@ -120,15 +124,22 @@ final class RadarStateStore
             $lastEventAt = (int) ($state['last_event_at_ms'] ?? 0);
 
             $settings = is_array($meta['settings'] ?? null) ? $meta['settings'] : [];
-            $incomingConfig = $settings !== [] ? RadarProfile::fingerprint($settings) : null;
+            $incomingConfig = $settings !== [] ? RadarConfigurationFingerprint::fromSettings($settings) : null;
             $profileData = is_array($state['profile'] ?? null) ? $state['profile'] : [];
-            $currentConfig = isset($profileData['config_key']) ? (string) $profileData['config_key'] : null;
+            $currentConfig = isset($profileData['config_key']) && is_string($profileData['config_key'])
+                ? $profileData['config_key'] : null;
+
+            // F142.1: rasgos del modelo (política DP1/DP9 y tolerancia). Los
+            // aporta la identificación; si no vienen, se conservan los últimos.
+            $traits = is_array($context['traits'] ?? null)
+                ? $context['traits']
+                : (is_array($state['traits'] ?? null) ? $state['traits'] : null);
 
             // Configuración: la de la trama manda; si no viene, se conserva la
             // última conocida. El cambio de perfil NO borra la presencia.
             $profile = $settings !== []
-                ? RadarProfile::fromSettings($settings, $incomingConfig)
-                : ($profileData !== [] ? RadarProfile::fromSettings($profileData, $currentConfig) : RadarProfile::fromSettings([]));
+                ? RadarProfile::fromSettings($settings, $incomingConfig, $traits)
+                : ($profileData !== [] ? RadarProfile::fromSettings($profileData, $currentConfig, $traits) : RadarProfile::fromSettings([], null, $traits));
 
             $presenceMarker = self::marker($meta['presence_report'] ?? null);
             $distanceMarker = self::marker($meta['distance_report'] ?? null);
@@ -200,6 +211,10 @@ final class RadarStateStore
             }
             $state['profile'] = $profile->toArray();
             $state['buffer'] = $buffer->toArray();
+            // F142.1: los rasgos se persisten para que `assess()` y
+            // `bufferView()` evalúen la misma política que la ingesta.
+            $state['traits'] = $traits;
+            $state['config_key_scheme'] = RadarConfigurationFingerprint::scheme($profile->configKey);
             if ($material && $eventAtMs > 0) {
                 $state['last_material_at_ms'] = $eventAtMs;
             }
@@ -239,10 +254,14 @@ final class RadarStateStore
         $buffer = is_array($state['buffer'] ?? null)
             ? RadarEvidenceBuffer::fromArray($state['buffer']) : new RadarEvidenceBuffer();
         $profileData = is_array($state['profile'] ?? null) ? $state['profile'] : [];
-        $profile = RadarProfile::fromSettings($profileData);
+        $storedKey = isset($profileData['config_key']) && RadarConfigurationFingerprint::isCanonical($profileData['config_key'])
+            ? (string) $profileData['config_key'] : null;
+        $profile = RadarProfile::fromSettings($profileData, $storedKey);
         $lastReceived = isset($state['last_received_at_ms']) ? (int) $state['last_received_at_ms'] : null;
+        $traits = is_array($state['traits'] ?? null) ? $state['traits'] : null;
+        $roomId = (int) ($state['room_id'] ?? 0);
 
-        return RadarPresenceAssessor::assess($buffer, $profile, $nowMs, $context, $lastReceived)
+        return RadarPresenceAssessor::assess($buffer, $profile, $nowMs, $context, $lastReceived, $traits, $roomId)
             ?->withRevision((int) ($state['revision'] ?? 0), $nowMs);
     }
 
@@ -266,11 +285,15 @@ final class RadarStateStore
         // La clave de configuración se conserva tal cual se guardó: recalcularla
         // desde el perfil serializado daría otra huella (faltan sensibilidad y
         // retardo) y descartaría todas las DP9 por "otra configuración".
-        $storedKey = isset($profileData['config_key']) && is_string($profileData['config_key'])
-            ? $profileData['config_key'] : null;
+        // F142.1: solo una huella canónica (SHA-256) puede filtrar evidencia;
+        // una clave legada (SHA-1) deja el buffer sin DP9 hasta la trama nueva.
+        $storedKey = isset($profileData['config_key']) && RadarConfigurationFingerprint::isCanonical($profileData['config_key'])
+            ? (string) $profileData['config_key'] : null;
         $profile = RadarProfile::fromSettings($profileData, $storedKey);
         $lastReceived = isset($state['last_received_at_ms']) ? (int) $state['last_received_at_ms'] : null;
-        $assessment = RadarPresenceAssessor::assess($buffer, $profile, $nowMs, [], $lastReceived);
+        $traits = is_array($state['traits'] ?? null) ? $state['traits'] : null;
+        $roomId = (int) ($state['room_id'] ?? 0);
+        $assessment = RadarPresenceAssessor::assess($buffer, $profile, $nowMs, [], $lastReceived, $traits, $roomId);
 
         return RadarBufferView::build($buffer, $profile, $assessment, $nowMs, $historySeconds);
     }
@@ -316,8 +339,15 @@ final class RadarStateStore
             $state['revision'] = $revision;
         }
 
-        $assessment = RadarPresenceAssessor::assess($buffer, $profile, $assessAt, [], $lastReceived)
-            ?->withRevision($revision, $assessAt);
+        $assessment = RadarPresenceAssessor::assess(
+            $buffer,
+            $profile,
+            $assessAt,
+            [],
+            $lastReceived,
+            is_array($state['traits'] ?? null) ? $state['traits'] : null,
+            (int) ($state['room_id'] ?? 0)
+        )?->withRevision($revision, $assessAt);
         if ($assessment === null) {
             $assessment = new RadarAssessment(
                 RadarAssessment::LEVEL_UNKNOWN,
@@ -433,6 +463,35 @@ final class RadarStateStore
                 'last_store_reason' => null,
             ];
         }
+
+        // F142.1: migración de huellas SHA-1 (32 car.) a SHA-256 (64 car.).
+        // No se intenta reconstruir la clave nueva con datos incompletos: se
+        // marca el esquema, se archiva la clave legada y se invalidan SOLO las
+        // distancias. La presencia DP1, la salud, la revisión y los marcadores
+        // se conservan intactos.
+        $profile = is_array($normalized['profile'] ?? null) ? $normalized['profile'] : [];
+        $key = isset($profile['config_key']) && is_string($profile['config_key']) ? $profile['config_key'] : null;
+        $scheme = RadarConfigurationFingerprint::scheme($key);
+        $normalized['config_key_scheme'] = $scheme;
+        if ($scheme === RadarConfigurationFingerprint::SCHEME_LEGACY) {
+            $diagnostics = is_array($normalized['diagnostics']) ? $normalized['diagnostics'] : [];
+            if (!isset($diagnostics['legacy_config_key'])) {
+                $diagnostics['legacy_config_key'] = $key;
+                $diagnostics['config_key_migrated_at'] = gmdate('Y-m-d\TH:i:s\Z');
+            }
+            $diagnostics['config_key_migration'] = 'awaiting_fresh_settings';
+            $normalized['diagnostics'] = $diagnostics;
+            if (isset($normalized['buffer']) && is_array($normalized['buffer'])) {
+                $normalized['buffer']['distances'] = [];
+            }
+        } elseif ($scheme === RadarConfigurationFingerprint::SCHEME) {
+            $diagnostics = is_array($normalized['diagnostics']) ? $normalized['diagnostics'] : [];
+            if (($diagnostics['config_key_migration'] ?? null) === 'awaiting_fresh_settings') {
+                $diagnostics['config_key_migration'] = 'migrated_on_fresh_frame';
+                $normalized['diagnostics'] = $diagnostics;
+            }
+        }
+
         return $normalized;
     }
 

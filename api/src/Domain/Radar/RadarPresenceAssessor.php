@@ -31,19 +31,25 @@ final class RadarPresenceAssessor
 {
     /**
      * @param array<string,mixed> $context {door_cycle: bool}
+     * @param array<string,mixed>|null $traits rasgos del modelo (F142.1)
      */
     public static function assess(
         RadarEvidenceBuffer $buffer,
         RadarProfile $profile,
         int $nowMs,
         array $context = [],
-        ?int $lastFrameAtMsOverride = null
+        ?int $lastFrameAtMsOverride = null,
+        ?array $traits = null,
+        int $roomId = 0
     ): RadarAssessment {
         $windowSeconds = RadarConfig::windowSeconds();
         $windowMs = $windowSeconds * 1000;
         $staleMs = RadarConfig::staleSeconds() * 1000;
         $distanceMaxAgeMs = RadarConfig::distanceMaxAgeSeconds() * 1000;
         $doorCycle = (bool) ($context['door_cycle'] ?? false);
+        $consistencyConfig = RadarTraits::consistencyFromArray($traits);
+        $requestedMode = RadarDistanceConsistencyControl::requestedMode();
+        $effectiveMode = RadarDistanceConsistencyControl::effectiveMode($roomId);
 
         // F139.1: la frescura la manda la RECEPCIÓN, no el último hecho nuevo.
         // Una república cacheada prueba que el sensor sigue vivo.
@@ -64,7 +70,19 @@ final class RadarPresenceAssessor
                 $profile->configKey,
                 $nowMs,
                 ['no_frames'],
-                $profile->toArray()
+                $profile->toArray(),
+                0,
+                RadarDistanceConsistencyPolicy::evaluate(
+                    $buffer,
+                    $profile,
+                    StandardRadarHealth::STALE,
+                    RadarAssessment::LEVEL_UNKNOWN,
+                    false,
+                    $consistencyConfig,
+                    $requestedMode,
+                    $effectiveMode,
+                    $nowMs
+                )->toArray()
             );
         }
 
@@ -137,7 +155,19 @@ final class RadarPresenceAssessor
             $profile->configKey,
             $nowMs,
             $reasons,
-            $profile->toArray()
+            $profile->toArray(),
+            0,
+            RadarDistanceConsistencyPolicy::evaluate(
+                $buffer,
+                $profile,
+                StandardRadarHealth::OK,
+                $level,
+                $buffer->isCurrentlyPresent(),
+                $consistencyConfig,
+                $requestedMode,
+                $effectiveMode,
+                $nowMs
+            )->toArray()
         );
     }
 }

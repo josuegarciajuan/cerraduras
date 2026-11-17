@@ -11398,6 +11398,94 @@ else
 fi
 
 # =============================================================================
+# F142.1 — Huella canónica y consistencia DP1/DP9
+# Trazabilidad: RF-501…RF-510, TSK-F142.1-*
+# =============================================================================
+for _f1421_php in \
+    src/Domain/Radar/RadarConfigurationFingerprint.php \
+    src/Domain/Radar/RadarDistanceConsistencyPolicy.php \
+    src/Domain/Radar/RadarDistanceConsistencyResult.php \
+    src/Domain/Radar/RadarDistanceConsistencyControl.php \
+    src/Domain/Radar/RadarAssessment.php \
+    src/Domain/Radar/RadarPresenceAssessor.php \
+    src/Domain/Radar/RadarStateStore.php \
+    src/Domain/Radar/RadarBufferView.php \
+    src/Domain/Radar/RadarOccupancySignal.php \
+    src/Domain/Sensors/RadarDistanceReport.php; do
+    if php -l "$_f1421_php" >/dev/null 2>&1; then
+        pass "F142.1: sintaxis $_f1421_php"
+    else
+        fail "F142.1: sintaxis $_f1421_php"
+    fi
+done
+
+for _f1421_unit in \
+    RadarConfigurationFingerprintTest \
+    RadarStateMigrationTest \
+    RadarDistanceConsistencyPolicyTest \
+    RadarDistanceConsistencyControlTest \
+    RadarDistanceConsistencyContractTest \
+    RadarOccupancySignalTest \
+    RadarBufferViewTest \
+    RadarModelAgnosticDomainTest; do
+    if php "tests/Unit/${_f1421_unit}.php" >"/tmp/f1421-${_f1421_unit}.log" 2>&1; then
+        pass "F142.1: unit ${_f1421_unit}"
+    else
+        fail "F142.1: unit ${_f1421_unit}" "$(tail -3 "/tmp/f1421-${_f1421_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+if node tests/Unit/radar-scope.test.js >/tmp/f1421-scope.log 2>&1; then
+    pass "F142.1: Radar Studio explica la consistencia"
+else
+    fail "F142.1: Radar Studio" "$(tail -3 /tmp/f1421-scope.log | tr '\n' ' ')"
+fi
+
+# La huella es única: el dominio no puede volver a calcularla por su cuenta.
+if grep -Rq "sha1(" src/Domain/Radar src/Domain/Sensors 2>/dev/null; then
+    fail "F142.1: no queda ningún SHA-1 en el dominio del radar"
+else
+    pass "F142.1: huella única (sin SHA-1 en el dominio)"
+fi
+if grep -q "RadarConfigurationFingerprint::fromSettings" src/Domain/Sensors/RadarDistanceReport.php \
+    && grep -q "RadarConfigurationFingerprint::fromSettings" src/Domain/Radar/RadarProfile.php; then
+    pass "F142.1: RadarDistanceReport y RadarProfile delegan en la autoridad"
+else
+    fail "F142.1: delegación de la huella"
+fi
+
+# ZY y genérico conservan la política desactivada; solo el modelo observado la tiene.
+if php -r '
+$c = json_decode(file_get_contents("config/radar-models.json"), true);
+$by = array_column($c["models"], null, "id");
+$ok = ($by["zy-m100"]["distance"]["consistency"]["enabled"] ?? null) === false
+    && ($by["generic-dp1"]["distance"]["consistency"]["enabled"] ?? null) === false
+    && ($by["wz-m100"]["distance"]["consistency"]["enabled"] ?? null) === true
+    && abs($by["wz-m100"]["distance"]["consistency"]["outside_fraction"] - 0.8) < 1e-9;
+exit($ok ? 0 : 1);
+' >/dev/null 2>&1; then
+    pass "F142.1: solo el modelo con evidencia tiene política activa"
+else
+    fail "F142.1: catálogo de consistencia"
+fi
+
+# Fail-safe: enforce exige allowlist y autoridad F139.1 en enforce.
+if grep -q "RadarAuthority::enforces" src/Domain/Radar/RadarDistanceConsistencyControl.php \
+    && grep -q "MODE_SHADOW" src/Domain/Radar/RadarDistanceConsistencyControl.php; then
+    pass "F142.1: enforce acotado a allowlist y autoridad"
+else
+    fail "F142.1: control de activación"
+fi
+
+# La contradicción nunca produce ausencia en la señal de ocupación.
+if grep -q "distance_contradiction" src/Domain/Radar/RadarOccupancySignal.php \
+    && ! grep -q "SIGNAL_ABSENT" src/Domain/Radar/RadarDistanceConsistencyPolicy.php; then
+    pass "F142.1: contradicción ⇒ UNKNOWN, nunca ABSENT"
+else
+    fail "F142.1: degradación segura"
+fi
+
+# =============================================================================
 # BLOCK 110 — F143: ocupaciones físicas por habitación
 # Trazabilidad: F143
 # =============================================================================

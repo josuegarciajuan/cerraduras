@@ -89,3 +89,86 @@ introduce una regla por modelo dentro del algoritmo.
   y la cadencia son las que declara Zigbee2MQTT.
 - `mcuVersionRequest` (versión real del MCU Tuya) no se consulta todavía: la
   clave de publicación solo admite números y la respuesta no está verificada.
+
+## Consistencia DP1/DP9 (F142.1)
+
+**Qué detecta.** Un radar puede declararse `PRESENT` (DP1) mientras la mayoría
+de sus DP9 están fuera del alcance configurado. La política lo contrasta y lo
+explica; **nunca convierte la presencia en ausencia**.
+
+### Estados
+
+| Estado | Significado |
+|---|---|
+| `disabled` | el modelo o el modo no tienen la política activa |
+| `consistent` | DP1 y DP9 concuerdan (o hubo lectura interior reciente) |
+| `insufficient` | menos de 5 muestras o ventana menor de 8 s |
+| `unavailable` | radar sin salud fiable o huella de configuración no canónica |
+| `contradicted` | DP1 presente y ≥ 80 % de DP9 fuera de alcance |
+
+### Modos
+
+```bash
+# Por defecto: observar sin alterar nada.
+RADAR_DISTANCE_CONSISTENCY_MODE=shadow
+
+# Apagar por completo (rollback inmediato).
+RADAR_DISTANCE_CONSISTENCY_MODE=off
+
+# Aplicar: requiere además la autoridad del radar en enforce y la sala en la
+# allowlist de F139.1.
+RADAR_DISTANCE_CONSISTENCY_MODE=enforce
+F139_RADAR_AUTHORITY_ENABLED=true
+F139_RADAR_AUTHORITY_MODE=enforce
+F139_RADAR_AUTHORITY_ROOMS=201
+```
+
+`enforce` fuera de la allowlist se comporta como `shadow`. Un valor inválido
+también cae en `shadow`. `health/deep` →
+`checks.radar_authority.distance_consistency` muestra `requested_mode`, `rooms`
+y `enforce_rooms`.
+
+### Efecto sobre la ocupación
+
+- **shadow**: `would_signal=UNKNOWN`, la señal real no cambia.
+- **enforce**: la señal operativa pasa a `UNKNOWN` (`distance_contradiction`).
+  - una sala vacía **no** se ocupa;
+  - una sala ocupada **no** se vacía ni apaga la luz.
+
+### Radar Studio
+
+La tarjeta del buffer añade una línea con:
+
+- estado y modo (`SIN POLÍTICA`, `COHERENTE`, `CONTRADICCIÓN SOSTENIDA`,
+  `EVIDENCIA INSUFICIENTE`, `SIN DATOS`);
+- `exteriores/total` y porcentaje;
+- en shadow: «habría degradado la señal a DESCONOCIDA; todavía no gobierna»;
+- en enforce: «la señal operativa es DESCONOCIDA».
+
+### Huella de configuración
+
+`config_key` es SHA-256 de 64 caracteres. Un snapshot antiguo con SHA-1 se
+migra en la primera trama nueva: se conservan presencia, salud y revisión, se
+invalidan solo las DP9 antiguas y se archiva la clave legada en
+`diagnostics.legacy_config_key`. Nunca se compara una clave legada con
+evidencia nueva.
+
+### Prueba física recomendada (sala 201)
+
+1. Confirmar calibración aplicada y pipeline `ok`, con la puerta **cerrada**.
+2. Vacío real 60 s → sin presencia estable.
+3. Persona a 2–4 m durante 60 s → `contradicted` con `would_signal=UNKNOWN`.
+4. Persona a 0,8–1,2 m → `consistent` y señal `PRESENT`.
+5. Entrada, salida y reentrada reales → ocupación correcta.
+6. Cortar la ingesta (sin tocar el sensor) → `unavailable`, nunca `ABSENT`.
+7. Solo después, activar `enforce` en la sala 201 y repetir 3–5.
+
+### Rollback
+
+```bash
+RADAR_DISTANCE_CONSISTENCY_MODE=off
+# reiniciar la API según la guía de operación
+```
+
+No se borran snapshots ni se toca la BD: el estado es reconstruible y conserva
+el diagnóstico.

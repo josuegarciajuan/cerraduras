@@ -47,7 +47,8 @@
         "reliability": "sparse",
         "tolerance_m": 0.2,
         "max_age_s": 30,
-        "dp1_fallback": { "enabled": true, "grace_s": 1.5, "max_range_m": 3.0 }
+        "dp1_fallback": { "enabled": true, "grace_s": 1.5, "max_range_m": 3.0 },
+        "consistency": { "enabled": false }
       },
       "cadence_ms": 1500,
       "frame_stale_s": 30,
@@ -101,7 +102,15 @@
         "reliability": "sparse",
         "tolerance_m": 0.2,
         "max_age_s": 30,
-        "dp1_fallback": { "enabled": true, "grace_s": 1.5, "max_range_m": 3.0 }
+        "dp1_fallback": { "enabled": true, "grace_s": 1.5, "max_range_m": 3.0 },
+        "consistency": {
+          "enabled": true,
+          "window_s": 15,
+          "min_span_s": 8,
+          "min_samples": 5,
+          "outside_fraction": 0.8,
+          "inside_grace_s": 3
+        }
       },
       "cadence_ms": 1700,
       "frame_stale_s": 30,
@@ -142,7 +151,8 @@
         "reliability": "none",
         "tolerance_m": 0.2,
         "max_age_s": 30,
-        "dp1_fallback": { "enabled": true, "grace_s": 2.0, "max_range_m": 3.0 }
+        "dp1_fallback": { "enabled": true, "grace_s": 2.0, "max_range_m": 3.0 },
+        "consistency": { "enabled": false }
       },
       "cadence_ms": 3000,
       "frame_stale_s": 60,

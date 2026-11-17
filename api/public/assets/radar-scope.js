@@ -454,8 +454,95 @@
       episodes: num(buffer.episodes, 0),
       current_episode_s: num(buffer.now && buffer.now.current_episode_s, 0),
       distances: distancesInWindow(buffer.distances, from, now),
-      out_of_range: outOfRangeModel(buffer, now)
+      out_of_range: outOfRangeModel(buffer, now),
+      consistency: consistencyModel(buffer.consistency, buffer)
     };
+  }
+
+  /**
+   * F142.1: política DP1/DP9 en lenguaje de operador. No depende solo del
+   * color: devuelve etiqueta y explicación. `enforce` cambia la señal
+   * operativa; `shadow` solo observa.
+   */
+  function consistencyModel(consistency, buffer) {
+    if (!consistency || typeof consistency !== 'object') return null;
+    var status = String(consistency.status || 'disabled');
+    var mode = String(consistency.effective_mode || 'off');
+    var requested = String(consistency.requested_mode || mode);
+    var samples = num(consistency.sample_count, 0);
+    var outside = num(consistency.outside_count, 0);
+    var fraction = num(consistency.outside_fraction, 0);
+    var labels = {
+      disabled: 'SIN POLÍTICA',
+      consistent: 'COHERENTE',
+      contradicted: 'CONTRADICCIÓN SOSTENIDA',
+      insufficient: 'EVIDENCIA INSUFICIENTE',
+      unavailable: 'SIN DATOS'
+    };
+    var tones = {
+      disabled: 'dim',
+      consistent: 'ok',
+      contradicted: mode === 'enforce' ? 'bad' : 'warn',
+      insufficient: 'warn',
+      unavailable: 'dim'
+    };
+    var enforces = mode === 'enforce' && status === 'contradicted';
+    var text;
+    if (enforces) {
+      text = 'La señal operativa es DESCONOCIDA: no crea ocupación ni confirma salida.';
+    } else if (status === 'contradicted') {
+      text = 'La política habría degradado la señal a DESCONOCIDA; todavía no gobierna la ocupación.';
+    } else if (status === 'insufficient') {
+      text = 'Aún no hay muestras suficientes para contrastar DP1 con la distancia.';
+    } else if (status === 'unavailable') {
+      text = 'El radar o su configuración no son utilizables para este contraste.';
+    } else if (status === 'disabled') {
+      text = 'Este radar no tiene política de consistencia activada.';
+    } else {
+      text = 'La presencia DP1 concuerda con la evidencia de distancia.';
+    }
+
+    return {
+      status: status,
+      label: labels[status] || String(status).toUpperCase(),
+      tone: tones[status] || 'dim',
+      mode: mode,
+      requested_mode: requested,
+      observing: mode === 'shadow' && status === 'contradicted',
+      enforces: enforces,
+      sample_count: samples,
+      inside_count: num(consistency.inside_count, 0),
+      outside_count: outside,
+      border_count: num(consistency.border_count, 0),
+      outside_pct: Math.round(fraction * 100),
+      window_s: num(consistency.window_s, num(buffer && buffer.window_s, 5)),
+      span_s: num(consistency.span_s, 0),
+      maximum_range_m: consistency.maximum_range_m == null ? null : Number(consistency.maximum_range_m),
+      would_signal: consistency.would_signal || null,
+      effective_signal: consistency.effective_signal || null,
+      reasons: (consistency.reasons || []).map(consistencyReasonText),
+      text: text
+    };
+  }
+
+  function consistencyReasonText(code) {
+    var map = {
+      policy_disabled: 'política desactivada',
+      mode_off: 'modo apagado',
+      radar_not_reliable: 'radar sin datos fiables',
+      dp1_not_present: 'DP1 sin presencia',
+      config_key_unusable: 'configuración no utilizable',
+      insufficient_samples: 'muestras insuficientes',
+      few_samples: 'pocas muestras',
+      short_span: 'ventana temporal corta',
+      recent_inside_evidence: 'lectura interior reciente',
+      outside_fraction_below_threshold: 'mayoría aún no exterior',
+      sustained_outside: 'mayoría de lecturas fuera de alcance',
+      dp1_present: 'DP1 presente',
+      shadow_only: 'solo observación',
+      enforced: 'aplicada a la ocupación'
+    };
+    return map[String(code)] || String(code || '');
   }
 
   /**
@@ -546,6 +633,7 @@
       distance_inside: 'distancia dentro del alcance',
       distance_outside: 'distancia fuera del alcance (no cuenta como ausencia)',
       distance_unknown: 'sin distancia válida',
+      distance_contradiction: 'contradicción sostenida DP1/DP9 (señal desconocida)',
       no_frames: 'sin tramas del radar'
     };
     return map[String(code)] || String(code || '');
@@ -734,6 +822,8 @@
     outcomeOf: outcomeOf,
     reasonText: reasonText,
     bufferModel: bufferModel,
+    consistencyModel: consistencyModel,
+    consistencyReasonText: consistencyReasonText,
     bufferHistoryModel: bufferHistoryModel,
     bufferLevelLabel: bufferLevelLabel,
     bufferReasonText: bufferReasonText,

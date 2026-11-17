@@ -99,5 +99,93 @@ check('fromArray conserva revisión', $fromArray->revision === 12);
 $staleArray = RadarOccupancySignal::fromArray(['level' => 'none', 'health' => 'stale']);
 check('fromArray stale no vacía', $staleArray->signal === S::SIGNAL_UNKNOWN);
 
+// ── F142.1: contradicción DP1/DP9 ────────────────────────────────────────
+$shadowAssessment = new RadarAssessment(
+    'probable',
+    'outside',
+    1.0,
+    3,
+    0,
+    1,
+    null,
+    StandardRadarHealth::OK,
+    2.8,
+    'cfg',
+    1,
+    ['sustained', 'distance_outside'],
+    [],
+    9,
+    [
+        'status' => 'contradicted',
+        'effective_mode' => 'shadow',
+        'would_signal' => 'UNKNOWN',
+        'effective_signal' => 'PRESENT',
+        'reasons' => ['sustained_outside', 'shadow_only'],
+    ]
+);
+$shadow = RadarOccupancySignal::fromAssessment($shadowAssessment);
+check('shadow contradicted → PRESENT (no gobierna)', $shadow->signal === S::SIGNAL_PRESENT, $shadow->signal);
+check('shadow no añade el motivo de contradicción aplicada', !in_array('distance_contradiction', $shadow->reasons, true));
+
+$enforceAssessment = new RadarAssessment(
+    'probable',
+    'outside',
+    1.0,
+    3,
+    0,
+    1,
+    null,
+    StandardRadarHealth::OK,
+    2.8,
+    'cfg',
+    1,
+    ['sustained', 'distance_outside'],
+    [],
+    9,
+    [
+        'status' => 'contradicted',
+        'effective_mode' => 'enforce',
+        'would_signal' => 'UNKNOWN',
+        'effective_signal' => 'UNKNOWN',
+        'reasons' => ['sustained_outside', 'enforced'],
+    ]
+);
+$enforced = RadarOccupancySignal::fromAssessment($enforceAssessment);
+check('enforce contradicted → UNKNOWN', $enforced->signal === S::SIGNAL_UNKNOWN, $enforced->signal);
+check('nunca ABSENT', !$enforced->isAbsent());
+check('motivo distance_contradiction', in_array('distance_contradiction', $enforced->reasons, true));
+check('no marca actividad', $enforced->activity === false);
+
+$enforcedArray = RadarOccupancySignal::fromArray($enforceAssessment->toArray(1));
+check('fromArray enforce → UNKNOWN', $enforcedArray->signal === S::SIGNAL_UNKNOWN, $enforcedArray->signal);
+check('paridad objeto/array', $enforcedArray->signal === $enforced->signal);
+
+// Una contradicción declarada pero sin señal efectiva no debe cambiar nada.
+$inactive = RadarOccupancySignal::fromArray([
+    'level' => 'confirmed',
+    'health' => 'ok',
+    'zone' => 'inside',
+    'revision' => 3,
+    'reasons' => ['sustained'],
+    'distance_consistency' => [
+        'status' => 'insufficient',
+        'effective_mode' => 'enforce',
+        'effective_signal' => null,
+    ],
+]);
+check('evidencia insuficiente no cambia la señal', $inactive->signal === S::SIGNAL_PRESENT, $inactive->signal);
+
+// Salud no fiable manda sobre cualquier política.
+$unenforceable = RadarOccupancySignal::fromArray([
+    'level' => 'none',
+    'health' => 'stale',
+    'distance_consistency' => [
+        'status' => 'contradicted',
+        'effective_mode' => 'enforce',
+        'effective_signal' => 'UNKNOWN',
+    ],
+]);
+check('stale sigue siendo UNKNOWN', $unenforceable->signal === S::SIGNAL_UNKNOWN);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

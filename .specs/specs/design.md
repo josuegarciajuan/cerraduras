@@ -27933,6 +27933,82 @@ dispositivo para validar sensibilidad y fijar el alcance temporal máximo.
 exista evidencia suficiente. El WZ-M100 está marcado `verified: false` hasta la
 prueba física.
 
+## F142.1 — Huella canónica y consistencia DP1/DP9
+
+**Problema.** Dos huellas incompatibles (`RadarProfile` SHA-1 de 32 caracteres
+y `RadarDistanceReport` SHA-256 de 64) se comparaban en el buffer: todas las
+DP9 se descartaban por "otra configuración" y Radar Studio mostraba el buffer
+vacío mientras el scope sí veía los ecos. Además, el intérprete aplicaba la
+distancia antes del cambio de configuración y borraba la primera medición del
+perfil nuevo.
+
+**Autoridad única.**
+
+```
+settings canónicos (5 campos, orden fijo, 3 decimales)
+        ↓
+RadarConfigurationFingerprint::fromSettings()
+        ↓
+SHA-256 hexadecimal de 64 caracteres
+   ↙                        ↘
+RadarDistanceReport      RadarProfile
+```
+
+`scheme()` distingue `sha256-v1`, `legacy_sha1`, `none` y `unknown`.
+`isUsable()` solo acepta la canónica. El dominio del radar no vuelve a
+implementar el hash.
+
+**Snapshot v3.** `RadarStateStore::VERSION = 3`. La normalización:
+
+1. detecta la clave de 32 caracteres;
+2. la archiva en `diagnostics.legacy_config_key`;
+3. marca `config_key_migration=awaiting_fresh_settings`;
+4. invalida solo `buffer.distances`;
+5. conserva intervalos DP1, marcadores, salud y revisión.
+
+La primera trama con ajustes calcula la huella canónica, aplica `settings`
+antes de `distance`, adopta la clave y pasa a `migrated_on_fresh_frame`. Una
+versión futura de snapshot sigue devolviendo estado no fiable, nunca ausencia.
+
+**Orden de eventos.** `RadarFrameInterpreter` emite `settings` primero. Sin
+esto, `RadarEvidenceBuffer::apply(EVENT_SETTINGS)` vaciaba la distancia
+recién insertada y la primera DP9 del perfil nuevo desaparecía.
+
+**Política.**
+
+| Estado | Significado | Efecto |
+|---|---|---|
+| `disabled` | rasgo o modo apagado | ninguno |
+| `unavailable` | salud no fiable o clave no canónica | ninguno (protege) |
+| `insufficient` | pocas muestras o ventana corta | ninguno |
+| `consistent` | DP1 concuerda con DP9 | ninguno |
+| `contradicted` | DP1 presente y mayoría de DP9 fuera de alcance | ver modo |
+
+`contradicted` en `shadow` publica `would_signal=UNKNOWN` y
+`effective_signal=PRESENT`. En `enforce`, `effective_signal=UNKNOWN` y
+`RadarOccupancySignal` devuelve `UNKNOWN` con motivo `distance_contradiction`.
+Nunca produce `ABSENT`.
+
+**Activación.** `RadarDistanceConsistencyControl` interpreta
+`RADAR_DISTANCE_CONSISTENCY_MODE` (`off|shadow|enforce`, defecto `shadow`).
+`enforce` exige que la sala esté en la allowlist de `RadarAuthority` y que esa
+autoridad esté en `enforce`; si no, degrada a `shadow`. `health/deep` publica
+modo solicitado, salas y salas realmente aplicadas.
+
+**Rasgos.** `RadarModel::distanceConsistency()` lee
+`distance.consistency` del catálogo y lo valida con
+`RadarDistanceConsistencyPolicy::normalizeConfig()`; un valor inválido
+desactiva la política. `RadarTraits` lo transporta hasta el store, que lo
+persiste para que ingesta, `assess()` y `bufferView()` evalúen lo mismo.
+
+**Contrato aditivo.** `assessment.distance_consistency` (objeto),
+`buffer.consistency`, `radar.signal`, `radar.would_signal`,
+`profile.traits.distance_consistency` y `checks.radar_authority.distance_consistency`.
+
+**Límites.** DP1 sigue siendo la señal primaria: la política solo detecta
+contradicciones sostenidas y solo puede degradar a `UNKNOWN`. No se añade
+polling, ni migración de BD, ni llamadas externas.
+
 ## F143 — Ocupaciones físicas por habitación
 
 **Modelo.** Tres tablas aditivas (`room_occupations`,

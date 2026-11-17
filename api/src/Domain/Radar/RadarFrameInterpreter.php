@@ -39,6 +39,23 @@ final class RadarFrameInterpreter
         $events = [];
         $meta ??= [];
 
+        // F142.1: el cambio de configuración se interpreta PRIMERO. El buffer
+        // invalida las DP9 de la configuración anterior al aplicar `settings`;
+        // si la distancia se procesara antes, la primera medición de la nueva
+        // configuración se borraría acto seguido.
+        $settings = is_array($meta['settings'] ?? null) ? $meta['settings'] : [];
+        $configKey = RadarConfigurationFingerprint::fromSettings($settings);
+        if ($configKey !== null && $configKey !== $lastConfigKey) {
+            $events[] = [
+                'type' => self::EVENT_SETTINGS,
+                'at' => $atMs,
+                'value' => null,
+                'distance' => null,
+                'cached' => false,
+                'config_key' => $configKey,
+            ];
+        }
+
         $presenceMarker = self::marker($meta['presence_report'] ?? null);
         $presenceCached = $presenceMarker !== null && $lastPresenceMarker !== null
             && $presenceMarker === $lastPresenceMarker;
@@ -71,19 +88,6 @@ final class RadarFrameInterpreter
                         ? $distanceReport['config_key'] : null,
                 ];
             }
-        }
-
-        $settings = is_array($meta['settings'] ?? null) ? $meta['settings'] : [];
-        $configKey = $settings !== [] ? RadarProfile::fingerprint($settings) : null;
-        if ($configKey !== null && $configKey !== $lastConfigKey) {
-            $events[] = [
-                'type' => self::EVENT_SETTINGS,
-                'at' => $atMs,
-                'value' => null,
-                'distance' => null,
-                'cached' => false,
-                'config_key' => $configKey,
-            ];
         }
 
         return $events;

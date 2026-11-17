@@ -269,6 +269,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F141 Cámaras del hotel (inventario, asignación, entrada/salida y clips)** | **BLOCK 109 + `HotelCameraConnectionUrlTest`/`HotelCameraCipherTest`/`HotelCameraExitTransitionTest`/`HotelCameraContractTest`** | **Implementado: 2 cámaras realmonitor en PROTO2 (ONLINE); grabación real verificada a 15 s (H.264 720p, sin audio en la fuente); regresión en curso** |
 | **F142 Varios modelos de radar con un algoritmo único** | **`RadarModelCatalogTest`/`RadarModelMapperTest`/`RadarModelAgnosticDomainTest`/`radar-converters-parity.test.js` + BLOCK F142** | **Implementado: catálogo `zy-m100`/`wz-m100`/`generic-dp1`, identificación automática en la primera conexión, conversor del WZ y calibración por perfil; WZ-M100 de oficina identificado y aplicando ajustes por push** |
 | **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
+| **F142.1 Huella canónica y consistencia DP1/DP9** | **`RadarConfigurationFingerprintTest`/`RadarStateMigrationTest`/`RadarDistanceConsistencyPolicyTest`/`RadarDistanceConsistencyControlTest`/`RadarDistanceConsistencyContractTest` + bloque F142.1** | **Implementado: huella SHA-256 única, snapshot v3 con migración SHA-1, `settings` antes de `distance`, política `off/shadow/enforce` acotada a allowlist; contradicción ⇒ `UNKNOWN`, nunca `ABSENT`; regresión y prueba física pendientes** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1973,3 +1974,47 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   idempotencia por `source_key`, escritura best-effort y sin Tuya ni polling.
 - **Verificación**: units F143, BLOCK 110, smoke funcional con dos credenciales,
   movimiento, vacío y reentrada. Regresión completa en curso.
+
+
+### F142.1 — Huella canónica y consistencia DP1/DP9 (RF-501…RF-510)
+
+- **Bug corregido**: `RadarProfile` calculaba SHA-1 de 32 caracteres y
+  `RadarDistanceReport` SHA-256 de 64; el buffer comparaba ambas y descartaba
+  todas las DP9 como "otra configuración". Radar Studio ocultaba ecos que el
+  scope sí veía.
+- **Huella única**: `RadarConfigurationFingerprint` (5 campos canónicos, orden
+  fijo, 3 decimales, `sha256-v1`). `RadarDistanceReport` y `RadarProfile`
+  delegan; el dominio no vuelve a implementar el hash (guardia del runner).
+- **Snapshot v3**: una clave `legacy_sha1` se archiva en
+  `diagnostics.legacy_config_key`, se invalidan solo las DP9 y se conservan
+  DP1, salud, revisión e intervalos. La primera trama con ajustes adopta la
+  huella nueva (`migrated_on_fresh_frame`). La lectura no reescribe el fichero.
+- **Orden corregido**: `RadarFrameInterpreter` emite `settings` antes de
+  `distance`; antes la primera DP9 de un perfil nuevo se borraba al aplicar el
+  cambio de configuración.
+- **Política**: `RadarDistanceConsistencyPolicy` exige salud `ok`, DP1
+  `PRESENT`, ≥5 DP9 de la misma huella, ≥8 s de ventana, ≥80 % fuera de
+  `maximum_range + tolerance` y ausencia de lectura interior en los últimos 3 s.
+- **Seguridad**: una contradicción aplicada produce `UNKNOWN`, **nunca**
+  `ABSENT`: no ocupa una sala vacía, no vacía una ocupada ni apaga la luz.
+- **Modos**: `RADAR_DISTANCE_CONSISTENCY_MODE=off|shadow|enforce` (defecto
+  `shadow`). `enforce` requiere la sala en la allowlist de F139.1 **y** la
+  autoridad del radar en `enforce`; si no, degrada a `shadow`.
+- **Rasgos**: `distance.distance_consistency` en `radar-models.json`; activo
+  solo en el modelo con evidencia (WZ), desactivado en ZY y genérico. El store
+  persiste los rasgos para que ingesta, motor y paneles evalúen lo mismo.
+- **UI**: `buffer.consistency` + `#consistencyBox` en `/sensores` con estado,
+  contadores `exteriores/total`, porcentaje y texto de observación vs
+  aplicación. `radar.signal` es la señal real; `radar.would_signal` la hipótesis.
+- **Health**: `checks.radar_authority.distance_consistency`
+  (`requested_mode`, `rooms`, `enforce_rooms`) y `mode` +
+  `distance_consistency.status` por snapshot.
+- **Verificación**: `php tests/Unit/RadarConfigurationFingerprintTest.php`,
+  `RadarStateMigrationTest`, `RadarDistanceConsistencyPolicyTest`,
+  `RadarDistanceConsistencyControlTest`,
+  `RadarDistanceConsistencyContractTest`, `RadarOccupancySignalTest`,
+  `RadarBufferViewTest`, `RadarModelAgnosticDomainTest`,
+  `node tests/Unit/radar-scope.test.js` y el bloque F142.1 del runner.
+- **Pendiente**: regresión completa, despliegue en `shadow`, batería física con
+  la puerta cerrada y activación `enforce` de la sala 201 con rollback probado.
+- **Operación**: `docs/ops-radar-modelos.md` §«Consistencia DP1/DP9 (F142.1)».

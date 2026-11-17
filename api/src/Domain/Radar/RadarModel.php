@@ -308,6 +308,19 @@ final class RadarModel
         ];
     }
 
+    /**
+     * F142.1: política de consistencia DP1/DP9 declarada por el modelo. Es
+     * configuración, no código: un modelo nuevo no necesita tocar el dominio.
+     *
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int}
+     */
+    public function distanceConsistency(): array
+    {
+        $block = $this->data['distance']['consistency'] ?? null;
+
+        return RadarDistanceConsistencyPolicy::normalizeConfig(is_array($block) ? $block : null);
+    }
+
     public function cadenceMs(): int
     {
         $value = $this->data['cadence_ms'] ?? null;
@@ -424,6 +437,7 @@ final class RadarModel
                 'tolerance_m' => $this->distanceToleranceM(),
                 'max_age_s' => $this->distanceMaxAgeS(),
                 'dp1_fallback' => $this->dp1Fallback(),
+                'consistency' => $this->distanceConsistency(),
             ],
             'cadence_ms' => $this->cadenceMs(),
             'frame_stale_s' => $this->frameStaleS(),

@@ -275,13 +275,26 @@ final class ZigbeeMqttEventProcessor
         $radarUpdate = null;
         if ($sensor === PresenceEvent::SENSOR_PRESENCE && $this->radarStates !== null) {
             try {
+                // F142.1: los rasgos del modelo viajan al store para que la
+                // política DP1/DP9 se evalúe igual en ingesta, motor y paneles.
+                $radarTraits = null;
+                if ($this->radarIdentification !== null) {
+                    try {
+                        $radarTraits = $this->radarIdentification
+                            ->traitsFor(is_array($device->meta) ? $device->meta : [])
+                            ->toArray();
+                    } catch (Throwable $e) {
+                        error_log('[radar-traits] ' . $e->getMessage());
+                    }
+                }
                 $radarUpdate = $this->radarStates->ingest(
                     $device->id,
                     $roomId,
                     (string) ($mappedEvent['value'] ?? ''),
                     $meta,
                     RadarTime::toMs((string) ($mappedEvent['occurred_at'] ?? '')),
-                    RadarTime::nowMs()
+                    RadarTime::nowMs(),
+                    $radarTraits !== null ? ['traits' => $radarTraits] : []
                 );
             } catch (Throwable $e) {
                 error_log('[radar-state] ' . $e->getMessage());
@@ -302,10 +315,9 @@ final class ZigbeeMqttEventProcessor
         if ($radarArray !== null) {
             $radarArray['state_revision'] = $radarUpdate->revision;
             $radarArray['store_reason'] = $radarUpdate->reason;
-            $radarArray = array_merge(
-                $radarArray,
-                ['signal' => RadarOccupancySignal::fromArray($radarArray)->signal]
-            );
+            $signal = RadarOccupancySignal::fromArray($radarArray);
+            $radarArray = array_merge($radarArray, ['signal' => $signal->signal]);
+            $radarArray['signal_reasons'] = $signal->reasons;
         }
 
         $event = [

@@ -41,6 +41,21 @@ final class RadarOccupancySignal
             default => RadarOccupancySignalResult::SIGNAL_UNKNOWN,
         };
 
+        // F142.1: una contradicción DP1/DP9 aplicada (enforce) degrada la señal
+        // a UNKNOWN. Nunca crea ABSENT: no vacía una sala ocupada ni autoriza
+        // apagar la luz; tampoco ocupa una sala vacía.
+        if (self::consistencyOverrides($assessment->distanceConsistency)) {
+            return new RadarOccupancySignalResult(
+                RadarOccupancySignalResult::SIGNAL_UNKNOWN,
+                $health,
+                $level,
+                $assessment->zone,
+                (int) ($assessment->revision ?? 0),
+                false,
+                array_values(array_unique(array_merge($reasons, ['distance_contradiction'])))
+            );
+        }
+
         return new RadarOccupancySignalResult(
             $signal,
             $health,
@@ -84,6 +99,20 @@ final class RadarOccupancySignal
             default => RadarOccupancySignalResult::SIGNAL_UNKNOWN,
         };
 
+        if (self::consistencyOverrides(
+            is_array($assessment['distance_consistency'] ?? null) ? $assessment['distance_consistency'] : null
+        )) {
+            return new RadarOccupancySignalResult(
+                RadarOccupancySignalResult::SIGNAL_UNKNOWN,
+                $health,
+                $level,
+                (string) ($assessment['zone'] ?? RadarProfile::ZONE_UNKNOWN),
+                (int) ($assessment['revision'] ?? 0),
+                false,
+                array_values(array_unique(array_merge($reasons, ['distance_contradiction'])))
+            );
+        }
+
         return new RadarOccupancySignalResult(
             $signal,
             $health,
@@ -93,5 +122,23 @@ final class RadarOccupancySignal
             $signal === RadarOccupancySignalResult::SIGNAL_PRESENT,
             $reasons
         );
+    }
+
+    /**
+     * F142.1: la política solo gobierna cuando está en `enforce` y su señal
+     * efectiva es UNKNOWN. En `shadow` se publica el diagnóstico pero la señal
+     * operativa no cambia.
+     *
+     * @param array<string,mixed>|null $consistency
+     */
+    private static function consistencyOverrides(?array $consistency): bool
+    {
+        if ($consistency === null) {
+            return false;
+        }
+
+        return ($consistency['status'] ?? '') === RadarDistanceConsistencyResult::STATUS_CONTRADICTED
+            && ($consistency['effective_mode'] ?? '') === RadarDistanceConsistencyResult::MODE_ENFORCE
+            && ($consistency['effective_signal'] ?? '') === RadarDistanceConsistencyResult::SIGNAL_UNKNOWN;
     }
 }

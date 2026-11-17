@@ -12256,3 +12256,49 @@ pendientes.
 - TSK-F143-11: units y contrato estático.
 - TSK-F143-12: BLOCK 110 de integración y limpieza de datos temporales.
 - TSK-F143-13: documentación y regresión completa.
+
+## F142.1 — Tareas
+
+- [x] TSK-F142.1-01: `RadarConfigurationFingerprint` como autoridad única
+      (SHA-256 de 64 caracteres, normalización a 3 decimales).
+- [x] TSK-F142.1-02: `RadarDistanceReport::configKey()` y
+      `RadarProfile::fingerprint()` delegan en la autoridad.
+- [x] TSK-F142.1-03: `RadarProfile::$configKey` admite `null` (configuración
+      desconocida) sin inventar clave.
+- [x] TSK-F142.1-04: `RadarFrameInterpreter` emite `settings` antes de
+      `presence`/`distance`.
+- [x] TSK-F142.1-05: snapshot v3 con migración de clave SHA-1: archivo del
+      legado, invalidación solo de DP9 y conservación de DP1/salud/revisión.
+- [x] TSK-F142.1-06: `RadarTraits`/`RadarModel` con
+      `distance.distance_consistency` validado y persistido en el snapshot.
+- [x] TSK-F142.1-07: `RadarDistanceConsistencyPolicy` +
+      `RadarDistanceConsistencyResult` (estados, muestras, gracia interior,
+      umbral con epsilon).
+- [x] TSK-F142.1-08: `RadarDistanceConsistencyControl` (`off|shadow|enforce`,
+      allowlist y autoridad F139.1, degradación a `shadow`).
+- [x] TSK-F142.1-09: `RadarPresenceAssessor` evalúa la política y la incluye en
+      el `RadarAssessment`.
+- [x] TSK-F142.1-10: `RadarOccupancySignal` degrada a `UNKNOWN` en `enforce`.
+- [x] TSK-F142.1-11: `RadarBufferView` y `RadarSnapshotProjector` exponen
+      `consistency`, `signal` y `would_signal`; solo filtran DP9 con huella
+      canónica.
+- [x] TSK-F142.1-12: `ZigbeeMqttEventProcessor` pasa los rasgos del modelo al
+      store; `health/deep` publica modo y estado por sala.
+- [x] TSK-F142.1-13: catálogo con política activa solo en el modelo con
+      evidencia; ZY y genérico desactivados.
+- [x] TSK-F142.1-14: Radar Studio (`radar-scope.js`, `radar-studio.js`,
+      `sensores.html`) muestra estado, contadores y texto de observación vs
+      aplicación.
+- [x] TSK-F142.1-15: units `RadarConfigurationFingerprintTest`,
+      `RadarStateMigrationTest`, `RadarDistanceConsistencyPolicyTest`,
+      `RadarDistanceConsistencyControlTest`,
+      `RadarDistanceConsistencyContractTest`; ampliación de
+      `RadarOccupancySignalTest` y `radar-scope.test.js`.
+- [x] TSK-F142.1-16: bloque F142.1 del runner con guardias de huella única,
+      SHA-1 prohibido, catálogo, allowlist y degradación segura.
+- [ ] TSK-F142.1-17: regresión completa (`bash bin/run-tests.sh`) con 0 fallos.
+- [ ] TSK-F142.1-18: despliegue en `shadow` y observación de una ventana real.
+- [ ] TSK-F142.1-19: batería física (vacío, exterior, interior, borde, entrada,
+      salida, reentrada, pipeline caído) con el radar de la sala 201.
+- [ ] TSK-F142.1-20: activación `enforce` acotada a la sala 201 y smoke de
+      PROTO2; rollback a `off` verificado.
