@@ -24,6 +24,10 @@ final class RadarTraits
     public const QUIRK_GRID_UNVERIFIED = 'grid_unverified';
     public const QUIRK_NO_DISTANCE = 'no_distance';
 
+    /**
+     * @param array<string,mixed> $consistency F142.1: política DP1/DP9 del modelo
+     * @param list<string> $quirks
+     */
     public function __construct(
         public readonly string $modelId,
         public readonly string $reliability,
@@ -34,7 +38,8 @@ final class RadarTraits
         public readonly float $dp1FallbackMaxRangeM,
         public readonly int $cadenceMs,
         public readonly float $frameStaleS,
-        public readonly array $quirks = []
+        public readonly array $quirks = [],
+        public readonly array $consistency = []
     ) {
     }
 
@@ -51,7 +56,8 @@ final class RadarTraits
             $fallback['max_range_m'],
             $model->cadenceMs(),
             $model->frameStaleS(),
-            $model->quirks()
+            $model->quirks(),
+            $model->distanceConsistency()
         );
     }
 
@@ -60,7 +66,23 @@ final class RadarTraits
     {
         return new self('generic-dp1', self::RELIABILITY_NONE, 0.2, 30.0, true, 2.0, 3.0, 3000, 60.0, [
             self::QUIRK_NO_DISTANCE,
-        ]);
+        ], RadarDistanceConsistencyPolicy::normalizeConfig(['enabled' => false]));
+    }
+
+    /**
+     * Normaliza un array serializado de rasgos (el que viaja en el snapshot o
+     * en el resultado de la identificación) a la configuración de consistencia.
+     *
+     * @param array<string,mixed>|null $traits
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int}
+     */
+    public static function consistencyFromArray(?array $traits): array
+    {
+        $block = is_array($traits['distance_consistency'] ?? null)
+            ? $traits['distance_consistency']
+            : (is_array($traits['distance']['consistency'] ?? null) ? $traits['distance']['consistency'] : null);
+
+        return RadarDistanceConsistencyPolicy::normalizeConfig($block);
     }
 
     /**
@@ -101,6 +123,10 @@ final class RadarTraits
             'cadence_ms' => $this->cadenceMs,
             'frame_stale_s' => $this->frameStaleS,
             'quirks' => $this->quirks,
+            // F142.1: bloque aditivo leído por el motor y Radar Studio.
+            'distance_consistency' => $this->consistency !== []
+                ? RadarDistanceConsistencyPolicy::normalizeConfig($this->consistency)
+                : RadarDistanceConsistencyPolicy::normalizeConfig(null),
         ];
     }
 }

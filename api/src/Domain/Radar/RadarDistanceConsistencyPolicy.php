@@ -1,0 +1,295 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Domain\Radar;
+
+/**
+ * RadarDistanceConsistencyPolicy — F142.1.
+ *
+ * Contrasta la presencia DP1 con la evidencia DP9 de la MISMA configuración.
+ * Sirve para detectar radares que se declaran presentes con lecturas
+ * mayoritariamente fuera del alcance configurado (observado en un modelo
+ * Wenzhi con alcance 1,5 m y ecos de 2,3–4,9 m).
+ *
+ * Regla irrenunciable: una contradicción NO crea ausencia. En `enforce`
+ * degrada la señal a `UNKNOWN`, que protege las dos direcciones:
+ *   - no crea ocupación en una sala vacía;
+ *   - no confirma salida ni apaga la luz en una sala ocupada.
+ *
+ * Clase pura: sin I/O, sin configuración global y sin nombres de modelo.
+ */
+final class RadarDistanceConsistencyPolicy
+{
+    /** @var array<string,mixed> */
+    public const DEFAULT_CONFIG = [
+        'enabled' => false,
+        'window_s' => 15,
+        'min_span_s' => 8,
+        'min_samples' => 5,
+        'outside_fraction' => 0.80,
+        'inside_grace_s' => 3,
+    ];
+
+    /**
+     * Normaliza un bloque de configuración arbitrario. Un valor inválido
+     * desactiva la política entera: nunca se aplican umbrales a medias.
+     *
+     * @param array<string,mixed>|null $raw
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int}
+     */
+    public static function normalizeConfig(?array $raw): array
+    {
+        $cfg = self::DEFAULT_CONFIG;
+        if ($raw === null || $raw === []) {
+            return $cfg;
+        }
+
+        $enabled = ($raw['enabled'] ?? false) === true;
+
+        $int = static function ($value, int $min, int $max, int $fallback): int {
+            if (!is_numeric($value)) {
+                return $fallback;
+            }
+            $v = (int) round((float) $value);
+
+            return $v < $min || $v > $max ? $fallback : $v;
+        };
+        $float = static function ($value, float $min, float $max, float $fallback): float {
+            if (!is_numeric($value)) {
+                return $fallback;
+            }
+            $v = (float) $value;
+
+            return $v < $min || $v > $max ? $fallback : $v;
+        };
+
+        $window = $int($raw['window_s'] ?? null, 5, 120, (int) $cfg['window_s']);
+        $minSpan = $int($raw['min_span_s'] ?? null, 1, $window, (int) $cfg['min_span_s']);
+        $minSamples = $int($raw['min_samples'] ?? null, 2, 100, (int) $cfg['min_samples']);
+        $outside = $float($raw['outside_fraction'] ?? null, 0.5, 1.0, (float) $cfg['outside_fraction']);
+        $grace = $int($raw['inside_grace_s'] ?? null, 0, 30, (int) $cfg['inside_grace_s']);
+
+        return [
+            'enabled' => $enabled,
+            'window_s' => $window,
+            'min_span_s' => $minSpan,
+            'min_samples' => $minSamples,
+            'outside_fraction' => $outside,
+            'inside_grace_s' => $grace,
+        ];
+    }
+
+    /**
+     * @param array<string,mixed>|null $rawConfig
+     */
+    public static function evaluate(
+        RadarEvidenceBuffer $buffer,
+        RadarProfile $profile,
+        string $health,
+        string $level,
+        bool $currentlyPresent,
+        ?array $rawConfig,
+        string $requestedMode,
+        string $effectiveMode,
+        int $nowMs
+    ): RadarDistanceConsistencyResult {
+        $cfg = self::normalizeConfig($rawConfig);
+        $requestedMode = self::normalizeMode($requestedMode);
+        $effectiveMode = self::normalizeMode($effectiveMode);
+        $configKey = RadarConfigurationFingerprint::isCanonical($profile->configKey)
+            ? $profile->configKey : null;
+        $scheme = RadarConfigurationFingerprint::scheme($configKey);
+
+        $base = [
+            'sampleCount' => 0,
+            'insideCount' => 0,
+            'borderCount' => 0,
+            'outsideCount' => 0,
+            'outsideFraction' => 0.0,
+            'spanSeconds' => 0.0,
+            'windowSeconds' => $cfg['window_s'],
+        ];
+
+        $make = static function (
+            string $status,
+            array $reasons,
+            array $metrics,
+            ?string $wouldSignal,
+            ?string $effectiveSignal,
+            ?int $firstMs = null,
+            ?int $lastMs = null,
+            ?int $lastInsideMs = null
+        ) use ($profile, $configKey, $scheme, $requestedMode, $effectiveMode): RadarDistanceConsistencyResult {
+            return new RadarDistanceConsistencyResult(
+                $status,
+                $reasons,
+                (int) $metrics['sampleCount'],
+                (int) $metrics['insideCount'],
+                (int) $metrics['borderCount'],
+                (int) $metrics['outsideCount'],
+                (float) $metrics['outsideFraction'],
+                (float) $metrics['spanSeconds'],
+                $profile->maximumRange,
+                $profile->tolerance,
+                $configKey,
+                $scheme,
+                $requestedMode,
+                $effectiveMode,
+                $wouldSignal,
+                $effectiveSignal,
+                (int) $metrics['windowSeconds'],
+                $firstMs,
+                $lastMs,
+                $lastInsideMs
+            );
+        };
+
+        if (!$cfg['enabled']) {
+            return $make(RadarDistanceConsistencyResult::STATUS_DISABLED, ['policy_disabled'], $base, null, null);
+        }
+        if ($effectiveMode === RadarDistanceConsistencyResult::MODE_OFF) {
+            return $make(RadarDistanceConsistencyResult::STATUS_DISABLED, ['mode_off'], $base, null, null);
+        }
+        if ($health !== StandardRadarHealth::OK) {
+            return $make(RadarDistanceConsistencyResult::STATUS_UNAVAILABLE, ['radar_not_reliable'], $base, null, null);
+        }
+        if (!$currentlyPresent
+            || !in_array($level, [RadarAssessment::LEVEL_CONFIRMED, RadarAssessment::LEVEL_PROBABLE], true)
+        ) {
+            return $make(RadarDistanceConsistencyResult::STATUS_CONSISTENT, ['dp1_not_present'], $base, null, null);
+        }
+        if ($configKey === null) {
+            return $make(
+                RadarDistanceConsistencyResult::STATUS_UNAVAILABLE,
+                ['config_key_unusable', 'scheme_' . $scheme],
+                $base,
+                null,
+                null
+            );
+        }
+
+        $samples = $buffer->distanceSamplesInWindow($nowMs, $cfg['window_s'] * 1000, $configKey);
+
+        $metrics = $base;
+        $inside = 0;
+        $border = 0;
+        $outside = 0;
+        $lastInsideMs = null;
+        $firstMs = null;
+        $lastMs = null;
+        foreach ($samples as $sample) {
+            $at = (int) $sample['at_ms'];
+            $firstMs = $firstMs === null ? $at : min($firstMs, $at);
+            $lastMs = $lastMs === null ? $at : max($lastMs, $at);
+            $zone = (string) ($sample['zone'] ?? RadarProfile::ZONE_UNKNOWN);
+            if ($zone === RadarProfile::ZONE_INSIDE) {
+                $inside++;
+                $lastInsideMs = $lastInsideMs === null ? $at : max($lastInsideMs, $at);
+            } elseif ($zone === RadarProfile::ZONE_BORDER) {
+                $border++;
+            } elseif ($zone === RadarProfile::ZONE_OUTSIDE) {
+                $outside++;
+            }
+        }
+        $count = $inside + $border + $outside;
+        $span = ($firstMs !== null && $lastMs !== null) ? max(0.0, ($lastMs - $firstMs) / 1000) : 0.0;
+        $metrics = [
+            'sampleCount' => $count,
+            'insideCount' => $inside,
+            'borderCount' => $border,
+            'outsideCount' => $outside,
+            'outsideFraction' => $count > 0 ? $outside / $count : 0.0,
+            'spanSeconds' => $span,
+            'windowSeconds' => $cfg['window_s'],
+        ];
+
+        if ($count < $cfg['min_samples'] || $span < (float) $cfg['min_span_s']) {
+            $reasons = ['insufficient_samples'];
+            if ($count < $cfg['min_samples']) {
+                $reasons[] = 'few_samples';
+            }
+            if ($span < (float) $cfg['min_span_s']) {
+                $reasons[] = 'short_span';
+            }
+
+            return $make(
+                RadarDistanceConsistencyResult::STATUS_INSUFFICIENT,
+                $reasons,
+                $metrics,
+                null,
+                null,
+                $firstMs,
+                $lastMs,
+                $lastInsideMs
+            );
+        }
+
+        // Una lectura interior reciente desmiente la contradicción.
+        if ($lastInsideMs !== null
+            && ($nowMs - $lastInsideMs) <= $cfg['inside_grace_s'] * 1000
+        ) {
+            return $make(
+                RadarDistanceConsistencyResult::STATUS_CONSISTENT,
+                ['recent_inside_evidence'],
+                $metrics,
+                null,
+                null,
+                $firstMs,
+                $lastMs,
+                $lastInsideMs
+            );
+        }
+
+        // Comparación con epsilon: 8/10 muestras deben alcanzar 0.80 sin que el
+        // redondeo binario lo convierta en 0.79999999.
+        if ($metrics['outsideFraction'] + 1e-9 < $cfg['outside_fraction']) {
+            return $make(
+                RadarDistanceConsistencyResult::STATUS_CONSISTENT,
+                ['outside_fraction_below_threshold'],
+                $metrics,
+                null,
+                null,
+                $firstMs,
+                $lastMs,
+                $lastInsideMs
+            );
+        }
+
+        $reasons = ['sustained_outside', 'dp1_present'];
+        if ($effectiveMode === RadarDistanceConsistencyResult::MODE_ENFORCE) {
+            return $make(
+                RadarDistanceConsistencyResult::STATUS_CONTRADICTED,
+                array_merge($reasons, ['enforced']),
+                $metrics,
+                RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
+                RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
+                $firstMs,
+                $lastMs,
+                $lastInsideMs
+            );
+        }
+
+        // Shadow: se observa y se explica, pero no gobierna.
+        return $make(
+            RadarDistanceConsistencyResult::STATUS_CONTRADICTED,
+            array_merge($reasons, ['shadow_only']),
+            $metrics,
+            RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
+            RadarDistanceConsistencyResult::SIGNAL_PRESENT,
+            $firstMs,
+            $lastMs,
+            $lastInsideMs
+        );
+    }
+
+    public static function normalizeMode(string $mode): string
+    {
+        $mode = strtolower(trim($mode));
+
+        return in_array($mode, [
+            RadarDistanceConsistencyResult::MODE_OFF,
+            RadarDistanceConsistencyResult::MODE_SHADOW,
+            RadarDistanceConsistencyResult::MODE_ENFORCE,
+        ], true) ? $mode : RadarDistanceConsistencyResult::MODE_SHADOW;
+    }
+}
