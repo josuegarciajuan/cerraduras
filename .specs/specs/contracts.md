@@ -17787,6 +17787,26 @@ no duplicar el payload).
 }
 ```
 
+F142.3/F142.4 añaden:
+
+```json
+{
+  "authority": "absent",
+  "median_samples": 5,
+  "median_max_age_s": 8
+}
+```
+
+- `authority` ∈ `unknown | absent`.
+- `median_samples` se acota a `3..9`.
+- `median_max_age_s` se acota a `2..30`.
+- `assessment.distance_consistency` y `buffer.consistency` exponen
+  aditivamente `authority`, `median_distance_m` y `median_outside`.
+- Con `authority=absent`, `effective_mode=enforce` y mediana exterior fresca,
+  `would_signal` y `effective_signal` son `ABSENT`.
+- Sin tres muestras frescas el estado es `insufficient` y
+  `effective_signal=null`.
+
 ### Configuración
 
 | Variable | Defecto | Uso |

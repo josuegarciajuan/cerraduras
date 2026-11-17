@@ -1,5 +1,38 @@
 # Design — Cerraduras Hotel
 
+## F142.4 — Veredicto único de zona calibrada
+
+### Decisión
+
+El alcance configurado tiene dos usos distintos:
+
+1. **Banner instantáneo:** la distancia fresca que se imprime se compara
+   directamente, en centímetros, con `maximum_range`. Si es superior, el
+   banner es ámbar `DETECTA FUERA DE ZONA`. Esta invariante prevalece sobre
+   cualquier resumen histórico.
+2. **Señal operativa:** para modelos con `distance_consistency.authority =
+   absent`, la mediana de las últimas 3–9 DP9 frescas gobierna la señal. Tres
+   muestras bastan; no se espera la ventana legacy de 8 s/80 %. La mediana
+   exterior produce `ABSENT` en `enforce`.
+
+Una DP9 interior dentro de `inside_grace_s` bloquea temporalmente la ausencia.
+Si no quedan tres DP9 dentro de `median_max_age_s`, el resultado es
+`insufficient` y no sobrescribe DP1. Los modelos sin autoridad conservan la
+política anterior.
+
+### Flujo
+
+`RadarEvidenceBuffer` → `RadarDistanceConsistencyPolicy` →
+`RadarPresenceAssessor`/`RadarOccupancySignal` → motor STANDARD y resolutor de
+plazos. Radar Studio consume el mismo `buffer.consistency`; si falta distancia
+actual usa la mediana, y si falta ambas usa `radar.zone` (`border` se presenta
+como fuera de la zona estricta).
+
+### Rollback
+
+Cambiar `authority` a `unknown` o usar
+`RADAR_DISTANCE_CONSISTENCY_MODE=shadow`. No hay migración ni estado nuevo.
+
 > **F92 — Última revisión**: 2026-10-27 · **Estado**: aprobado; implementación en curso.
 > **F91 — Última revisión**: 2026-10-27 · **Estado**: diseño aprobado; implementación pendiente.
 > **F90 — Última revisión**: 2026-10-26 · **Estado**: tres dispositivos emparejados en banco;

@@ -1,5 +1,15 @@
 # Tasks — Cerraduras Hotel
 
+## F142.4 — Veredicto único de zona calibrada
+
+| Tarea | Contenido | Estado |
+|---|---|---|
+| TSK-142.4.1 | Documentar invariante visual y mediana fresca autoritativa | Completada |
+| TSK-142.4.2 | Unificar decisión backend con 3 DP9 frescas y gracia interior | Completada |
+| TSK-142.4.3 | Impedir `TE DETECTA` con distancia visible exterior o zona `border` | Completada |
+| TSK-142.4.4 | Añadir tests de exterior rápido, interior reciente, caducidad y banner | Completada |
+| TSK-142.4.5 | Ejecutar regresión, desplegar y verificar sala 201 | Pendiente |
+
 > **F92 — Última revisión**: 2026-10-27 · **Estado**: en ejecución.
 > **F91 — Última revisión**: 2026-10-27 · **Estado**: TSK-91.00 completada; resto pendiente.
 > **F90 — Última revisión**: 2026-10-26 · **Estado**: banco de oficina y tres dispositivos
