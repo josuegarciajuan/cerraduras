@@ -2042,15 +2042,24 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Valor efectivo único**: `RadarOperationalRangeDecision::effectivePresence()`
   es la función pura compartida por ambos motores.
 - **Panel**: el banner de Radar Studio sigue mostrando la señal cruda del sensor
-  (es verdad que detecta) y dice **«FUERA DE LA ZONA · 3,21 m (zona 1,50 m)»**;
-  el badge operativo muestra **FUERA DE ALCANCE** con el eco bruto conservado.
-  `presence_decision` publica `range_gate`, `range_status` y `converted_from`.
+  (es verdad que detecta) y dice **«El radar ve un objetivo · FUERA DE LA ZONA ·
+  3,21 m (zona 1,50 m)»**; el badge operativo muestra **FUERA DE ALCANCE** con el
+  eco bruto conservado. `presence_decision` publica `range_gate`, `range_status`
+  y `converted_from`, y el resolutor de plazos los **conserva** entre
+  resoluciones (antes los borraba cada 3 s).
 - **Configuración**: `RADAR_DISTANCE_CONSISTENCY_MODE=enforce` en la sala 201
   (requiere `F139_RADAR_AUTHORITY_*` con la sala en la allowlist). Rollback:
   `shadow` u `off` no revierten la barrera F130, que ya era el comportamiento
   de las salas especiales.
 - **Sin migración, sin Tuya y sin pollers nuevos.**
 - **Verificación**: `RadarOperationalRangeDecisionTest` (43),
-  `StandardOccupancyEngineTest` (27), `RadarDistanceConsistencyPolicyTest`,
+  `StandardOccupancyEngineTest` (30), `RadarDistanceConsistencyPolicyTest`,
   `RadarOccupancySignalTest`, `StandardOccupancyV2Test` y
-  `node tests/Unit/radar-scope.test.js` (91).
+  `node tests/Unit/radar-scope.test.js` (94).
+- **Regresión**: 1798 passed, 4 failed, 15 skipped. Los 4 fallos
+  (`F42: consolidación de entrada` ×2 y `A2 trigger: anomaly` ×2) ya aparecían
+  en corridas anteriores y no tocan esta ruta.
+- **Prueba de campo**: el 2026-11-17 la sala 201 convirtió ecos de 2,4–5,1 m en
+  `ABSENT` (`presence_state=ABSENT`) con la puerta abierta y `range_gate`
+  publicado en `/radar/live`; falta repetir con la puerta cerrada y con una
+  persona dentro a menos de 1,50 m.
