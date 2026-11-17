@@ -27665,3 +27665,77 @@ polling y sin nuevas rutas.
 `IotSessionServiceTest` verifica que un `CLOSED` con `ABSENT` programa el plazo,
 que `OPEN` lo cancela y que sin ciclo no se programa. BLOCK 105 comprueba
 migración, cableado y units.
+
+### F139.1 — Autoridad del radar y ocupación autónoma
+
+**Problema.** F139 dejó tres autoridades conviviendo: el `RadarStateStore`, el
+valor crudo DP1 con la barrera de alcance F130/F133, y la frescura derivada de
+`iot_sessions`. El motor consume el valor crudo, `exit-scan` usa `radar_health`
+persistido y los paneles calculan `stale` desde la BD. El resultado puede
+contradecirse y, en el peor caso, confirmar un vacío con el radar ciego.
+
+**Autoridades.**
+
+| Ámbito | Autoridad | No autoridad |
+|---|---|---|
+| Señal, salud, perfil, buffer, revisión | `RadarStateStore` | `presence_events`, `devices.last_seen_at`, `iot_sessions.last_presence_event_at` |
+| Ocupación, deadlines, luz, `ACCESS_PENDING` | `iot_sessions` + política | store |
+
+**Snapshot v2.** `version=2`, `revision` monotónica, `last_event_at_ms`,
+`last_received_at_ms`, `last_frame_id`, marcadores DP1/DP9, perfil con
+`config_key`, buffer, assessment y diagnósticos (`ignored_stale_frames`,
+`duplicate_frames`, `last_store_reason`). Un snapshot v1 se migra en lectura; una
+versión desconocida devuelve `health=unavailable`, nunca ausencia.
+
+**Actualización.** `RadarStateStore::ingest()` es una sección crítica:
+
+```
+device-<id>.lock → flock(LOCK_EX)
+  load → validate → apply → assess → revision++ → write temp → rename
+unlock
+```
+
+No se bloquea el JSON que se reemplaza. Devuelve `RadarStateUpdate`
+(`assessment`, `revision`, `accepted`, `material`, `refreshesHealth`, `reason`).
+Razones: `applied`, `cached_frame`, `duplicate_frame`, `stale_frame`,
+`profile_changed`, `invalid_frame`, `unsupported_snapshot`.
+
+**Dos relojes.** `event_at_ms` ordena la evidencia; `received_at_ms` determina
+la salud. Un evento anterior al último aplicado no toca buffer, perfil ni
+marcadores. Una cacheada con recepción actual refresca salud sin escribir BD.
+
+**Perfil.** Un cambio de `config_key` conserva intervalos DP1 y salud e invalida
+solo distancias/zonas del perfil anterior. Cada muestra DP9 guarda su
+`config_key`.
+
+**Adaptador.** `RadarOccupancySignal::fromAssessment()` traduce:
+
+| Assessment | Señal |
+|---|---|
+| `confirmed` / `probable` (health ok) | `PRESENT` |
+| `weak` | `UNKNOWN` |
+| `none` (health ok) | `ABSENT` |
+| `unknown`, `stale`, `gap`, `unavailable` | `UNKNOWN` |
+
+En `enforce`, el motor de una sala F139.1 usa esta señal y no `mappedEvent.value`.
+La conversión F130/F133 `PRESENT + DP9 exterior → ABSENT` no se aplica a esas
+salas.
+
+**Estado de ocupación.** Se conservan `VACANT_CONFIRMED`, `ACCESS_PENDING`,
+`DOOR_OPEN`, `ENTRY_VERIFY`, `OCCUPIED`, `EXIT_VERIFY`,
+`OCCUPANCY_UNCERTAIN`. M no añade estado: deja `OCCUPIED` +
+`exit_phase=unconfirmed`. Un `ABSENT` posterior pasa a `EXIT_VERIFY/quiet` y
+puede confirmar vacío.
+
+**Deadlines.** `exit-scan` selecciona y resuelve, sin polling del radar:
+`access_pending_until`, `entry_deadline_at`, `vacancy_deadline_at` (incluye la
+revisión de puerta abierta), `light_off_at` y los estados huérfanos. Si el store
+falta o está corrupto, la salud es `unavailable` y no se apaga.
+
+**Proyección.** Una sola proyección (`RadarSnapshotProjector`) alimenta `/live`,
+SSE y `/radar/live`. El fingerprint SSE incluye `radar.revision`,
+`radar.health`, ocupación, deadlines y luz.
+
+**Flags.** `F139_RADAR_AUTHORITY_ENABLED`, `F139_RADAR_AUTHORITY_ROOMS=201`,
+`F139_RADAR_AUTHORITY_MODE=off|shadow|enforce`. `shadow` calcula y audita sin
+gobernar. Sin Tuya, sin polling y sin migración nueva prevista.

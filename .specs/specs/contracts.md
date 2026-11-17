@@ -17409,3 +17409,62 @@ Cambios **aditivos**, sin modificar rutas ni formas de respuesta existentes:
   ningún contrato HTTP.
 - La automatización no aplica a `ALMACEN_BEBIDAS` ni `TIMBRADO`; esas salas
   conservan `warehouse_state.light_off_at` y su flujo propio.
+
+### F139.1 — Contratos del radar autoritativo
+
+**Snapshot interno (`api/run/radar-state/device-<id>.json`).** `version`=2,
+`device_id`, `room_id`, `revision`, `last_event_at_ms`, `last_received_at_ms`,
+`last_frame_id`, `markers.{presence,distance}`, `profile`, `buffer`,
+`assessment`, `diagnostics`. Lectura compatible con v1; versión desconocida ⇒
+`unavailable`.
+
+**`RadarStateUpdate`.** `assessment: RadarAssessment`, `revision: int`,
+`accepted: bool`, `material: bool`, `refreshesHealth: bool`,
+`reason: applied|cached_frame|duplicate_frame|stale_frame|profile_changed|invalid_frame|unsupported_snapshot`.
+
+**`RadarOccupancySignalResult`.** `signal: PRESENT|ABSENT|UNKNOWN`, `health`,
+`level`, `zone`, `revision`, `activity: bool`, `reasons: string[]`.
+
+**Bloque HTTP/SSE aditivo `radar`.**
+
+```json
+{
+  "source": "radar_state_store",
+  "revision": 1842,
+  "device_id": 1339,
+  "level": "probable",
+  "health": "ok",
+  "stale": false,
+  "zone": "outside",
+  "last_frame_at": "2026-11-16T18:20:34.123Z",
+  "last_frame_age_seconds": 1,
+  "assessment": {
+    "presence_fraction": 0.72,
+    "distance_m": 3.4,
+    "config_key": "...",
+    "reasons": ["ongoing_presence", "distance_outside"]
+  }
+}
+```
+
+Invariantes: `stale === (health !== "ok")`; para la misma revisión
+`/live.radar == SSE.state.radar == /radar/live.radar`. Los campos legacy siguen
+existiendo y en salas F139.1 se derivan del bloque autoritativo.
+
+**Ocupación.** Se mantienen los estados canónicos. Se añade a `occupancy` de
+forma aditiva `radar_revision`, `radar_level` y `radar_health`. M se representa
+como `state=OCCUPIED`, `exit_phase=unconfirmed`, `reason=exit_unconfirmed`.
+
+**Configuración.**
+
+| Variable | Defecto | Uso |
+|---|---|---|
+| `F139_RADAR_AUTHORITY_ENABLED` | `false` | Interruptor general |
+| `F139_RADAR_AUTHORITY_ROOMS` | vacío | Salas en modo F139.1 (inicialmente `201`) |
+| `F139_RADAR_AUTHORITY_MODE` | `off` | `off`, `shadow`, `enforce` |
+| `STANDARD_V2_DOOR_OPEN_SUSPECT_SECONDS` | 10800 | Revisión de puerta abierta |
+| `RADAR_STATE_DIR` | `api/run/radar-state` | Directorio del snapshot (absoluto o resuelto contra `api/`) |
+
+No hay endpoint nuevo. `bin/run-tests.sh` BLOCK 107 verifica contratos y
+cableado. `health/deep` añade `checks.radar_authority` (modo, salas, store,
+revisión, edad, frames ignorados, errores).

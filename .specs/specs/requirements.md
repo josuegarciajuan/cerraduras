@@ -14591,3 +14591,68 @@ del almacén solo aplica a `ALMACEN_BEBIDAS`.
 - **RF-440 (verificación):** migraciones `0153`–`0155`,
   `StandardOccupancyPolicyTest`, `StandardOccupancyEngineTest`,
   `croquis-logic.test.js` y BLOCK 106 del runner.
+
+### F139.1 — Radar autoritativo y ocupación autónoma (RF-449…RF-462)
+
+Corrección integral de F139. El módulo del radar existe, pero todavía no gobierna
+la ocupación, la salud está dividida y varios estados temporales no se resuelven
+solos. F139.1 fija una autoridad única y cierra esos huecos **solo** para la sala
+201 (`DEVELOPMENTROOM`) hasta nueva aprobación.
+
+- **RF-449 (autoridad única).** Para una sala F139.1, toda decisión de señal y
+  salud procede del mismo snapshot versionado de `RadarStateStore`. Ningún
+  consumidor recalcula presencia o frescura desde `presence_events`,
+  `iot_sessions.last_presence_event_at` ni `devices.last_seen_at`.
+- **RF-450 (DP9 no crea ausencia).** Una DP9 exterior, cero, antigua o de otro
+  perfil nunca convierte un DP1 `PRESENT` en `ABSENT`. Solo puede restar
+  refuerzo de zona (`zone=outside`, motivo `distance_outside`).
+- **RF-451 (orden, idempotencia y concurrencia).** El store aplica cada trama
+  como actualización leer-modificar-escribir bajo un lock estable por
+  dispositivo, rechaza frames anteriores al último evento y no pierde
+  actualizaciones concurrentes.
+- **RF-452 (continuidad entre perfiles).** Un cambio de `config_key` invalida
+  las distancias y zonas del perfil anterior, pero conserva el episodio DP1
+  abierto, la salud y el último frame recibido. Un cambio de alcance no puede
+  mostrar `none` mientras DP1 siga activo.
+- **RF-453 (salud unificada).** Motor, `exit-scan`, `/radar/live`,
+  `/api/v1/rooms/{id}/live`, SSE y `health/deep` usan `last_received_at_ms` y
+  `health` del store. La frescura por BD deja de ser autoridad en F139.1.
+- **RF-454 (escrituras acotadas).** Una república cacheada refresca la salud
+  local sin insertar en `presence_events`, sin modificar `iot_sessions` y sin
+  ejecutar `UPDATE devices.last_seen_at`.
+- **RF-455 (acceso pendiente inmediato).** Una credencial aceptada (QR de
+  huésped, llave, ficha o QR maestro) mueve atómicamente una sala F139.1 vacía
+  a `ACCESS_PENDING`, sin esperar a la puerta ni al radar. No confirma entrada.
+- **RF-456 (acceso pendiente autónomo).** `ACCESS_PENDING` expira por
+  `exit-scan` al vencer su plazo aunque no llegue ningún evento posterior:
+  `VACANT_CONFIRMED` con radar sano y sin apertura, `OCCUPANCY_UNCERTAIN` si la
+  salud no es fiable.
+- **RF-457 (cronología de puerta).** El `CLOSED` corriente usa su propio
+  `event_at_ms` como cierre del ciclo. Los deadlines de entrada, salida y
+  revisión se calculan desde ese instante, nunca desde el cierre anterior.
+- **RF-458 (salida posterior a M).** Alcanzar M deja `OCCUPIED` con
+  `exit_phase=unconfirmed` y luz encendida; no vacía. Si después llega ausencia
+  válida, la sala vuelve a `EXIT_VERIFY/quiet` y puede confirmar el vacío al
+  vencer Q. Nunca queda atrapada en `OCCUPANCY_UNCERTAIN`.
+- **RF-459 (puerta abierta prolongada).** Al abrir se programa una revisión en
+  `open_at + STANDARD_V2_DOOR_OPEN_SUSPECT_SECONDS`. Al vencer sin cierre, la
+  sala pasa a `OCCUPANCY_UNCERTAIN` con la luz protegida, sin inventar un
+  `CLOSED` ni requerir otro evento.
+- **RF-460 (contrato coherente).** `/live`, el evento SSE `state` y
+  `/radar/live` exponen el mismo bloque `radar` para la misma revisión:
+  `source`, `revision`, `level`, `health`, `stale`, `zone`, edad y assessment.
+  `stale` es exactamente `health !== "ok"`.
+- **RF-461 (calidad y compatibilidad).** Cero warnings PHP en los tests (se
+  convierten en excepciones). V1 y las salas fuera de F139.1 conservan su
+  semántica; `ALMACEN_BEBIDAS` y `TIMBRADO` no cambian.
+- **RF-462 (despliegue acotado, sin Tuya).** La autoridad F139.1 se activa con
+  `F139_RADAR_AUTHORITY_ROOMS` (inicialmente `201`) y modos `off|shadow|enforce`.
+  La fuente es exclusivamente Zigbee2MQTT local: sin Tuya, sin REST cloud y sin
+  polling del dispositivo.
+
+**Criterios de aceptación.** `RadarStateConcurrencyTest`,
+`RadarOccupancySignalTest`, `RadarAuthorityWiringTest`,
+`RadarLiveConsistencyTest`, `AccessContextServiceTest`, ampliaciones de
+`RadarModuleTest`/`StandardOccupancyV2Test`, replay con cadena real, BLOCK 107
+ampliado y regresión completa con 0 fallos. Prueba física en oficina antes de
+ampliar a más salas.
