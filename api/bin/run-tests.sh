@@ -300,6 +300,46 @@ block() {
     echo -e "${W}--- $1 ---${NC}"
 }
 
+# --- Sala sintética de la regresión -------------------------------------------
+# F143: una credencial aceptada abre una ocupación física y dispara la grabación
+# de las cámaras del hotel. Por eso los bloques que validan llaves nunca usan una
+# habitación real: crean su propio pack + sala + RPI y purgan todo al terminar.
+# purge_synthetic_room <room_id> <pack_id>: borra dependencias en orden FK-safe.
+purge_synthetic_room() {
+    local rid="$1" pid="$2"
+    [ -z "$rid" ] && return 0
+    ( cd "$PROJECT_DIR" && php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+$rid = (int) $argv[1];
+$pid = (int) $argv[2];
+$pdo->beginTransaction();
+$pdo->exec("DELETE FROM hotel_camera_event_targets WHERE event_id IN (SELECT id FROM hotel_camera_events WHERE room_id=$rid)");
+$pdo->exec("DELETE FROM hotel_camera_events WHERE room_id=$rid");
+$pdo->exec("DELETE FROM room_occupation_events WHERE occupation_id IN (SELECT id FROM room_occupations WHERE room_id=$rid)");
+$pdo->exec("DELETE FROM room_occupation_participants WHERE occupation_id IN (SELECT id FROM room_occupations WHERE room_id=$rid)");
+foreach ([
+    "room_occupations", "worker_sessions", "access_events", "key_access_events",
+    "presence_events", "iot_sessions", "stays", "qr_credentials", "anomalies",
+    "debts", "camera_recordings", "warehouse_visits", "warehouse_state",
+    "timbre_movements", "timbre_state", "room_sensor_state", "hotel_camera_rooms",
+] as $t) {
+    $pdo->exec("DELETE FROM $t WHERE room_id=$rid");
+}
+if ($pid > 0) {
+    $pdo->exec("DELETE FROM devices WHERE pack_id=$pid");
+}
+$pdo->exec("DELETE FROM rooms WHERE id=$rid");
+if ($pid > 0) {
+    $pdo->exec("DELETE FROM device_packs WHERE id=$pid");
+}
+$pdo->commit();
+$left = $pdo->query("SELECT (SELECT COUNT(*) FROM rooms WHERE id=$rid) + (SELECT COUNT(*) FROM room_occupations WHERE room_id=$rid) + (SELECT COUNT(*) FROM hotel_camera_events WHERE room_id=$rid)")->fetchColumn();
+echo (int) $left;
+' "$rid" "$pid" )
+}
+
 # --- Leer clave API del fichero de seeds -------------------------------------
 # Uso: get_key VB6-MAIN
 # Devuelve la clave en texto plano, o vacío si no está disponible.
@@ -2496,11 +2536,29 @@ http_test GET  "/api/v1/workers/$WORKER_ID/sessions?limit=5"  200  "Worker sessi
 http_test GET  /api/v1/workers/inside  200  "Workers inside (empty)"  --key ADMIN-CLI
 
 # ── QR Validate ──
+# F143: el QR maestro abre una ocupación física. Se valida contra una sala
+# sintética; usar la sala 1 dejaba ocupaciones y clips falsos en una
+# habitación real cada vez que se ejecutaba la regresión.
+F38_TS=$(date +%s)
+F38_PACK_CODE="F38-PACK-$F38_TS"
+F38_ROOM_CODE="F38-ROOM-$F38_TS"
+F38_ROOM_ID=""
+$MYSQL -sN -e "INSERT INTO device_packs (code, name) VALUES ('$F38_PACK_CODE','F38 sintético')" >/dev/null 2>&1 || true
+F38_PACK_ID=$($MYSQL -sN -e "SELECT id FROM device_packs WHERE code='$F38_PACK_CODE' LIMIT 1" 2>/dev/null)
+if [ -n "$F38_PACK_ID" ]; then
+  $MYSQL -sN -e "INSERT INTO rooms (code, room_type_id, status, pack_id) VALUES ('$F38_ROOM_CODE', $ROOM_TYPE_PRIMARY, 'FREE', $F38_PACK_ID)" >/dev/null 2>&1 || true
+  F38_ROOM_ID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$F38_ROOM_CODE' LIMIT 1" 2>/dev/null)
+fi
+if [ -z "$F38_ROOM_ID" ]; then
+  F38_ROOM_ID=1
+  fail "F38: sala sintética" "no se pudo crear; se usará la sala 1 (riesgo de contaminar)"
+fi
+
 http_test POST /api/v1/workers/qr/validate  200  "Validate worker QR → open"  --key RPI-DEV \
-  --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":$F38_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 http_test POST /api/v1/workers/qr/validate  409  "Validate again → already_inside"  --key RPI-DEV \
-  --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":$F38_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # ── Regenerate QR + Revoke ──
 QR_RESP=$(curl -s -X POST -H "X-API-Key: $ADMIN_KEY" "${API_BASE}/api/v1/workers/$WORKER_ID/qr")
@@ -2514,14 +2572,20 @@ fi
 
 # Validate old token → 403 (revoked)
 http_test POST /api/v1/workers/qr/validate  403  "Old QR token revoked → 403"  --key RPI-DEV \
-  --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":$F38_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # ── Deactivate ──
 http_test DELETE "/api/v1/workers/$WORKER_ID"  200  "Deactivate worker"  --key ADMIN-CLI
 
 # Validate new token after deactivate → 403
 http_test POST /api/v1/workers/qr/validate  403  "QR deactivated → 403"  --key RPI-DEV \
-  --body "{\"token\":\"$NEW_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"token\":\"$NEW_TOKEN\",\"room_id\":$F38_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
+
+# F143: retirar la sala sintética y todo lo que generó.
+if [ -n "$F38_ROOM_ID" ] && [ "$F38_ROOM_ID" != "1" ]; then
+  F38_LEFT=$(purge_synthetic_room "$F38_ROOM_ID" "${F38_PACK_ID:-0}")
+  [ "${F38_LEFT:-1}" = "0" ] && pass "F38: sala sintética y ocupaciones eliminadas" || fail "F38: limpieza de la sala sintética" "restos=$F38_LEFT"
+fi
 
 # ── Clean up role ──
 http_test DELETE "/api/v1/worker-roles/$ROLE_ID"  200  "Delete test role (no workers)"  --key ADMIN-CLI
@@ -7194,6 +7258,25 @@ block "BLOCK 69 — F96: llaves de acceso y fichas NFC"
 F96_TS=$(date +%s)
 F96_START=$(date -u '+%Y-%m-%d %H:%M:%S')
 F96_VALID=$(date -u -d '+2 days' +%Y-%m-%dT%H:%M)
+# F143: sala sintética para todas las validaciones de llaves de este bloque.
+# Nunca se valida contra una habitación real: una credencial aceptada abriría
+# una ocupación física y dispararía la grabación de las cámaras del hotel.
+F96_PACK_CODE="F96-PACK-$F96_TS"
+F96_ROOM_CODE="F96-ROOM-$F96_TS"
+F96_RPI_EXT="f96rpi$F96_TS"
+F96_PACK_ID=""
+F96_ROOM_ID=""
+$MYSQL -sN -e "INSERT INTO device_packs (code, name) VALUES ('$F96_PACK_CODE', 'F96 sintético')" >/dev/null 2>&1 || true
+F96_PACK_ID=$($MYSQL -sN -e "SELECT id FROM device_packs WHERE code='$F96_PACK_CODE' LIMIT 1" 2>/dev/null)
+if [ -n "$F96_PACK_ID" ]; then
+  $MYSQL -sN -e "INSERT INTO rooms (code, room_type_id, status, pack_id) VALUES ('$F96_ROOM_CODE', $ROOM_TYPE_PRIMARY, 'FREE', $F96_PACK_ID)" >/dev/null 2>&1 || true
+  F96_ROOM_ID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$F96_ROOM_CODE' LIMIT 1" 2>/dev/null)
+  $MYSQL -sN -e "INSERT INTO devices (pack_id, kind, external_id, label) VALUES ($F96_PACK_ID, 'RPI', '$F96_RPI_EXT', 'F96 RPI sintético')" >/dev/null 2>&1 || true
+fi
+if [ -z "$F96_ROOM_ID" ]; then
+  F96_ROOM_ID=1
+  fail "F96: sala sintética" "no se pudo crear; se usará la sala 1 (riesgo de contaminar)"
+fi
 
 # Esquema
 F96_TABLES=$($MYSQL -sN -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('nfc_cards','access_keys','access_key_room_types','key_access_events')" 2>/dev/null)
@@ -7234,23 +7317,20 @@ http_test GET "/api/v1/keys?q=F96-ROLE-$F96_TS" 200 "F96: listar llaves con filt
 http_test GET "/api/v1/keys/defaults?worker_id=1" 200 "F96: permisos por defecto del trabajador" --key ADMIN-CLI
 
 http_test POST /api/v1/keys/validate 200 "F96: validar QR de llave (rol)" --key RPI-DEV \
-  --body "{\"qr_text\":\"$F96_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"qr_text\":\"$F96_TOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # Una llave de rol no crea sesión individual: puede reutilizarse.
 http_test POST /api/v1/keys/validate 200 "F96: llave de rol reutilizable (sin sesión)" --key RPI-DEV \
-  --body "{\"qr_text\":\"$F96_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"qr_text\":\"$F96_TOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # Compatibilidad: el endpoint de lector de trabajadores también acepta llaves.
 http_test POST /api/v1/workers/qr/validate 200 "F96: lector de trabajadores acepta llave" --key RPI-DEV \
-  --body "{\"token\":\"$F96_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"token\":\"$F96_TOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # Compatibilidad: /qr/validate resuelve la sala desde un RPI registrado.
-F96_RPI_ROW=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id=d.pack_id WHERE d.kind='RPI' LIMIT 1" 2>/dev/null)
-if [ -n "$F96_RPI_ROW" ]; then
+if [ -n "$F96_RPI_EXT" ]; then
   http_test POST /api/v1/qr/validate 200 "F96: /qr/validate despacha llave y resuelve sala" --key RPI-DEV \
-    --body "{\"qr_text\":\"$F96_TOKEN\",\"device_id\":\"$F96_RPI_ROW\"}"
-else
-  skip "F96: /qr/validate con RPI" "no hay dispositivos RPI registrados"
+    --body "{\"qr_text\":\"$F96_TOKEN\",\"device_id\":\"$F96_RPI_EXT\"}"
 fi
 
 # Reglas de creación
@@ -7262,7 +7342,7 @@ http_test POST /api/v1/keys 422 "F96: tipo de sala inexistente → 422" --key AD
 # Revocación
 http_test DELETE "/api/v1/keys/$F96_KEY_ID" 200 "F96: revocar llave" --key ADMIN-CLI
 http_test POST /api/v1/keys/validate 403 "F96: llave revocada no abre" --key RPI-DEV \
-  --body "{\"qr_text\":\"$F96_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"qr_text\":\"$F96_TOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # Llave individual de trabajador: identifica al trabajador y abre sesión.
 F96_W_RESP=$(curl -s -X POST -H "X-API-Key: $ADMIN_KEY" -H 'Content-Type: application/json' \
@@ -7280,7 +7360,7 @@ else
 fi
 
 http_test POST /api/v1/keys/validate 200 "F96: llave individual abre e identifica trabajador" --key RPI-DEV \
-  --body "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 if grep -q "/api/v1/workers/sessions/" public/panel/index.html 2>/dev/null; then
   pass "F123: el panel incluye el cierre manual de sesión"
@@ -7294,7 +7374,7 @@ if [ -n "$F96_W_ID" ]; then
   # F123/RF-338: la segunda lectura no devuelve already_inside; reutiliza sesión.
   F96_REUSE=$(curl -s -w '\n%{http_code}' -X POST \
     -H "X-API-Key: $(get_key RPI-DEV)" -H 'Content-Type: application/json' \
-    -d "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+    -d "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
     "${API_BASE}/api/v1/keys/validate")
   F96_REUSE_CODE=$(printf '%s' "$F96_REUSE" | tail -1)
   F96_REUSE_BODY=$(printf '%s' "$F96_REUSE" | sed '$d')
@@ -7306,15 +7386,15 @@ if [ -n "$F96_W_ID" ]; then
     fail "F123: segunda lectura de llave" "HTTP $F96_REUSE_CODE $(printf '%s' "$F96_REUSE_BODY" | head -c 300)"
   fi
 
-  F96_ACTIVE=$($MYSQL -sN -e "SELECT COUNT(*) FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=1 AND exited_at IS NULL" 2>/dev/null)
+  F96_ACTIVE=$($MYSQL -sN -e "SELECT COUNT(*) FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=$F96_ROOM_ID AND exited_at IS NULL" 2>/dev/null)
   [ "${F96_ACTIVE:-0}" = "1" ] && pass "F123: una sola sesión activa tras dos lecturas" \
     || fail "F123: una sola sesión activa tras dos lecturas" "got ${F96_ACTIVE:-?}"
 
   # F123/RF-341: el QR maestro conserva el 409 y ahora queda auditado.
   if [ -n "$F96_WMASTER" ]; then
     http_test POST /api/v1/workers/qr/validate 409 "F123: QR maestro sigue bloqueando already_inside" --key RPI-DEV \
-      --body "{\"token\":\"$F96_WMASTER\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
-    F96_DENIED=$($MYSQL -sN -e "SELECT COUNT(*) FROM access_events WHERE room_id=1 AND kind='DENIED' AND reason='already_inside' AND occurred_at >= UTC_TIMESTAMP(3) - INTERVAL 2 MINUTE" 2>/dev/null)
+      --body "{\"token\":\"$F96_WMASTER\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
+    F96_DENIED=$($MYSQL -sN -e "SELECT COUNT(*) FROM access_events WHERE room_id=$F96_ROOM_ID AND kind='DENIED' AND reason='already_inside' AND occurred_at >= UTC_TIMESTAMP(3) - INTERVAL 2 MINUTE" 2>/dev/null)
     [ "${F96_DENIED:-0}" -ge 1 ] && pass "F123: already_inside del QR maestro auditado" \
       || fail "F123: already_inside del QR maestro auditado" "got ${F96_DENIED:-0}"
   else
@@ -7322,7 +7402,7 @@ if [ -n "$F96_W_ID" ]; then
   fi
 
   # F123/RF-340: cierre manual idempotente y auditado.
-  F96_SID=$($MYSQL -sN -e "SELECT id FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=1 AND exited_at IS NULL ORDER BY id DESC LIMIT 1" 2>/dev/null)
+  F96_SID=$($MYSQL -sN -e "SELECT id FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=$F96_ROOM_ID AND exited_at IS NULL ORDER BY id DESC LIMIT 1" 2>/dev/null)
   if [ -n "$F96_SID" ]; then
     http_test POST "/api/v1/workers/sessions/$F96_SID/close" 200 \
       "F123: cierre manual de sesión" --key ADMIN-CLI --body '{"reason":"runner"}'
@@ -7346,7 +7426,7 @@ if [ -n "$F96_W_ID" ]; then
   # Tras cerrar, una nueva lectura crea una sesión nueva.
   F96_R3=$(curl -s -w '\n%{http_code}' -X POST -H "X-API-Key: $(get_key RPI-DEV)" \
     -H 'Content-Type: application/json' \
-    -d "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+    -d "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
     "${API_BASE}/api/v1/keys/validate")
   F96_R3_CODE=$(printf '%s' "$F96_R3" | tail -1)
   F96_R3_BODY=$(printf '%s' "$F96_R3" | sed '$d')
@@ -7357,17 +7437,17 @@ if [ -n "$F96_W_ID" ]; then
   fi
 
   # F123/RF-339: una sesión de más de 12 h se cierra AUTO y se crea otra.
-  F96_SID2=$($MYSQL -sN -e "SELECT id FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=1 AND exited_at IS NULL ORDER BY id DESC LIMIT 1" 2>/dev/null)
+  F96_SID2=$($MYSQL -sN -e "SELECT id FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=$F96_ROOM_ID AND exited_at IS NULL ORDER BY id DESC LIMIT 1" 2>/dev/null)
   if [ -n "$F96_SID2" ]; then
     $MYSQL -e "UPDATE worker_sessions SET entered_at=UTC_TIMESTAMP(3) - INTERVAL 13 HOUR WHERE id=$F96_SID2" >/dev/null 2>&1 || true
     F96_STALE=$(curl -s -w '\n%{http_code}' -X POST -H "X-API-Key: $(get_key RPI-DEV)" \
       -H 'Content-Type: application/json' \
-      -d "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+      -d "{\"qr_text\":\"$F96_WTOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
       "${API_BASE}/api/v1/keys/validate")
     F96_STALE_CODE=$(printf '%s' "$F96_STALE" | tail -1)
     F96_STALE_BODY=$(printf '%s' "$F96_STALE" | sed '$d')
     F96_STALE_KIND=$($MYSQL -sN -e "SELECT exit_kind FROM worker_sessions WHERE id=$F96_SID2" 2>/dev/null)
-    F96_ACTIVE2=$($MYSQL -sN -e "SELECT COUNT(*) FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=1 AND exited_at IS NULL" 2>/dev/null)
+    F96_ACTIVE2=$($MYSQL -sN -e "SELECT COUNT(*) FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=$F96_ROOM_ID AND exited_at IS NULL" 2>/dev/null)
     if [ "$F96_STALE_CODE" = "200" ] && printf '%s' "$F96_STALE_BODY" | grep -q '"session_reused":false' \
        && [ "$F96_STALE_KIND" = "AUTO" ] && [ "${F96_ACTIVE2:-0}" = "1" ]; then
       pass "F123: sesión vieja se cierra AUTO y se crea una nueva"
@@ -7388,10 +7468,10 @@ if [ -n "$F96_CARD_ID" ]; then
     "${API_BASE}/api/v1/keys")
   F96_NKEY_ID=$(echo "$F96_NKEY_RESP" | python3 -c "import sys,json;print(json.load(sys.stdin).get('data',{}).get('id',''))" 2>/dev/null)
   http_test POST /api/v1/keys/validate 200 "F96: validar ficha NFC asignada" --key RPI-DEV \
-    --body "{\"ficha_code\":\"F96CODE2-$F96_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+    --body "{\"ficha_code\":\"F96CODE2-$F96_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
   http_test DELETE "/api/v1/keys/$F96_NKEY_ID" 200 "F96: revocar llave de ficha" --key ADMIN-CLI
   http_test POST /api/v1/keys/validate 403 "F96: ficha sin llave vigente no abre" --key RPI-DEV \
-    --body "{\"ficha_code\":\"F96CODE2-$F96_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+    --body "{\"ficha_code\":\"F96CODE2-$F96_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 else
   skip "F96: ficha NFC" "no se pudo crear la ficha"
 fi
@@ -7448,7 +7528,7 @@ F113_KEY_ID=$(f113_key_id "F113-HEX-$F113_TS" "$F113_CARD_ID" "$ROOM_TYPE_PRIMAR
 if [ -n "$F113_CARD_ID" ] && [ -n "$F113_KEY_ID" ]; then
   F113_OK=$(curl -s -w '\n%{http_code}' -X POST "${API_BASE}/api/v1/qr/validate" \
     -H "X-API-Key: $(get_key RPI-DEV)" -H 'Content-Type: application/json' \
-    -d "{\"qr_text\":\"$F113_HEX_UP\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}")
+    -d "{\"qr_text\":\"$F113_HEX_UP\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}")
   F113_OK_CODE=$(printf '%s' "$F113_OK" | tail -1)
   F113_OK_BODY=$(printf '%s' "$F113_OK" | sed '$d')
   if [ "$F113_OK_CODE" = "200" ] \
@@ -7471,13 +7551,13 @@ else
 fi
 
 f113_expect_error "F113: ficha desconocida → ficha_invalid" "/api/v1/qr/validate" \
-  "{\"qr_text\":\"F113NOPE$F113_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+  "{\"qr_text\":\"F113NOPE$F113_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
   403 ficha_invalid
 
 # Ficha creada pero sin llave asignada.
 f113_card_id "F113-UNAS-$F113_TS" "F113UNAS$F113_TS" >/dev/null
 f113_expect_error "F113: ficha sin llave → ficha_unassigned" "/api/v1/qr/validate" \
-  "{\"qr_text\":\"F113UNAS$F113_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+  "{\"qr_text\":\"F113UNAS$F113_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
   403 ficha_unassigned
 
 # Llave revocada conservando la ficha asignada (revocación directa para el caso).
@@ -7486,7 +7566,7 @@ F113_REV_KEY=$(f113_key_id "F113-REV-$F113_TS" "$F113_REV_CARD" "$ROOM_TYPE_PRIM
 if [ -n "$F113_REV_KEY" ]; then
   $MYSQL -e "UPDATE access_keys SET status='REVOKED', revoked_at=UTC_TIMESTAMP(3) WHERE id=$F113_REV_KEY" >/dev/null 2>&1 || true
   f113_expect_error "F113: llave revocada → key_revoked" "/api/v1/qr/validate" \
-    "{\"qr_text\":\"F113REV$F113_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+    "{\"qr_text\":\"F113REV$F113_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
     403 key_revoked
 else
   fail "F113: crear llave para revocación" "sin key_id"
@@ -7498,7 +7578,7 @@ F113_EXP_KEY=$(f113_key_id "F113-EXP-$F113_TS" "$F113_EXP_CARD" "$ROOM_TYPE_PRIM
 if [ -n "$F113_EXP_KEY" ]; then
   $MYSQL -e "UPDATE access_keys SET valid_until=UTC_TIMESTAMP(3) - INTERVAL 1 DAY WHERE id=$F113_EXP_KEY" >/dev/null 2>&1 || true
   f113_expect_error "F113: llave caducada → key_expired" "/api/v1/qr/validate" \
-    "{\"qr_text\":\"F113EXP$F113_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+    "{\"qr_text\":\"F113EXP$F113_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
     403 key_expired
 else
   fail "F113: crear llave para caducidad" "sin key_id"
@@ -7509,7 +7589,7 @@ F113_DENY_CARD=$(f113_card_id "F113-DENY-$F113_TS" "F113DENY$F113_TS")
 F113_DENY_KEY=$(f113_key_id "F113-DENY-$F113_TS" "$F113_DENY_CARD" "$ROOM_TYPE_ALT")
 if [ -n "$F113_DENY_KEY" ]; then
   f113_expect_error "F113: sala sin permiso → key_room_denied" "/api/v1/qr/validate" \
-    "{\"qr_text\":\"F113DENY$F113_TS\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}" \
+    "{\"qr_text\":\"F113DENY$F113_TS\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
     403 key_room_denied
 else
   fail "F113: crear llave sin permiso" "sin key_id"
@@ -7517,7 +7597,7 @@ fi
 
 # Un token corrupto con puntos nunca se degrada a ficha.
 f113_expect_error "F113: token corrupto → qr_invalid_signature" "/api/v1/qr/validate" \
-  '{"qr_text":"abc.def.ghi","room_id":1,"device_id":"ESP32-TEST"}' \
+  '{"qr_text":"abc.def.ghi","room_id":$F96_ROOM_ID,"device_id":"ESP32-TEST"}' \
   403 qr_invalid_signature
 
 # ── F131: ficha EM por decimal impreso y lectura hexadecimal ────────────
@@ -7531,7 +7611,7 @@ if [ -n "$F131_CARD" ] && [ -n "$F131_KEY" ]; then
   for F131_READ in "$F131_DEC" "$F131_HEX"; do
     F131_RESP=$(curl -s -w '\n%{http_code}' -X POST "${API_BASE}/api/v1/qr/validate" \
       -H "X-API-Key: $(get_key RPI-DEV)" -H 'Content-Type: application/json' \
-      -d "{\"qr_text\":\"$F131_READ\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}")
+      -d "{\"qr_text\":\"$F131_READ\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}")
     F131_CODE=$(printf '%s' "$F131_RESP" | tail -1)
     F131_BODY=$(printf '%s' "$F131_RESP" | sed '$d')
     if [ "$F131_CODE" = "200" ] \
@@ -7560,7 +7640,7 @@ if [ -n "$F131_LEG_CARD" ] && [ -n "$F131_LEG_KEY" ]; then
   for F131_LEG_READ in "$F131_LEG_HEX" "$F131_LEG_DEC"; do
     F131_LEG_RESP=$(curl -s -w '\n%{http_code}' -X POST "${API_BASE}/api/v1/qr/validate" \
       -H "X-API-Key: $(get_key RPI-DEV)" -H 'Content-Type: application/json' \
-      -d "{\"qr_text\":\"$F131_LEG_READ\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}")
+      -d "{\"qr_text\":\"$F131_LEG_READ\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}")
     F131_LEG_CODE=$(printf '%s' "$F131_LEG_RESP" | tail -1)
     F131_LEG_BODY=$(printf '%s' "$F131_LEG_RESP" | sed '$d')
     if [ "$F131_LEG_CODE" = "200" ] \
@@ -7580,6 +7660,7 @@ if [ -n "$F96_W_ID" ]; then
   $MYSQL -e "DELETE FROM worker_sessions WHERE worker_id=$F96_W_ID; UPDATE workers SET active=0 WHERE id=$F96_W_ID; DELETE FROM workers WHERE id=$F96_W_ID" >/dev/null 2>&1 || true
 fi
 $MYSQL -e "DELETE e FROM key_access_events e JOIN access_keys k ON k.id=e.key_id WHERE k.label LIKE 'F96-%'; DELETE FROM access_keys WHERE label LIKE 'F96-%'; DELETE FROM nfc_cards WHERE number LIKE 'F96-%'; DELETE FROM key_access_events WHERE key_id IS NULL AND occurred_at >= '$F96_START'" >/dev/null 2>&1 || true
+
 pass "F96: limpieza de datos de prueba"
 
 $MYSQL -e "DELETE e FROM key_access_events e JOIN access_keys k ON k.id=e.key_id WHERE k.label LIKE 'F113-%' OR k.label LIKE 'F131-%'; DELETE FROM access_keys WHERE label LIKE 'F113-%' OR label LIKE 'F131-%'; DELETE FROM nfc_cards WHERE number LIKE 'F113-%' OR number LIKE 'F131-%';" >/dev/null 2>&1 || true
@@ -7618,7 +7699,7 @@ else
 fi
 
 http_test POST /api/v1/keys/validate 200 "F99: el QR conservado vuelve a abrir" --key RPI-DEV \
-  --body "{\"qr_text\":\"$F99_TOKEN\",\"room_id\":1,\"device_id\":\"ESP32-TEST\"}"
+  --body "{\"qr_text\":\"$F99_TOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 http_test POST "/api/v1/keys/$F99_KEY_ID/reactivate" 422 "F99: reactivar dos veces → 422" --key ADMIN-CLI
 
 # Llave caducada: se revoca y se fuerza la caducidad en BD.
@@ -7676,6 +7757,17 @@ if [ -n "${F99_W_ID:-}" ]; then
   $MYSQL -e "DELETE FROM worker_sessions WHERE worker_id=$F99_W_ID; DELETE FROM workers WHERE id=$F99_W_ID" >/dev/null 2>&1 || true
 fi
 pass "F99: limpieza de datos de prueba"
+
+# F143: la sala sintética pudo crear ocupaciones y eventos de cámara aunque no
+# tenga cámaras asignadas. Se limpia todo antes de borrar sala y pack.
+if [ -n "${F96_ROOM_ID:-}" ] && [ "$F96_ROOM_ID" != "1" ]; then
+  F96_LEFTOVER=$(purge_synthetic_room "$F96_ROOM_ID" "${F96_PACK_ID:-0}")
+  if [ "${F96_LEFTOVER:-1}" = "0" ]; then
+    pass "F96: sala sintética y sus ocupaciones eliminadas"
+  else
+    fail "F96: limpieza de la sala sintética" "restos=$F96_LEFTOVER room=$F96_ROOM_ID pack=$F96_PACK_ID"
+  fi
+fi
 
 
 # =============================================================================

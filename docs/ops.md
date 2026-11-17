@@ -557,3 +557,7 @@ por `{id}`. El controlador resuelve la sala con un único `resolveRoomId()`.
   `occupation_id NULL` y aparecen como “eventos anteriores sin agrupar”.
 - **Rollback**: desactivar el interruptor y ocultar el botón si fuese necesario;
   las tablas son aditivas y no se deben borrar durante una incidencia.
+- **Regresión**: `run-tests.sh` valida credenciales solo contra un pack y una
+  sala sintéticos (`F38-*`, `F96-*`) y purga la sala al terminar. Si aparecen
+  ocupaciones o clips en una habitación real tras una corrida, el origen es un
+  bloque que no usa esa sala aislada.
