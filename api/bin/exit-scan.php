@@ -189,6 +189,9 @@ while ($running) {
                   OR (s.occupancy_state = 'EXIT_VERIFY' AND s.vacancy_deadline_at IS NULL)
                   OR (s.occupancy_state = 'ENTRY_VERIFY' AND s.entry_deadline_at IS NULL)
                   OR (s.occupancy_state = 'DOOR_OPEN' AND s.door_state <> 'OPEN')
+                  -- F139.1/RF-459: una puerta abierta sin plazo (estado previo
+                  -- a la migración o plazo perdido) se revisa igualmente.
+                  OR (s.occupancy_state = 'DOOR_OPEN' AND s.vacancy_deadline_at IS NULL)
                 )"
         )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
 
