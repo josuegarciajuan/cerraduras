@@ -2115,7 +2115,9 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   se juzga primero y un eco fuera del máximo vigente convierte la presencia en
   ausencia aunque el marcador ya se hubiera usado (p. ej. tras recalibrar el
   alcance a la baja). Índice `idx_radar_distance_room_marker` (migración
-  `0162`) para la consulta por marcador.
+  `0162`) para la consulta por marcador. Regresión completa:
+  **1815 passed, 4 failed, 15 skipped** (los mismos 4 ambientales de siempre:
+  A2 trigger ×2 y F42 consolidación ×2).
 - **Pendiente**: prueba física (persona a < 1,5 m durante 60 s y a 2–4 m
   durante 60 s, con la puerta cerrada).
 
