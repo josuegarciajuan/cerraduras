@@ -2042,15 +2042,17 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Valor efectivo único**: `RadarOperationalRangeDecision::effectivePresence()`
   es la función pura compartida por ambos motores.
 - **Panel**: el banner de Radar Studio sigue mostrando la señal cruda del sensor
-  (es verdad que detecta) y dice **«FUERA DE LA ZONA · 3,21 m (zona 1,50 m)»**;
-  el badge operativo muestra **FUERA DE ALCANCE** con el eco bruto conservado.
-  `presence_decision` publica `range_gate`, `range_status` y `converted_from`.
+  (es verdad que detecta) y dice **«El radar ve un objetivo · FUERA DE LA ZONA ·
+  3,21 m (zona 1,50 m)»**; el badge operativo muestra **FUERA DE ALCANCE** con el
+  eco bruto conservado. `presence_decision` publica `range_gate`, `range_status`
+  y `converted_from`, y el resolutor de plazos los **conserva** entre
+  resoluciones (antes los borraba cada 3 s).
 - **Configuración**: `RADAR_DISTANCE_CONSISTENCY_MODE=enforce` en la sala 201
   (requiere `F139_RADAR_AUTHORITY_*` con la sala en la allowlist). Rollback:
   `shadow` u `off` no revierten la barrera F130, que ya era el comportamiento
   de las salas especiales.
 - **Sin migración, sin Tuya y sin pollers nuevos.**
 - **Verificación**: `RadarOperationalRangeDecisionTest` (43),
-  `StandardOccupancyEngineTest` (27), `RadarDistanceConsistencyPolicyTest`,
+  `StandardOccupancyEngineTest` (30), `RadarDistanceConsistencyPolicyTest`,
   `RadarOccupancySignalTest`, `StandardOccupancyV2Test` y
-  `node tests/Unit/radar-scope.test.js` (91).
+  `node tests/Unit/radar-scope.test.js` (94).
