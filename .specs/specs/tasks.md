@@ -12323,12 +12323,12 @@ pendientes.
 
 ## F144 — Tareas
 
-- [ ] TSK-F144-01: migración `0161_firmware_declared_pack.sql` (4 columnas aditivas).
-- [ ] TSK-F144-02: `FactoryDevice`/repositorio/servicio/controlador con campos declarados.
-- [ ] TSK-F144-03: validación de código de pack y `declared_pack_mismatch` en claim.
-- [ ] TSK-F144-04: persistir `installation_pack` en heartbeat y en el RPI reclamado.
-- [ ] TSK-F144-05: sketches `CERRADURA` e `IMAN`: macro obligatoria, SSID y anuncio/heartbeat.
-- [ ] TSK-F144-06: `flash-variant.sh --pack` obligatorio, inyección y verificación del binario.
-- [ ] TSK-F144-07: tests `FirmwarePackDeclarationTest` + ampliaciones de variantes/OTA.
-- [ ] TSK-F144-08: compilar `CERRADURA 2.8-ota` y flashear el ESP de HOTEL1.
+- [x] TSK-F144-01: migración `0161_firmware_declared_pack.sql` (4 columnas aditivas).
+- [x] TSK-F144-02: `FactoryDevice`/repositorio/servicio/controlador con campos declarados.
+- [x] TSK-F144-03: validación de código de pack y `declared_pack_mismatch` en claim.
+- [x] TSK-F144-04: persistir `installation_pack` en heartbeat y en el RPI reclamado.
+- [x] TSK-F144-05: sketches `CERRADURA` e `IMAN`: macro obligatoria, SSID y anuncio/heartbeat.
+- [x] TSK-F144-06: `flash-variant.sh --pack` obligatorio, inyección y verificación del binario.
+- [x] TSK-F144-07: tests `FirmwarePackDeclarationTest` + ampliaciones de variantes/OTA.
+- [x] TSK-F144-08: compilar `CERRADURA 2.8-ota` y flashear el ESP de HOTEL1.
 - [ ] TSK-F144-09: provisioning WiFi, reclamación al pack HOTEL1 y verificación de heartbeat.
