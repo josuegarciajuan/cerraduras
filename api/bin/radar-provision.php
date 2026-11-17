@@ -43,17 +43,22 @@ $opts = [
     'apply' => false,
     'profile' => null,
     'mqtt-profile' => null,
+    'friendly' => null,
     'map' => null,
+    'move' => false,
 ];
 foreach (array_slice($argv, 1) as $arg) {
-    if (preg_match('/^--(room|ieee|profile|mqtt-profile|map)=(.+)$/', $arg, $m) === 1) {
+    if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|map)=(.+)$/', $arg, $m) === 1) {
         $opts[$m[1]] = $m[2];
     } elseif ($arg === '--apply') {
         $opts['apply'] = true;
     } elseif ($arg === '--dry-run') {
         $opts['apply'] = false;
+    } elseif ($arg === '--move') {
+        $opts['move'] = true;
     } elseif ($arg === '--help' || $arg === '-h') {
-        echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] [--mqtt-profile=dev|prod] [--apply] [--map=/ruta]\n";
+        echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] "
+            . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--move] [--apply] [--map=/ruta]\n";
         exit(0);
     } else {
         fwrite(STDERR, "[radar-provision] argumento desconocido: {$arg}\n");
@@ -74,6 +79,8 @@ if ($roomCode === '' || preg_match('/^0x[0-9a-f]{16}$/', $ieee) !== 1) {
 }
 
 $pdo = PdoFactory::make();
+$repo = new DeviceRepository($pdo);
+$existing = $repo->findByKindAndExternalId(Device::KIND_PRESENCE, $ieee);
 
 $stmt = $pdo->prepare(
     'SELECT r.id, r.code, r.pack_id, dp.code AS pack_code
@@ -86,9 +93,12 @@ if ($room === null) {
     $fail('sala no encontrada o sin pack: ' . $roomCode);
 }
 
+// Canal MQTT: el explícito manda; si no, el que ya tuviera el dispositivo
+// (un radar de oficina debe seguir en `dev` al moverlo de pack).
 $mqttProfile = (string) ($opts['mqtt-profile'] ?? '');
 if ($mqttProfile === '') {
-    $mqttProfile = 'prod';
+    $previousProfile = is_array($existing?->meta ?? null) ? ($existing->meta['mqtt_profile'] ?? null) : null;
+    $mqttProfile = is_string($previousProfile) && $previousProfile !== '' ? $previousProfile : 'prod';
 }
 if (!in_array($mqttProfile, ['prod', 'dev'], true)) {
     $fail('--mqtt-profile debe ser prod o dev');
@@ -156,36 +166,49 @@ $model = $registry->byId((string) $profile['id']) ?? $registry->defaultModel();
 $log('perfil: ' . $profile['id'] . ' (' . $profile['status'] . ', por ' . $profile['resolved_by'] . ')');
 
 // 2) Ficha del dispositivo.
-$repo = new DeviceRepository($pdo);
-$existing = $repo->findByKindAndExternalId(Device::KIND_PRESENCE, $ieee);
 if ($existing !== null && $existing->packId !== null && (int) $existing->packId !== (int) $room['pack_id']) {
-    $fail('el IEEE ' . $ieee . ' ya existe en otro pack (' . $existing->packId . ')');
+    if (!$opts['move']) {
+        $fail('el IEEE ' . $ieee . ' ya existe en otro pack (' . $existing->packId . '). '
+            . 'Usa --move para reasignarlo.');
+    }
+    $log('movimiento: device ' . $existing->id . ' de pack ' . (int) $existing->packId
+        . ' → ' . (int) $room['pack_id']);
 }
-if ($existing === null) {
+if ($existing === null || (int) ($existing->packId ?? 0) !== (int) $room['pack_id']) {
     $other = $repo->findOneByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE);
-    if ($other !== null) {
+    if ($other !== null && $other->externalId !== $ieee) {
         $fail('el pack ' . $room['pack_code'] . ' ya tiene un radar (device ' . $other->id . '). '
             . 'Para sustituirlo usa bin/provision-dev-radar.php o retira el anterior.');
     }
 }
 
-$friendly = 'radar-' . strtolower(str_replace('0x', '', $ieee));
-$label = 'Radar · ' . $room['code'];
 $meta = $existing !== null && is_array($existing->meta) ? $existing->meta : [];
-if ($existing !== null && is_string($meta['friendly_name'] ?? null) && $meta['friendly_name'] !== '') {
-    $friendly = $meta['friendly_name'];
-}
+$previousFriendly = is_string($meta['friendly_name'] ?? null) && $meta['friendly_name'] !== ''
+    ? (string) $meta['friendly_name']
+    : null;
+$friendly = is_string($opts['friendly']) && $opts['friendly'] !== ''
+    ? (string) $opts['friendly']
+    : ($previousFriendly ?? 'radar-' . strtolower(str_replace('0x', '', $ieee)));
+$label = 'Radar · ' . $room['code'];
 $meta = array_merge($meta, [
     'provider' => Device::TRANSPORT_ZIGBEE2MQTT,
     'model' => $model->family(),
     'friendly_name' => $friendly,
     'topic' => 'zigbee2mqtt/' . $friendly,
     'ieee' => $ieee,
-    'mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null,
     'identity' => array_merge($identity, ['seen_at' => gmdate('Y-m-d\TH:i:s\Z')]),
     'radar_profile' => $profile,
 ]);
+if ($mqttProfile === 'dev') {
+    $meta['mqtt_profile'] = 'dev';
+} else {
+    unset($meta['mqtt_profile']);
+}
 $log('dispositivo: ' . ($existing === null ? 'crear' : 'actualizar ' . $existing->id) . ' topic ' . $meta['topic']);
+$renameNeeded = $previousFriendly !== null && $previousFriendly !== $friendly;
+if ($renameNeeded) {
+    $log('renombrado Z2M: ' . $previousFriendly . ' → ' . $friendly);
+}
 
 $mapEntry = [
     'external_id' => $ieee,
@@ -204,13 +227,48 @@ if (!$opts['apply']) {
     exit(0);
 }
 
+if ($renameNeeded) {
+    $profileEnv = ZigbeeMqttProfile::envForDevice(['mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null]);
+    $node = (string) (Config::get('ZIGBEE_NODE_BIN', 'node') ?? 'node');
+    $helper = dirname(__DIR__) . '/bin/zigbee-ingress/publish-request.js';
+    $process = proc_open(
+        [$node, $helper, 'device/rename', json_encode([
+            'from' => (string) $previousFriendly,
+            'to' => $friendly,
+        ]), '15'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        dirname(__DIR__),
+        ZigbeeMqttProfile::childEnv($profileEnv)
+    );
+    $response = '';
+    if (is_resource($process)) {
+        fclose($pipes[0]);
+        $response = trim(stream_get_contents($pipes[1]) ?: '');
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($process);
+    } else {
+        $code = 1;
+    }
+    if (($code ?? 1) !== 0 && !str_contains($response, 'already in use')) {
+        $fail('el broker no confirmó el renombrado: ' . ($response !== '' ? $response : 'sin respuesta'));
+    }
+    $log('Z2M: ' . (str_contains($response, 'already in use') ? 'el nombre ya estaba aplicado' : 'renombrado confirmado'));
+}
+
 $pdo->beginTransaction();
 try {
     if ($existing === null) {
         $deviceId = $repo->insert((int) $room['pack_id'], Device::KIND_PRESENCE, $ieee, $label, null, $meta);
     } else {
         $deviceId = $existing->id;
-        $repo->update($deviceId, ['label' => $existing->label ?? $label]);
+        $repo->update($deviceId, [
+            'label' => $label,
+            'pack_id' => (int) $room['pack_id'],
+            'transport' => Device::TRANSPORT_ZIGBEE2MQTT,
+        ]);
         $repo->updateMeta($deviceId, $meta);
     }
     $pdo->commit();
@@ -225,6 +283,17 @@ try {
     $res = DeviceMapFile::upsert($mapPath, (string) $meta['topic'], $mapEntry);
 } catch (Throwable $e) {
     $fail('dispositivo guardado, pero el mapa falló: ' . $e->getMessage());
+}
+
+if ($renameNeeded && $previousFriendly !== null) {
+    try {
+        $removed = DeviceMapFile::remove($mapPath, 'zigbee2mqtt/' . $previousFriendly, $ieee);
+        if ($removed['action'] === 'remove') {
+            $log('mapa: entrada antigua eliminada (' . $previousFriendly . ')');
+        }
+    } catch (Throwable $e) {
+        $log('aviso: no se pudo limpiar la entrada antigua del mapa: ' . $e->getMessage());
+    }
 }
 
 $log('OK: dispositivo ' . $deviceId . ' → ' . $meta['topic'] . '; mapa ' . $res['action']);

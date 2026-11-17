@@ -1,0 +1,65 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Movimiento de radares de presencia entre packs (HOTEL1).
+ *
+ * Guardas estáticas de `bin/radar-provision.php`: no toca base de datos, mapa
+ * ni MQTT.
+ *
+ * Run:
+ *   php tests/Unit/PresenceProvisioningTest.php
+ */
+
+$passed = 0;
+$failed = 0;
+
+function pass(string $msg): void
+{
+    global $passed;
+    $passed++;
+    echo "  ✅ {$msg}\n";
+}
+
+function fail(string $msg): void
+{
+    global $failed;
+    $failed++;
+    echo "  ❌ {$msg}\n";
+}
+
+function check(string $label, bool $ok): void
+{
+    $ok ? pass($label) : fail($label);
+}
+
+$path = __DIR__ . '/../../bin/radar-provision.php';
+$script = file_get_contents($path);
+if ($script === false) {
+    fwrite(STDERR, "No se pudo leer {$path}\n");
+    exit(1);
+}
+
+echo "Movimiento de radares por pack\n";
+echo str_repeat('=', 60) . "\n\n";
+
+check('exige --move para cambiar de pack', str_contains($script, 'Usa --move para reasignarlo'));
+check('acepta --move', str_contains($script, "=== '--move'"));
+check('rechaza segundo radar en el pack', str_contains($script, 'ya tiene un radar'));
+check('actualiza pack_id al mover', str_contains($script, "'pack_id' => (int) \$room['pack_id']"));
+check('conserva el perfil MQTT del dispositivo', str_contains($script, '$existing->meta[\'mqtt_profile\']'));
+check('perfil por defecto solo si no hay meta', str_contains($script, "? \$previousProfile : 'prod'"));
+check('conserva el nombre existente sin --friendly', str_contains($script, '$previousFriendly ??'));
+check('acepta --friendly', str_contains($script, 'friendly=') || str_contains($script, "opts['friendly']"));
+check('renombra en Z2M al cambiar de nombre', str_contains($script, 'renombrado Z2M'));
+check('tolera nombre ya aplicado', str_contains($script, 'already in use'));
+check('limpia la entrada antigua del mapa', str_contains($script, 'DeviceMapFile::remove'));
+check('conserva calibración y perfil del radar', str_contains($script, "'radar_profile' => \$profile")
+    && str_contains($script, '$meta = $existing !== null && is_array($existing->meta) ? $existing->meta : []'));
+check('no reinicia servicios', !str_contains($script, 'systemctl'));
+check('no inventa polaridad', !str_contains($script, 'door_polarity ='));
+
+echo "\n";
+echo str_repeat('-', 60) . "\n";
+echo "Resultado: {$passed} passed, {$failed} failed\n";
+exit($failed === 0 ? 0 : 1);
