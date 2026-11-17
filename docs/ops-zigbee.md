@@ -463,6 +463,12 @@ php bin/provision-door.php --room=HOTEL2 --ieee=0x00124b0024c1a2b3 --apply
 # 5. Mover un sensor ya existente a otro pack (conserva topic y polaridad)
 php bin/provision-door.php --room=HOTEL1 --ieee=0x983268fffe99107b --move --apply
 
+# 6. Radar de presencia (misma antena): --move y --friendly renombran y limpian
+php bin/radar-provision.php --room=HOTEL3 --ieee=0xa4c138a8ac9af583 \
+  --friendly=hotel3-zb-presencia --mqtt-profile=dev --apply
+php bin/radar-provision.php --room=HOTEL1 --ieee=0xa4c1388a2b7269af \
+  --friendly=hotel1-zb-presencia --move --apply
+
 sudo systemctl restart cerraduras-zigbee-ingress-dev cerraduras-zigbee-spool-dev
 ```
 
