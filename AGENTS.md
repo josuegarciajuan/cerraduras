@@ -2056,3 +2056,10 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   `StandardOccupancyEngineTest` (30), `RadarDistanceConsistencyPolicyTest`,
   `RadarOccupancySignalTest`, `StandardOccupancyV2Test` y
   `node tests/Unit/radar-scope.test.js` (94).
+- **Regresión**: 1798 passed, 4 failed, 15 skipped. Los 4 fallos
+  (`F42: consolidación de entrada` ×2 y `A2 trigger: anomaly` ×2) ya aparecían
+  en corridas anteriores y no tocan esta ruta.
+- **Prueba de campo**: el 2026-11-17 la sala 201 convirtió ecos de 2,4–5,1 m en
+  `ABSENT` (`presence_state=ABSENT`) con la puerta abierta y `range_gate`
+  publicado en `/radar/live`; falta repetir con la puerta cerrada y con una
+  persona dentro a menos de 1,50 m.
