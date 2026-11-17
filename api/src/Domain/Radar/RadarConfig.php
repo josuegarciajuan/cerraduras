@@ -80,14 +80,27 @@ final class RadarConfig
         return self::float(self::PROBABLE_FRACTION, 0.35, 0.05, 0.99);
     }
 
-    public static function distanceMaxAgeSeconds(): int
+    public static function distanceMaxAgeSeconds(?RadarTraits $traits = null): int
     {
-        return self::int(self::DISTANCE_MAX_AGE, 30, 5, 300);
+        $default = $traits !== null ? (int) round($traits->distanceMaxAgeS) : 30;
+        return self::int(self::DISTANCE_MAX_AGE, $default, 5, 300);
     }
 
-    public static function staleSeconds(): int
+    /**
+     * F142: la frescura es un parámetro del radar concreto. Prioridad:
+     * entorno (`RADAR_FRAME_STALE_SECONDS`) > rasgos del modelo > defecto.
+     */
+    public static function staleSeconds(?RadarTraits $traits = null): int
     {
-        return self::int(self::STALE_SECONDS, 30, 5, 300);
+        $default = $traits !== null ? (int) round($traits->frameStaleS) : 30;
+        return self::int(self::STALE_SECONDS, $default, 5, 300);
+    }
+
+    /** F142: tolerancia de zona del modelo (entorno manda). */
+    public static function toleranceM(?RadarTraits $traits = null): float
+    {
+        $default = $traits !== null ? $traits->toleranceM : 0.2;
+        return self::float(self::TOLERANCE, $default, 0.0, 1.0);
     }
 
     public static function repeatEpisodes(): int

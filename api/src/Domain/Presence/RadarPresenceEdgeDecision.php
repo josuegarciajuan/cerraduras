@@ -9,7 +9,8 @@ use DateTimeZone;
 /**
  * RadarPresenceEdgeDecision — borde DP1 del radar Zigbee (F114+).
  *
- * El ZY-M100/S_2 publica el DP 1 solo cuando cambia. La trama combinada de
+ * Los radares soportados publican el DP 1 solo cuando cambia. La trama
+ * combinada de
  * Zigbee2MQTT repite el último valor cacheado, así que contar frames como
  * "reportes independientes" añade latencia sin evidencia nueva.
  *

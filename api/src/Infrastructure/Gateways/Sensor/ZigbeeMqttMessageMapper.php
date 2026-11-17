@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Gateways\Sensor;
 
 use App\Domain\Presence\PresenceEvent;
+use App\Domain\Radar\RadarModel;
 use App\Domain\Sensors\RadarDistanceReport;
 use App\Domain\Sensors\RadarPresenceReport;
 use DateTimeImmutable;
@@ -29,8 +30,14 @@ final class ZigbeeMqttMessageMapper
     /** @var array<string,array{external_id:string,entities:array<string,array{sensor:string,values:array<string,string>}>}> */
     private array $devices;
 
-    public function __construct(array $config, private string $topicPrefix = 'zigbee2mqtt')
-    {
+    /** @var array<string,RadarModel> */
+    private array $models = [];
+
+    public function __construct(
+        array $config,
+        private string $topicPrefix = 'zigbee2mqtt',
+        private ?\App\Infrastructure\Radar\RadarModelRegistry $registry = null
+    ) {
         if (!$this->isValidTopic($topicPrefix)) {
             throw new InvalidArgumentException('Invalid MQTT topic prefix');
         }
@@ -115,6 +122,7 @@ final class ZigbeeMqttMessageMapper
                 'external_id' => trim($externalId),
                 'entities' => $normalizedEntities,
             ];
+            $this->models[$topic] = $this->resolveModel($deviceConfig);
         }
     }
 
@@ -204,9 +212,13 @@ final class ZigbeeMqttMessageMapper
             // propio evento de presencia para poder mostrar la configuración REAL
             // en el calibrador sin sondear el dispositivo ni inventar valores.
             if (($mapping['sensor'] ?? '') === 'PRESENCE') {
-                $settings = self::radarSettings($decoded);
+                $canonical = self::canonicalSettings($decoded, $this->models[$baseTopic] ?? null);
+                $settings = $canonical['settings'];
                 if ($settings !== []) {
                     $meta['settings'] = $settings;
+                }
+                if ($canonical['extras'] !== []) {
+                    $meta['settings_extra'] = $canonical['extras'];
                 }
                 // F107/RF-230: el conversor externo marca las tramas que
                 // contienen el DP 9. Sin esta marca no se puede distinguir una
@@ -279,6 +291,113 @@ final class ZigbeeMqttMessageMapper
             $out[$key] = $value;
         }
         return $out;
+    }
+
+    /**
+     * F142: nombre del sistema -> valor del payload, con el perfil del modelo.
+     * El radar puede publicar `sensitivity` (WZ-M100) donde otros publican
+     * `radar_sensitivity` (ZY-M100); el resto del sistema solo ve el nombre
+     * canónico. Los ajustes propios del modelo (`interval_time`) se devuelven
+     * aparte: no forman parte de la huella de configuración.
+     *
+     * @return array{settings:array<string,int|float>,extras:array<string,int|float>}
+     */
+    public static function canonicalSettings(\stdClass $decoded, ?RadarModel $model = null): array
+    {
+        if ($model === null) {
+            return ['settings' => self::radarSettings($decoded), 'extras' => []];
+        }
+        $payload = get_object_vars($decoded);
+        $settings = [];
+        $extras = [];
+        $used = [];
+        foreach ($model->fields() as $vendor => $spec) {
+            if (!$spec['extra']) {
+                continue;
+            }
+            if (isset($payload[$vendor]) && is_numeric($payload[$vendor])) {
+                $extras[$spec['canonical']] = self::numeric($payload[$vendor]);
+                $used[$vendor] = true;
+            }
+        }
+        foreach ($model->fields() as $vendor => $spec) {
+            $canonical = $spec['canonical'];
+            if ($spec['extra'] || isset($settings[$canonical]) || isset($used[$vendor])) {
+                continue;
+            }
+            $value = $payload[$vendor] ?? $payload[$canonical] ?? null;
+            if (is_numeric($value)) {
+                $settings[$canonical] = self::numeric($value);
+                $used[$vendor] = true;
+                $used[$canonical] = true;
+            }
+        }
+        // target_distance e illuminance son universales aunque el perfil no los
+        // declare: el algoritmo los usa para zonas y diagnóstico.
+        foreach (['target_distance', 'illuminance'] as $universal) {
+            if (!isset($settings[$universal]) && isset($payload[$universal]) && is_numeric($payload[$universal])) {
+                $settings[$universal] = self::numeric($payload[$universal]);
+            }
+        }
+        return ['settings' => $settings, 'extras' => $extras];
+    }
+
+    private static function numeric(mixed $value): int|float
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+        $float = (float) $value;
+        return floor($float) === $float ? (int) $float : $float;
+    }
+
+    /** @param array<string,mixed> $deviceConfig */
+    private function resolveModel(array $deviceConfig): RadarModel
+    {
+        $this->registry ??= \App\Infrastructure\Radar\RadarModelRegistry::default();
+        $explicit = $deviceConfig['radar_model'] ?? null;
+        if (is_string($explicit) && $explicit !== '') {
+            $model = $this->registry->byId($explicit);
+            if ($model !== null) {
+                return $model;
+            }
+            foreach ($this->registry->all() as $candidate) {
+                if (strcasecmp($candidate->family(), $explicit) === 0) {
+                    return $candidate;
+                }
+            }
+        }
+        $profile = $deviceConfig['radar_profile'] ?? null;
+        if (is_array($profile)) {
+            $model = $this->registry->byId(is_string($profile['id'] ?? null) ? $profile['id'] : null);
+            if ($model !== null) {
+                return $model;
+            }
+        }
+        $family = $deviceConfig['model'] ?? null;
+        if (is_string($family) && $family !== '') {
+            foreach ($this->registry->all() as $candidate) {
+                if (strcasecmp($candidate->family(), $family) === 0) {
+                    return $candidate;
+                }
+            }
+        }
+        return $this->registry->defaultModel();
+    }
+
+    /**
+     * Ajustes del sistema de un topic concreto (según su modelo).
+     *
+     * @return array{settings:array<string,int|float>,extras:array<string,int|float>}
+     */
+    public function settingsFor(\stdClass $decoded, string $topic): array
+    {
+        return self::canonicalSettings($decoded, $this->models[$topic] ?? null);
+    }
+
+    public function modelForTopic(string $topic): ?RadarModel
+    {
+        return $this->models[$topic] ?? null;
     }
 
     /** @return list<string> */

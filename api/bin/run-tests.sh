@@ -11291,6 +11291,110 @@ else
     fail "F141: panel (inventario + tarjeta de habitación)"
 fi
 
+
+# =============================================================================
+# F142 — Varios modelos de radar con un único algoritmo
+# Trazabilidad: RF-469…RF-480, TSK-F142-*
+# =============================================================================
+for _f142_php in \
+    config/radar-models.json \
+    src/Domain/Radar/RadarModel.php \
+    src/Domain/Radar/RadarTraits.php \
+    src/Infrastructure/Radar/RadarModelRegistry.php \
+    src/Infrastructure/Radar/RadarProfileResolver.php \
+    src/Infrastructure/Radar/RadarIdentification.php \
+    src/Infrastructure/Gateways/Sensor/ZigbeeMqttMessageMapper.php \
+    src/Infrastructure/Zigbee/ZigbeeRadarCalibrationService.php \
+    bin/radar-provision.php; do
+    case "$_f142_php" in
+        *.json)
+            if php -r 'json_decode(file_get_contents($argv[1]), true, 64, JSON_THROW_ON_ERROR);' "$_f142_php" >/dev/null 2>&1; then
+                pass "F142: JSON válido $_f142_php"
+            else
+                fail "F142: JSON inválido $_f142_php"
+            fi
+            ;;
+        *)
+            if php -l "$_f142_php" >/dev/null 2>&1; then
+                pass "F142: sintaxis $_f142_php"
+            else
+                fail "F142: sintaxis $_f142_php"
+            fi
+            ;;
+    esac
+done
+
+for _f142_unit in RadarModelCatalogTest RadarModelMapperTest RadarModelAgnosticDomainTest; do
+    if php "tests/Unit/${_f142_unit}.php" >"/tmp/f142-${_f142_unit}.log" 2>&1; then
+        pass "F142: unit ${_f142_unit}"
+    else
+        fail "F142: unit ${_f142_unit}" "$(tail -3 "/tmp/f142-${_f142_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+if node tests/Unit/radar-converters-parity.test.js >/tmp/f142-parity.log 2>&1; then
+    pass "F142: paridad de marcadores entre conversores"
+else
+    fail "F142: paridad de marcadores" "$(tail -3 /tmp/f142-parity.log | tr '\n' ' ')"
+fi
+
+# El ZY no se ha perdido: su conversor sigue siendo el de producción.
+if diff -q docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js >/dev/null 2>&1 \
+    && grep -q "_TZE204_qasjif9e" docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
+    pass "F142: conversor del ZY-M100 intacto"
+else
+    fail "F142: conversor del ZY-M100"
+fi
+
+# Catálogo: los tres modelos y la rejilla del ZY sin cambios.
+if php -r '
+$c = json_decode(file_get_contents("config/radar-models.json"), true);
+$by = array_column($c["models"], null, "id");
+$ok = isset($by["zy-m100"], $by["wz-m100"], $by["generic-dp1"])
+    && abs($by["zy-m100"]["parameters"]["maximum_range"]["step"] - 0.15) < 1e-9
+    && (int) $by["zy-m100"]["parameters"]["radar_sensitivity"]["min"] === 0
+    && (int) $by["wz-m100"]["parameters"]["radar_sensitivity"]["min"] === 1
+    && abs($by["zy-m100"]["baseline"]["maximum_range"] - 6.0) < 1e-9;
+exit($ok ? 0 : 1);
+' >/dev/null 2>&1; then
+    pass "F142: catálogo con los tres modelos y el ZY intacto"
+else
+    fail "F142: catálogo de modelos"
+fi
+
+# La lista de claves publicables sale del catálogo, no de una constante.
+if grep -q "config', 'radar-models.json'" bin/zigbee-ingress/publish-json.js \
+    && grep -q "ALLOWED_KEYS = catalogWriteKeys()" bin/zigbee-ingress/publish-json.js; then
+    pass "F142: publicación con claves del catálogo"
+else
+    fail "F142: publicación con claves del catálogo"
+fi
+
+# El contrato expone el perfil y los límites del modelo.
+if grep -q "'profile'" src/Infrastructure/Zigbee/ZigbeeRadarCalibrationService.php \
+    && grep -q "function capabilities" src/Infrastructure/Zigbee/ZigbeeRadarCalibrationService.php; then
+    pass "F142: contrato con perfil y capacidades"
+else
+    fail "F142: contrato con perfil y capacidades"
+fi
+
+# Los sliders del panel se ajustan desde el servidor.
+if grep -q "function applyCaps" public/assets/radar-studio.js \
+    && grep -q "S.caps" public/assets/radar-studio.js; then
+    pass "F142: sliders del panel por modelo"
+else
+    fail "F142: sliders del panel por modelo"
+fi
+
+# Primera conexión: la identificación está cableada en el procesador.
+if grep -q "RadarIdentification" src/Infrastructure/Gateways/Sensor/ZigbeeMqttEventProcessor.php \
+    && grep -q "radar_profile" src/Infrastructure/Radar/RadarIdentification.php; then
+    pass "F142: identificación automática en la primera conexión"
+else
+    fail "F142: identificación automática"
+fi
+
 # =============================================================================
 # RESUMEN
 # =============================================================================

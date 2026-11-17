@@ -11,20 +11,38 @@
  * device applied the value: the confirmation arrives later by push and is
  * checked by ZigbeeRadarCalibrationService.
  *
- * Only an allowlist of radar parameters may be written. Credentials come from
+ * F142: solo se pueden escribir los campos que algún modelo del catálogo
+ * declara como escribibles (`config/radar-models.json`). Credentials come from
  * api/.env or the process environment, never argv.
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const ALLOWED_KEYS = new Set([
-  'radar_sensitivity',
-  'minimum_range',
-  'maximum_range',
-  'detection_delay',
-  'fading_time',
-]);
+/**
+ * F142: la lista de claves sale del catálogo de modelos
+ * (`config/radar-models.json`), no de una constante. Cada modelo declara qué
+ * campos puede escribir en SU dispositivo (p. ej. `sensitivity` en el WZ-M100).
+ * Si el catálogo no se puede leer, se usa la lista histórica.
+ */
+function catalogWriteKeys() {
+  const fallback = ['radar_sensitivity', 'minimum_range', 'maximum_range', 'detection_delay', 'fading_time'];
+  try {
+    const file = path.join(__dirname, '..', '..', 'config', 'radar-models.json');
+    const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const keys = new Set();
+    for (const model of catalog.models || []) {
+      for (const [vendor, spec] of Object.entries(model.fields || {})) {
+        if (spec && spec.write === true) keys.add(vendor);
+      }
+    }
+    return keys.size > 0 ? keys : new Set(fallback);
+  } catch (_) {
+    return new Set(fallback);
+  }
+}
+
+const ALLOWED_KEYS = catalogWriteKeys();
 
 (function loadEnv() {
   const envFile = path.join(__dirname, '..', '..', '.env');

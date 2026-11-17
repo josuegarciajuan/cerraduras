@@ -117,7 +117,8 @@ final class ZigbeeMqttRuntimeFactory
             new RadarPresenceReportRepository($pdo),
             new RadarCalibrationConvergence($pdo),
             new RadarStateStore(RadarStateStore::defaultDir()),
-            new PresenceCaptureWindow((string) (Config::get('PRESENCE_CAPTURE_DIR') ?? (dirname(__DIR__, 4) . '/run/presence-capture')))
+            new PresenceCaptureWindow((string) (Config::get('PRESENCE_CAPTURE_DIR') ?? (dirname(__DIR__, 4) . '/run/presence-capture'))),
+            new \App\Infrastructure\Radar\RadarIdentification($devices)
         );
     }
 }

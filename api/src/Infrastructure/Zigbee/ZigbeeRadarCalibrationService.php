@@ -3,9 +3,12 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Zigbee;
 
+use App\Domain\Radar\RadarModel;
+use App\Domain\Radar\RadarTraits;
 use App\Domain\Sensors\RadarCalibrationDrift;
 use App\Domain\Sensors\RadarFreshness;
 use App\Infrastructure\Gateways\Sensor\ZigbeeMqttMessageMapper;
+use App\Infrastructure\Radar\RadarModelRegistry;
 use App\Support\Config;
 use PDO;
 use RuntimeException;
@@ -14,7 +17,8 @@ use Throwable;
 /**
  * ZigbeeRadarCalibrationService — F93/RF-156.
  *
- * Calibración del radar de presencia Zigbee (ZY-M100/S_2 y equivalentes) sin
+ * Calibración del radar de presencia Zigbee (ZY-M100/S_2, WZ-M100 y
+ * equivalentes) sin
  * sondear el dispositivo: Zigbee2MQTT no expone `/get` para `presence`, pero
  * publica la configuración completa del radar en cada reporte de presencia.
  *
@@ -33,6 +37,9 @@ final class ZigbeeRadarCalibrationService
     /**
      * F110: base sin calibrar de cada corrida. El 3,15 m anterior era una
      * calibración, no un límite del hardware.
+     *
+     * F142: se mantiene como alias del modelo por defecto (ZY-M100). El código
+     * nuevo usa `baselineFor($model)`.
      */
     public const BASELINE = [
         'maximum_range'     => 6.0,
@@ -50,6 +57,10 @@ final class ZigbeeRadarCalibrationService
     public const PENDING_KEY = 'calibration_pending';
     public const PENDING_UNTIL_KEY = 'calibration_pending_until';
 
+    /**
+     * F142: rejilla del modelo por defecto. El código nuevo usa
+     * `parametersFor($model)`.
+     */
     public const PARAMETERS = [
         'radar_sensitivity' => ['min' => 0.0, 'max' => 9.0,  'step' => 1.0,  'unit' => null],
         'minimum_range'     => ['min' => 0.0, 'max' => 9.5,  'step' => 0.15, 'unit' => 'm'],
@@ -68,8 +79,11 @@ final class ZigbeeRadarCalibrationService
      *
      * @param array<string,mixed> $settings
      */
-    public static function isValidSettings(array $settings): bool
+    public static function isValidSettings(array $settings, ?RadarModel $model = null): bool
     {
+        if ($model !== null) {
+            return $model->isValidSettings($settings);
+        }
         $max = $settings['maximum_range'] ?? null;
         $min = $settings['minimum_range'] ?? null;
         $sens = $settings['radar_sensitivity'] ?? null;
@@ -91,8 +105,11 @@ final class ZigbeeRadarCalibrationService
     /**
      * @param array<string,mixed> $settings
      */
-    public static function settingsInvalidReason(array $settings): ?string
+    public static function settingsInvalidReason(array $settings, ?RadarModel $model = null): ?string
     {
+        if ($model !== null) {
+            return $model->settingsProblem($settings);
+        }
         $max = $settings['maximum_range'] ?? null;
         $min = $settings['minimum_range'] ?? null;
         $sens = $settings['radar_sensitivity'] ?? null;
@@ -141,9 +158,11 @@ final class ZigbeeRadarCalibrationService
         $snapshot = $this->latestSnapshot($roomId);
         $latestId = $snapshot['id'];
         $staleSeconds = RadarFreshness::staleSeconds();
+        $model = self::modelForDevice($device);
+        $traits = RadarTraits::fromModel($model);
         $latestSettings = is_array($snapshot['settings']) ? $snapshot['settings'] : [];
         $reportedInvalidReason = $latestSettings === []
-            ? null : self::settingsInvalidReason($latestSettings);
+            ? null : self::settingsInvalidReason($latestSettings, $model);
         $reportedInvalid = $reportedInvalidReason !== null;
         $latestReportedSettings = $latestSettings;
         $valid = $this->recentValidSnapshots(
@@ -198,15 +217,13 @@ final class ZigbeeRadarCalibrationService
             ],
             // El panel reutiliza los mismos controles: cm para el rango máximo y
             // sensibilidad del radar. La conversión vive aquí, no en el JS.
-            'dp_caps' => [
-                'far_min'      => 15,
-                'far_max'      => 950,
-                'far_step'     => 15,
-                'sens_min'     => 0,
-                'sens_max'     => 9,
-                'off_far'      => null,
-                'target_scale' => 1,
-                'near_min'     => 0,
+            // F142: los límites salen del perfil del modelo, no de constantes.
+            'dp_caps'         => self::capabilities($model),
+            'profile'         => [
+                'id'      => $model->id,
+                'label'   => $model->label(),
+                'traits'  => $traits->toArray(),
+                'verified' => $model->isVerified(),
             ],
             'far_detection'      => $maximum === null ? null : (int) round($maximum * 100),
             'near_detection'     => $minimum === null ? null : (int) round($minimum * 100),
@@ -220,8 +237,8 @@ final class ZigbeeRadarCalibrationService
             'mode'               => 'ON',
             'effective_presence' => $presence,
             'settings'           => $settings,
-            'settings_valid'     => self::isValidSettings($settings),
-            'settings_invalid_reason' => self::settingsInvalidReason($settings),
+            'settings_valid'     => self::isValidSettings($settings, $model),
+            'settings_invalid_reason' => self::settingsInvalidReason($settings, $model),
             'settings_at'        => $snapshot['last_at'],
             'settings_age_seconds' => $snapshot['age_seconds'],
             'stale'              => $stale,
@@ -246,7 +263,8 @@ final class ZigbeeRadarCalibrationService
      */
     public function publish(int $roomId, array $device, array $input, bool $markPending = true): array
     {
-        $commands = self::normalizeCommands($input);
+        $model = self::modelForDevice($device);
+        $commands = self::normalizeCommands($input, $model);
         if ($commands === []) {
             return ['ok' => false, 'commands' => [], 'before_event_id' => 0,
                 'published_at' => gmdate('Y-m-d\TH:i:s\Z'), 'error' => 'no_parameters'];
@@ -270,9 +288,11 @@ final class ZigbeeRadarCalibrationService
                 'error' => $e->getMessage(),
             ];
         }
+        // F142: el dispositivo recibe sus nombres (p. ej. `sensitivity` en el
+        // WZ-M100); la API sigue hablando nombres del sistema.
         $result = ($this->publisher)(
             $this->setTopic($device),
-            json_encode($commands, JSON_UNESCAPED_SLASHES),
+            json_encode($model->toDevicePayload($commands), JSON_UNESCAPED_SLASHES),
             $env
         );
         $ok = (bool) ($result['ok'] ?? false);
@@ -487,7 +507,10 @@ final class ZigbeeRadarCalibrationService
      */
     public function resetToBaseline(int $roomId, array $device, array $overrides = []): array
     {
-        $settings = $overrides === [] ? self::BASELINE : array_merge(self::BASELINE, $overrides);
+        // F142: la base y los ajustes propios salen del perfil del modelo.
+        $model = self::modelForDevice($device);
+        $baseline = array_merge(self::baselineFor($model), $model->extras());
+        $settings = $overrides === [] ? $baseline : array_merge($baseline, $overrides);
         return $this->apply($roomId, $device, $settings, false, 45);
     }
 
@@ -500,7 +523,8 @@ final class ZigbeeRadarCalibrationService
         string $source = 'dashboard-calib-zigbee'
     ): array
     {
-        $commands = self::normalizeCommands($input);
+        $model = self::modelForDevice($device);
+        $commands = self::normalizeCommands($input, $model);
         if ($commands === []) {
             throw new RuntimeException('no_parameters');
         }
@@ -551,7 +575,7 @@ final class ZigbeeRadarCalibrationService
             ];
         }
 
-        $result = ($this->publisher)($topic, json_encode($commands, JSON_UNESCAPED_SLASHES), $env);
+        $result = ($this->publisher)($topic, json_encode($model->toDevicePayload($commands), JSON_UNESCAPED_SLASHES), $env);
         if (($result['ok'] ?? false) !== true) {
             $this->clearPending($device);
             return [
@@ -1114,8 +1138,11 @@ final class ZigbeeRadarCalibrationService
      * @param array<string,mixed> $input
      * @return array<string,int|float>
      */
-    public static function normalizeCommands(array $input): array
+    public static function normalizeCommands(array $input, ?RadarModel $model = null): array
     {
+        if ($model !== null) {
+            return $model->normalizeCommands($input);
+        }
         $commands = [];
         foreach (self::PARAMETERS as $key => $cap) {
             if (!array_key_exists($key, $input) || $input[$key] === null || $input[$key] === '') {
@@ -1135,6 +1162,37 @@ final class ZigbeeRadarCalibrationService
         $value = max($min, min($max, $value));
         $steps = round(($value - $min) / $step);
         return round($min + $steps * $step, 3);
+    }
+
+    /**
+     * F142: límites y rejilla para el panel, derivados del modelo.
+     *
+     * @return array<string,int|float|null>
+     */
+    public static function capabilities(RadarModel $model): array
+    {
+        $params = $model->parameters();
+        $far = $params['maximum_range'];
+        $near = $params['minimum_range'];
+        $sens = $params['radar_sensitivity'];
+        return [
+            'far_min'      => (int) round($far['min'] * 100),
+            'far_max'      => (int) round($far['max'] * 100),
+            'far_step'     => (int) round($far['step'] * 100),
+            'sens_min'     => (int) round($sens['min']),
+            'sens_max'     => (int) round($sens['max']),
+            'off_far'      => null,
+            'target_scale' => 1,
+            'near_min'     => (int) round($near['min'] * 100),
+            'far_step_m'   => $far['step'],
+            'near_step_m'  => $near['step'],
+            'fading_min_s' => $params['fading_time']['min'],
+            'fading_max_s' => $params['fading_time']['max'],
+            'fading_step_s' => $params['fading_time']['step'],
+            'delay_min_s'  => $params['detection_delay']['min'],
+            'delay_max_s'  => $params['detection_delay']['max'],
+            'delay_step_s' => $params['detection_delay']['step'],
+        ];
     }
 
     private function num(mixed $value): ?float

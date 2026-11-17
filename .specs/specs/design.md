@@ -27887,3 +27887,48 @@ presente, el radar puede dejar de publicar DP1/DP9. En ese caso el aviso no
 aparece y eso no significa que no haya nadie.
 
 **Sin costes nuevos.** Sin migración, sin endpoint nuevo, sin MQTT y sin Tuya.
+
+## F142 — Perfiles de radar
+
+**Idea.** El modelo solo cambia en los bordes.
+
+```
+Zigbee2MQTT ──(conversor por modelo: marcadores p1/v1)──▶ payload
+   ▼  mapper + RadarModel: nombres del fabricante → nombres del sistema
+DOMINIO (RadarTraits, sin nombres de modelo)
+   ▼  ZigbeeRadarCalibrationService + RadarModel: nombres del sistema → fabricante
+MQTT <topic>/set
+```
+
+**Catálogo.** `api/config/radar-models.json` con `zy-m100`, `wz-m100` y
+`generic-dp1`. `RadarModelRegistry` lo carga (con catálogo mínimo embebido si
+el fichero falla) y resuelve por `id`, por `meta_json.model` o por
+`meta_json.radar_profile`.
+
+**Identificación.** `RadarProfileResolver` implementa
+identidad → conservador → caracterización → explícito.
+`RadarIdentification` lo persiste en `devices.meta_json.radar_profile` y lo
+invoca `ZigbeeMqttEventProcessor` en cada trama de presencia (idempotente).
+`bin/radar-provision.php` da de alta el dispositivo leyendo su identidad real
+de `zigbee2mqtt/bridge/devices` y escribiendo `radar_model` en el mapa.
+
+**Rasgos.** `RadarTraits` expone `reliability`, `toleranceM`,
+`distanceMaxAgeS`, `dp1Fallback*`, `cadenceMs`, `frameStaleS` y `quirks`.
+`RadarConfig::staleSeconds($traits)` y `RadarProfile::fromSettings(..., $traits)`
+toman el defecto del modelo; el entorno sigue mandando.
+
+**Traducción.** `ZigbeeMqttMessageMapper::canonicalSettings()` recorre los
+campos del perfil, traduce `sensitivity` → `radar_sensitivity` y separa los
+`extras`. `RadarModel::toDevicePayload()` hace el camino inverso al publicar.
+`publish-json.js` construye su lista de claves permitidas desde el catálogo.
+
+**Límites.** `ZigbeeRadarCalibrationService::capabilities($model)` alimenta
+`dp_caps`; `normalizeCommands($input, $model)` ajusta a la rejilla del modelo.
+`RadarStudioController` y `SensorWizardController` usan el modelo del
+dispositivo para validar sensibilidad y fijar el alcance temporal máximo.
+
+**Límites conocidos.** La identidad Zigbee no distingue hoy los dos ZY-M100
+(mismo fabricante y `swBuildId`); el catálogo los trata como un único perfil
+`zy-m100` de fiabilidad dispersa, y la caracterización podrá separarlos cuando
+exista evidencia suficiente. El WZ-M100 está marcado `verified: false` hasta la
+prueba física.

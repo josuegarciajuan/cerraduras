@@ -23,7 +23,9 @@
             "false": "ABSENT"
           }
         }
-      }
+      },
+      "radar_model": "zy-m100",
+      "radar_profile": "zy-m100"
     },
     "zigbee2mqtt/almacen-zb-luz": {
       "external_id": "0xf044d3fffecd9e8e",

@@ -220,7 +220,7 @@ final class RadarStudioController
             if ($device === null) {
                 throw new RuntimeException('presence_device_missing');
             }
-            $settings = ZigbeeRadarCalibrationService::normalizeCommands($input);
+            $settings = ZigbeeRadarCalibrationService::normalizeCommands($input, $this->radarModel($device));
             if ($settings === []) {
                 return Response::json(400, ['ok' => false, 'error' => 'no_parameters']);
             }
@@ -398,7 +398,7 @@ final class RadarStudioController
     {
         $status = $this->service()->status($roomId, $device);
         $settings = (array) ($status['settings'] ?? []);
-        if (!ZigbeeRadarCalibrationService::isValidSettings($settings)) {
+        if (!ZigbeeRadarCalibrationService::isValidSettings($settings, $this->radarModel($device))) {
             throw new RuntimeException('settings_invalid');
         }
         $raw = $this->authenticPresence($status)['state'];
@@ -410,9 +410,10 @@ final class RadarStudioController
                 'scope' => $this->scopePayload($roomId, 60),
             ]);
         }
-        $original = ZigbeeRadarCalibrationService::normalizeCommands($settings);
+        $original = ZigbeeRadarCalibrationService::normalizeCommands($settings, $this->radarModel($device));
         $temp = $original;
-        $temp['maximum_range'] = 9.5;
+        // F142: el alcance temporal máximo es el del modelo, no un 9,5 fijo.
+        $temp['maximum_range'] = $this->radarBounds($device)['far_max'];
         $result = $this->service()->apply($roomId, $device, $temp, false, 15, 'radar-studio-v1-temp');
         $temp = (array) ($result['commands'] ?? $temp);
         if (($result['applied'] ?? false) !== true) {
@@ -564,11 +565,12 @@ final class RadarStudioController
     private function sensitivityApply(int $roomId, array $body, array $device): Response
     {
         $value = $body['value'] ?? null;
-        if (!is_numeric($value) || (int) $value < 0 || (int) $value > 9) {
+        $bounds = $this->radarBounds($device);
+        if (!is_numeric($value) || (int) $value < $bounds['sens_min'] || (int) $value > $bounds['sens_max']) {
             return Response::json(400, ['ok' => false, 'error' => 'sensitivity_out_of_bounds']);
         }
         $status = $this->service()->status($roomId, $device);
-        $settings = ZigbeeRadarCalibrationService::normalizeCommands((array) ($status['settings'] ?? []));
+        $settings = ZigbeeRadarCalibrationService::normalizeCommands((array) ($status['settings'] ?? []), $this->radarModel($device));
         if ($settings === []) {
             throw new RuntimeException('settings_unavailable');
         }
@@ -621,7 +623,7 @@ final class RadarStudioController
     private function soakStart(int $roomId, array $body, array $device): Response
     {
         $status = $this->service()->status($roomId, $device);
-        $settings = ZigbeeRadarCalibrationService::normalizeCommands((array) ($status['settings'] ?? []));
+        $settings = ZigbeeRadarCalibrationService::normalizeCommands((array) ($status['settings'] ?? []), $this->radarModel($device));
         if ($settings === []) {
             throw new RuntimeException('settings_unavailable');
         }
@@ -1178,10 +1180,11 @@ final class RadarStudioController
                 }
                 $recommendation = is_array($sensStep['recommendation'] ?? null) ? $sensStep['recommendation'] : null;
                 $value = $recommendation['value'] ?? null;
-                if (!is_numeric($value) || (int) $value < 0 || (int) $value > 9) {
+                $bounds = $this->radarBounds($device);
+                if (!is_numeric($value) || (int) $value < $bounds['sens_min'] || (int) $value > $bounds['sens_max']) {
                     return Response::json(409, ['ok' => false, 'error' => 'no_recommendation']);
                 }
-                $apply = ZigbeeRadarCalibrationService::normalizeCommands($settings);
+                $apply = ZigbeeRadarCalibrationService::normalizeCommands($settings, $this->radarModel($device));
                 if ($apply === []) {
                     return Response::json(409, ['ok' => false, 'error' => 'settings_unavailable']);
                 }
@@ -1357,6 +1360,33 @@ final class RadarStudioController
         $meta = json_decode((string) $raw, true);
         return is_array($meta) && is_array($meta['radar_decision'] ?? null)
             ? $meta['radar_decision'] : null;
+    }
+
+    /**
+     * F142: modelo de radar del dispositivo (para límites, rejilla y nombres).
+     *
+     * @param array<string,mixed> $device
+     */
+    private function radarModel(array $device): \App\Domain\Radar\RadarModel
+    {
+        return ZigbeeRadarCalibrationService::modelForDevice($device);
+    }
+
+    /**
+     * F142: límites de sensibilidad del modelo (códigos y rejilla).
+     *
+     * @param array<string,mixed> $device
+     * @return array{sens_min:int,sens_max:int,near_min:int,far_max:float}
+     */
+    private function radarBounds(array $device): array
+    {
+        $caps = ZigbeeRadarCalibrationService::capabilities($this->radarModel($device));
+        return [
+            'sens_min' => (int) $caps['sens_min'],
+            'sens_max' => (int) $caps['sens_max'],
+            'near_min' => (int) $caps['near_min'],
+            'far_max' => (float) $this->radarModel($device)->parameters()['maximum_range']['max'],
+        ];
     }
 
     /** @return array<string,mixed>|null */

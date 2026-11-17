@@ -26,13 +26,18 @@ final class RadarProfile
     ) {
     }
 
-    /** @param array<string,mixed> $settings */
-    public static function fromSettings(array $settings, ?string $configKey = null): self
+    /**
+     * @param array<string,mixed> $settings
+     * @param array<string,mixed>|null $traits rasgos del modelo (`RadarTraits::toArray()`)
+     */
+    public static function fromSettings(array $settings, ?string $configKey = null, ?array $traits = null): self
     {
         $max = is_numeric($settings['maximum_range'] ?? null) ? (float) $settings['maximum_range'] : 0.0;
         $min = is_numeric($settings['minimum_range'] ?? null) ? (float) $settings['minimum_range'] : 0.0;
         $fading = is_numeric($settings['fading_time'] ?? null) ? (float) $settings['fading_time'] : 0.0;
-        $tolerance = (float) (RadarConfig::value('RADAR_ZONE_TOLERANCE_M') ?? 0.20);
+        // F142: la tolerancia por defecto es la del modelo; el entorno manda.
+        $tolerance = (float) (RadarConfig::value('RADAR_ZONE_TOLERANCE_M')
+            ?? ($traits['tolerance_m'] ?? 0.20));
         $tolerance = max(0.0, min(1.0, $tolerance));
 
         return new self(

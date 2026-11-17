@@ -74,8 +74,10 @@ final class RadarCalibrationConvergence
             return ['status' => self::STATUS_MISSING, 'reason' => 'calibration_missing'];
         }
 
+        // F142: la validez del informe depende de la rejilla de SU modelo.
+        $model = ZigbeeRadarCalibrationService::modelForDevice(['id' => $deviceId, 'external_id' => $externalId, 'meta' => $meta]);
         $invalidReason = $reported === []
-            ? null : ZigbeeRadarCalibrationService::settingsInvalidReason($reported);
+            ? null : ZigbeeRadarCalibrationService::settingsInvalidReason($reported, $model);
         if ($invalidReason !== null) {
             // No es una deriva que se pueda corregir publicando: el broker o
             // el converter está entregando un valor imposible. Se audita en la
@@ -263,8 +265,10 @@ final class RadarCalibrationConvergence
                 'state' => $state,
             ];
         }
+        // F142: la validez del informe depende de la rejilla de SU modelo.
+        $model = ZigbeeRadarCalibrationService::modelForDevice(['id' => $deviceId, 'external_id' => $externalId, 'meta' => $meta]);
         $invalidReason = $reported === []
-            ? null : ZigbeeRadarCalibrationService::settingsInvalidReason($reported);
+            ? null : ZigbeeRadarCalibrationService::settingsInvalidReason($reported, $model);
         if ($invalidReason !== null) {
             return [
                 'status' => self::STATUS_INVALID_REPORTED,

@@ -14791,3 +14791,72 @@ romper el resto de Radar Studio.
 regresión completa con 0 fallos. Validación visual en `/sensores`: la tira se
 pone verde al detectar y roja al salir, el porcentaje baja al deslizarse la
 ventana y el aviso aparece al situarse más allá del alcance.
+
+## F142 — Varios modelos de radar con un único algoritmo (RF-469…RF-480)
+
+**Motivo.** En el sistema conviven tres radares de presencia con
+peculiaridades distintas: el ZY-M100-S_2 de producción (PROTO2), el ZY-M100-S_2
+del banco de desarrollo y el WZ-M100 (Wenzhi) recién instalado. El ZY publica
+`radar_sensitivity` y sus marcadores llegan por un conversor externo; el WZ
+publica `sensitivity`, usa otros datapoints para retardo y fading y no tiene
+conversor. Hasta ahora el código asumía un único modelo.
+
+**RF-469 (algoritmo único).** El algoritmo de detección (buffer, transiciones,
+ocupación, luz, calibración) es el mismo para todos los modelos. Solo cambian
+los adaptadores de entrada/salida y los parámetros del hardware.
+
+**RF-470 (catálogo de modelos).** Los modelos se declaran en
+`api/config/radar-models.json`: identidad Zigbee, traducción de nombres,
+límites y rejilla, base sin calibrar, ajustes propios, fiabilidad de la
+distancia, cadencia y peculiaridades. Añadir un modelo es añadir datos, no
+código.
+
+**RF-471 (identificación automática en la primera conexión).** Al recibir la
+primera trama de un radar, el sistema identifica el modelo por fabricante y
+`model_id` del `bridge/devices` de Zigbee2MQTT. Si la identidad señala un único
+modelo, el perfil queda `identified`. Si varias variantes comparten identidad,
+se trabaja con la más conservadora (la que menos confía en la distancia) y el
+perfil queda `provisional`. Si el modelo no está en el catálogo, se usa el
+perfil `generic-dp1` (solo DP1) y el perfil queda `unsupported`.
+
+**RF-472 (sin bloqueo).** La identificación nunca bloquea la ingesta: si falla,
+el dispositivo sigue con su perfil anterior o con el por defecto.
+
+**RF-473 (caracterización).** Un perfil `provisional` se afina con evidencia
+real: cuando hay al menos 20 episodios DP1, la fracción de episodios con DP9
+positiva decide entre las variantes (fiable ≥ 80 %, ninguna ≤ 5 %, dispersa en
+medio). Queda `identified` y `resolved_by=characterization`.
+
+**RF-474 (reconciliación).** Si la identidad publicada cambia (reemparejado,
+firmware distinto), el perfil se vuelve a resolver. Un perfil forzado por el
+operador (`explicit`) no se sobrescribe.
+
+**RF-475 (entrada).** El mapper traduce los nombres del fabricante al
+vocabulario del sistema con el perfil del dispositivo. Los ajustes propios del
+modelo (`interval_time`) se guardan aparte y no entran en la huella de
+configuración.
+
+**RF-476 (salida).** La calibración valida y ajusta los valores a la rejilla
+del modelo y publica los nombres del fabricante. La lista de claves publicables
+sale del catálogo, no de una constante.
+
+**RF-477 (compatibilidad ZY).** El ZY-M100-S_2 conserva exactamente sus
+límites, su rejilla, su base, su conversor y su comportamiento. Los tests
+existentes deben pasar sin modificarse.
+
+**RF-478 (contrato aditivo).** `/radar/status`, `/radar/live` y el wizard
+exponen `profile` (id, etiqueta, rasgos) y `dp_caps` con los límites del
+modelo. Los sliders del panel se ajustan con esos límites.
+
+**RF-479 (rasgos, no modelos).** El dominio no conoce nombres de modelo,
+fabricante ni datapoints. Consume `RadarTraits` (fiabilidad de la distancia,
+tolerancia, cadencia, respaldo DP1, peculiaridades).
+
+**RF-480 (conversores comunes).** Cada modelo tiene su conversor externo, pero
+los dos producen marcadores `p1`/`v1` idénticos. Un test de paridad lo exige.
+
+**Criterios de aceptación.** `RadarModelCatalogTest`,
+`RadarModelMapperTest`, `RadarModelAgnosticDomainTest`,
+`radar-converters-parity.test.js`, ampliaciones de la calibración, BLOCK de
+regresión y regresión completa con 0 fallos. Prueba en la oficina con el
+WZ-M100.

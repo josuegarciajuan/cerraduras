@@ -1685,13 +1685,18 @@ final class SensorWizardController
                         'message' => 'Mide primero el punto interior o el exterior.']);
                 }
                 $settings = $ctx->latestSettings((int) $run['room_id'])['settings'];
+                // F142: la rejilla y los límites salen del modelo del radar.
+                $model = $this->radarModelForRoom((int) $run['room_id']);
+                $params = $model->parameters();
+                $realStep = (float) $params['maximum_range']['step'];
                 $caps = [
-                    'range_min' => (float) ZigbeeRadarCalibrationService::PARAMETERS['maximum_range']['min'],
-                    'range_max' => (float) ZigbeeRadarCalibrationService::PARAMETERS['maximum_range']['max'],
-                    // Paso de ajuste práctico: 0,75 m (múltiplo del paso real 0,15).
-                    'range_step' => 0.75,
-                    'sens_min' => (int) ZigbeeRadarCalibrationService::PARAMETERS['radar_sensitivity']['min'],
-                    'sens_max' => (int) ZigbeeRadarCalibrationService::PARAMETERS['radar_sensitivity']['max'],
+                    'range_min' => (float) $params['maximum_range']['min'],
+                    'range_max' => (float) $params['maximum_range']['max'],
+                    // Paso de ajuste práctico: múltiplo de la rejilla real.
+                    'range_step' => max($realStep, round(0.75 / $realStep) * $realStep),
+                    'sens_min' => (int) $params['radar_sensitivity']['min'],
+                    'sens_max' => (int) $params['radar_sensitivity']['max'],
+                    'grid_m' => $realStep,
                 ];
                 $plan = RadarCalibrationPlanner::plan(
                     (array) ($session['inside']['stats'] ?? []),
@@ -2523,12 +2528,15 @@ final class SensorWizardController
                 $outsidePresent = true;
             }
             $current = $this->latestSettings((int) $run['room_id']);
+            $runParams = $this->radarModelForRoom((int) $run['room_id'])->parameters();
+            $runStep = (float) $runParams['maximum_range']['step'];
             $caps = [
-                'range_min' => (float) ZigbeeRadarCalibrationService::PARAMETERS['maximum_range']['min'],
-                'range_max' => (float) ZigbeeRadarCalibrationService::PARAMETERS['maximum_range']['max'],
-                'range_step' => 0.75,
-                'sens_min' => (int) ZigbeeRadarCalibrationService::PARAMETERS['radar_sensitivity']['min'],
-                'sens_max' => (int) ZigbeeRadarCalibrationService::PARAMETERS['radar_sensitivity']['max'],
+                'range_min' => (float) $runParams['maximum_range']['min'],
+                'range_max' => (float) $runParams['maximum_range']['max'],
+                'range_step' => max($runStep, round(0.75 / $runStep) * $runStep),
+                'sens_min' => (int) $runParams['radar_sensitivity']['min'],
+                'sens_max' => (int) $runParams['radar_sensitivity']['max'],
+                'grid_m' => $runStep,
             ];
             $plan = RadarCalibrationPlanner::plan(
                 (array) ($inside['distance'] ?? []),
@@ -2881,7 +2889,7 @@ final class SensorWizardController
                     $scan,
                     null,
                     $settings,
-                    $this->midpointCapsV3(),
+                    $this->midpointCapsV3((int) ($run['room_id'] ?? 0)),
                     ['inside_present' => true, 'tried' => (array) ($session['candidates'] ?? [])]
                 );
                 $session['calibration'] = $this->calibrationRecordV3($session, $plan, $scan, null);
@@ -3246,7 +3254,7 @@ final class SensorWizardController
                         $this->insideInputV3($session),
                         $this->outsideInputV3($measurement),
                         $settings,
-                        $this->midpointCapsV3(),
+                        $this->midpointCapsV3((int) ($run['room_id'] ?? 0)),
                         ['inside_present' => true, 'tried' => (array) ($session['candidates'] ?? [])]
                     );
                     $session['calibration'] = $this->calibrationRecordV3($session, $plan, $measurement, $measurement);
@@ -3313,7 +3321,7 @@ final class SensorWizardController
                     $this->insideInputV3($session),
                     $this->outsideInputV3($measurement),
                     $settings,
-                    $this->midpointCapsV3(),
+                    $this->midpointCapsV3((int) ($run['room_id'] ?? 0)),
                     ['inside_present' => true, 'outside_present' => true,
                         'tried' => (array) ($session['candidates'] ?? [])]
                 );
@@ -3354,7 +3362,7 @@ final class SensorWizardController
                         [],
                         null,
                         $settings,
-                        $this->midpointCapsV3(),
+                        $this->midpointCapsV3((int) ($run['room_id'] ?? 0)),
                         ['inside_present' => true, 'reentry_failed' => true,
                             'tried' => (array) ($session['candidates'] ?? [])]
                     );
@@ -3624,14 +3632,17 @@ final class SensorWizardController
     }
 
     /** @return array{range_min:float,range_max:float,range_step:float,sens_min:int,sens_max:int,min_separation:float,margin:float,coarse_step:float} */
-    private function midpointCapsV3(): array
+    private function midpointCapsV3(?int $roomId = null): array
     {
+        $params = $roomId !== null
+            ? $this->radarModelForRoom($roomId)->parameters()
+            : ZigbeeRadarCalibrationService::modelForDevice(null)->parameters();
         return [
-            'range_min' => (float) ZigbeeRadarCalibrationService::PARAMETERS['maximum_range']['min'],
-            'range_max' => (float) ZigbeeRadarCalibrationService::PARAMETERS['maximum_range']['max'],
-            'range_step' => 0.15,
-            'sens_min' => (int) ZigbeeRadarCalibrationService::PARAMETERS['radar_sensitivity']['min'],
-            'sens_max' => (int) ZigbeeRadarCalibrationService::PARAMETERS['radar_sensitivity']['max'],
+            'range_min' => (float) $params['maximum_range']['min'],
+            'range_max' => (float) $params['maximum_range']['max'],
+            'range_step' => (float) $params['maximum_range']['step'],
+            'sens_min' => (int) $params['radar_sensitivity']['min'],
+            'sens_max' => (int) $params['radar_sensitivity']['max'],
             // F105: se comparan medias de lecturas coherentes, no extremos.
             'min_separation' => max(0.03, (float) $this->radarPointOptions()['tolerance']),
             'margin' => 0.15,
@@ -5017,6 +5028,26 @@ final class SensorWizardController
         return ['fading_time' => max(0.5, min(1500.0, (float) $raw))];
     }
 
+
+    /**
+     * F142: modelo de radar de la sala (para límites y rejilla).
+     */
+    private function radarModelForRoom(int $roomId): \App\Domain\Radar\RadarModel
+    {
+        $id = $this->radarDeviceIdForRoom($roomId);
+        if ($id === null) {
+            return ZigbeeRadarCalibrationService::modelForDevice(null);
+        }
+        $stmt = $this->pdo()->prepare('SELECT meta_json FROM devices WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $id]);
+        $raw = $stmt->fetchColumn();
+        $meta = json_decode((string) ($raw === false ? '' : $raw), true);
+        return ZigbeeRadarCalibrationService::modelForDevice([
+            'id' => $id,
+            'meta' => is_array($meta) ? $meta : [],
+        ]);
+    }
+
     private function radarDeviceIdForRoom(int $roomId): ?int
     {
         $stmt = $this->pdo()->prepare(
@@ -5158,7 +5189,7 @@ final class SensorWizardController
 
     private function insideOnlyCapsV3(): array
     {
-        $caps = $this->midpointCapsV3();
+        $caps = $this->midpointCapsV3((int) ($run['room_id'] ?? 0));
         $caps['range_min'] = max(
             (float) ZigbeeRadarCalibrationService::BASELINE['minimum_range'],
             (float) $caps['range_min']

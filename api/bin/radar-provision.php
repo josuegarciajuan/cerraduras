@@ -1,0 +1,232 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * bin/radar-provision.php — F142
+ *
+ * Da de alta (o re-da de alta) un radar de presencia Zigbee identificándolo
+ * automáticamente en la primera conexión:
+ *
+ *  1. Lee su identidad del `bridge/devices` retenido del Zigbee2MQTT que
+ *     corresponda (producción por el `.env`, o DEV con `--profile=dev`).
+ *  2. Resuelve el modelo con `RadarProfileResolver` (único → identificado;
+ *     varias variantes → la más conservadora y queda provisional).
+ *  3. Crea/actualiza `devices` (pack de la sala) con `meta_json.radar_profile`,
+ *     `identity` y `mqtt_profile`.
+ *  4. Añade `radar_model` a la entrada del mapa de dispositivos del broker.
+ *
+ * No crea packs, no crea salas, no reinicia servicios. Idempotente.
+ *
+ * Uso:
+ *   php bin/radar-provision.php --room=DEVELOPMENTROOM --ieee=0xa4c1388a2b7269af --dry-run
+ *   php bin/radar-provision.php --room=DEVELOPMENTROOM --ieee=0xa4c1388a2b7269af --apply
+ *   php bin/radar-provision.php --room=PROTO2 --ieee=0xa4c138b2a3c49dbe --apply --profile=zy-m100
+ *     (--profile aquí fuerza el modelo; --mqtt-profile=dev elige broker)
+ */
+
+require __DIR__ . '/../src/Support/Autoload.php';
+
+use App\Domain\Devices\Device;
+use App\Domain\Devices\DeviceRepository;
+use App\Infrastructure\Db\PdoFactory;
+use App\Infrastructure\Radar\RadarModelRegistry;
+use App\Infrastructure\Radar\RadarProfileResolver;
+use App\Infrastructure\Zigbee\DeviceMapFile;
+use App\Infrastructure\Zigbee\ZigbeeMqttProfile;
+use App\Support\Config;
+
+Config::load(__DIR__ . '/../.env');
+
+$opts = [
+    'room' => null,
+    'ieee' => null,
+    'apply' => false,
+    'profile' => null,
+    'mqtt-profile' => null,
+    'map' => null,
+];
+foreach (array_slice($argv, 1) as $arg) {
+    if (preg_match('/^--(room|ieee|profile|mqtt-profile|map)=(.+)$/', $arg, $m) === 1) {
+        $opts[$m[1]] = $m[2];
+    } elseif ($arg === '--apply') {
+        $opts['apply'] = true;
+    } elseif ($arg === '--dry-run') {
+        $opts['apply'] = false;
+    } elseif ($arg === '--help' || $arg === '-h') {
+        echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] [--mqtt-profile=dev|prod] [--apply] [--map=/ruta]\n";
+        exit(0);
+    } else {
+        fwrite(STDERR, "[radar-provision] argumento desconocido: {$arg}\n");
+        exit(2);
+    }
+}
+
+$log = static fn (string $m) => print("[radar-provision] {$m}\n");
+$fail = static function (string $m) use ($log): void {
+    $log('ERROR: ' . $m);
+    exit(1);
+};
+
+$roomCode = (string) ($opts['room'] ?? '');
+$ieee = strtolower((string) ($opts['ieee'] ?? ''));
+if ($roomCode === '' || preg_match('/^0x[0-9a-f]{16}$/', $ieee) !== 1) {
+    $fail('uso: --room=<code> --ieee=<0x...>');
+}
+
+$pdo = PdoFactory::make();
+
+$stmt = $pdo->prepare(
+    'SELECT r.id, r.code, r.pack_id, dp.code AS pack_code
+       FROM rooms r JOIN device_packs dp ON dp.id = r.pack_id
+      WHERE r.code = :c LIMIT 1'
+);
+$stmt->execute([':c' => $roomCode]);
+$room = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+if ($room === null) {
+    $fail('sala no encontrada o sin pack: ' . $roomCode);
+}
+
+$mqttProfile = (string) ($opts['mqtt-profile'] ?? '');
+if ($mqttProfile === '') {
+    $mqttProfile = 'prod';
+}
+if (!in_array($mqttProfile, ['prod', 'dev'], true)) {
+    $fail('--mqtt-profile debe ser prod o dev');
+}
+
+$registry = RadarModelRegistry::default();
+$resolver = new RadarProfileResolver($registry);
+
+// El mapa de cada canal es distinto: producción (config local) vs DEV aislado.
+$mapPath = (string) ($opts['map'] ?? '');
+if ($mapPath === '') {
+    $mapPath = $mqttProfile === 'dev'
+        ? (string) (Config::get('ZIGBEE_DEV_MAP_FILE') ?? '/etc/cerraduras/zigbee-dev-map.json')
+        : (string) (Config::get('ZIGBEE_MQTT_MAP_FILE', 'config/zigbee2mqtt-devices.json') ?? 'config/zigbee2mqtt-devices.json');
+    if ($mapPath !== '' && $mapPath[0] !== '/') {
+        $mapPath = dirname(__DIR__) . '/' . $mapPath;
+    }
+}
+
+// 1) Identidad real del dispositivo en el broker (mensaje retenido
+//    `zigbee2mqtt/bridge/devices`; solo lectura).
+$identity = ['manufacturer' => null, 'model_id' => null, 'software_build_id' => null];
+try {
+    $profileEnv = ZigbeeMqttProfile::envForDevice(['mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null]);
+    $node = (string) (Config::get('ZIGBEE_NODE_BIN', 'node') ?? 'node');
+    $helper = dirname(__DIR__) . '/bin/zigbee-ingress/read-next.js';
+    $process = proc_open(
+        [$node, $helper, 'zigbee2mqtt/bridge/devices', '8'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        dirname(__DIR__),
+        ZigbeeMqttProfile::childEnv($profileEnv)
+    );
+    $raw = '';
+    if (is_resource($process)) {
+        fclose($pipes[0]);
+        $raw = stream_get_contents($pipes[1]) ?: '';
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+    }
+    $devices = json_decode($raw, true);
+    if (is_array($devices)) {
+        foreach ($devices as $entry) {
+            if (!is_array($entry) || strtolower((string) ($entry['ieee_address'] ?? '')) !== $ieee) {
+                continue;
+            }
+            $identity = [
+                'manufacturer' => $entry['manufacturer'] ?? null,
+                'model_id' => $entry['model_id'] ?? null,
+                'software_build_id' => $entry['software_build_id'] ?? null,
+            ];
+            break;
+        }
+    }
+} catch (Throwable $e) {
+    $log('aviso: no se pudo leer bridge/devices (' . $e->getMessage() . '); sigue sin identidad');
+}
+$log('identidad: ' . json_encode($identity, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+$profile = $resolver->resolve($identity, $opts['profile'] !== null ? (string) $opts['profile'] : null);
+$model = $registry->byId((string) $profile['id']) ?? $registry->defaultModel();
+$log('perfil: ' . $profile['id'] . ' (' . $profile['status'] . ', por ' . $profile['resolved_by'] . ')');
+
+// 2) Ficha del dispositivo.
+$repo = new DeviceRepository($pdo);
+$existing = $repo->findByKindAndExternalId(Device::KIND_PRESENCE, $ieee);
+if ($existing !== null && $existing->packId !== null && (int) $existing->packId !== (int) $room['pack_id']) {
+    $fail('el IEEE ' . $ieee . ' ya existe en otro pack (' . $existing->packId . ')');
+}
+if ($existing === null) {
+    $other = $repo->findOneByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE);
+    if ($other !== null) {
+        $fail('el pack ' . $room['pack_code'] . ' ya tiene un radar (device ' . $other->id . '). '
+            . 'Para sustituirlo usa bin/provision-dev-radar.php o retira el anterior.');
+    }
+}
+
+$friendly = 'radar-' . strtolower(str_replace('0x', '', $ieee));
+$label = 'Radar · ' . $room['code'];
+$meta = $existing !== null && is_array($existing->meta) ? $existing->meta : [];
+if ($existing !== null && is_string($meta['friendly_name'] ?? null) && $meta['friendly_name'] !== '') {
+    $friendly = $meta['friendly_name'];
+}
+$meta = array_merge($meta, [
+    'provider' => Device::TRANSPORT_ZIGBEE2MQTT,
+    'model' => $model->family(),
+    'friendly_name' => $friendly,
+    'topic' => 'zigbee2mqtt/' . $friendly,
+    'ieee' => $ieee,
+    'mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null,
+    'identity' => array_merge($identity, ['seen_at' => gmdate('Y-m-d\TH:i:s\Z')]),
+    'radar_profile' => $profile,
+]);
+$log('dispositivo: ' . ($existing === null ? 'crear' : 'actualizar ' . $existing->id) . ' topic ' . $meta['topic']);
+
+$mapEntry = [
+    'external_id' => $ieee,
+    'entities' => [
+        'presence' => [
+            'sensor' => 'PRESENCE',
+            'values' => ['true' => 'PRESENT', 'false' => 'ABSENT'],
+        ],
+    ],
+    'radar_model' => $model->family(),
+    'radar_profile' => $profile['id'],
+];
+
+if (!$opts['apply']) {
+    $log('--dry-run: no se escribe nada.');
+    exit(0);
+}
+
+$pdo->beginTransaction();
+try {
+    if ($existing === null) {
+        $deviceId = $repo->insert((int) $room['pack_id'], Device::KIND_PRESENCE, $ieee, $label, null, $meta);
+    } else {
+        $deviceId = $existing->id;
+        $repo->update($deviceId, ['label' => $existing->label ?? $label]);
+        $repo->updateMeta($deviceId, $meta);
+    }
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $fail('no se pudo guardar el dispositivo: ' . $e->getMessage());
+}
+
+try {
+    $res = DeviceMapFile::upsert($mapPath, (string) $meta['topic'], $mapEntry);
+} catch (Throwable $e) {
+    $fail('dispositivo guardado, pero el mapa falló: ' . $e->getMessage());
+}
+
+$log('OK: dispositivo ' . $deviceId . ' → ' . $meta['topic'] . '; mapa ' . $res['action']);
+$log('Pendiente: reiniciar cerraduras-zigbee-ingress' . ($mqttProfile === 'dev' ? '-dev' : '')
+    . ' y cerraduras-zigbee-spool' . ($mqttProfile === 'dev' ? '-dev' : '') . '.');
+exit(0);
