@@ -1302,6 +1302,11 @@ final class IotSessionService
                         $radarHealth = StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
                     }
                 }
+                error_log('[F142.2] resolve room=' . $roomId
+                    . ' sessionPresence=' . (string) $session->presenceState
+                    . ' presenceForPolicy=' . (string) $presenceForPolicy
+                    . ' radarHealth=' . (string) $radarHealth
+                    . ' signal=' . (isset($radarSignal) ? (string) $radarSignal->signal : '-'));
                 $decision = StandardOccupancyPolicy::resolve([
                     'state' => $session->occupancyState ?? StandardOccupancyPolicy::STATE_VACANT_CONFIRMED,
                     'presence' => $presenceForPolicy,
