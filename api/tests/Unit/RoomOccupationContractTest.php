@@ -104,18 +104,33 @@ c(str_contains($analytics, 'occupations_open') && str_contains($analytics, 'occu
 c(str_contains($analytics, "'occupations' => \$occupations"), 'detalle de sala incluye ocupaciones');
 
 $ui = src('public/panel/assets/panel-v2.js');
-c(str_contains($ui, 'openRoomOccupations'), 'método del drawer');
+c(str_contains($ui, 'openRoomOccupations'), 'método de apertura de ocupaciones');
 c(str_contains($ui, '👥 Ocupaciones'), 'botón en la fila de habitación');
 c(str_contains($ui, 'toggleOccupation'), 'expansión inline');
 c(str_contains($ui, '<video controls preload="none"'), 'reproductor inline');
 c(str_contains($ui, 'renderOccupationDetail'), 'detalle con cronología');
 c(str_contains($ui, 'legacy_events'), 'histórico sin agrupar en UI');
-c(str_contains($ui, "setHash('ro', { room: roomId, occ: 1 })"), 'deep link del drawer');
+c(str_contains($ui, "setHash('ro', { room: roomId, occ: 1 })"), 'deep link de ocupaciones');
 c(!str_contains($ui, 'setInterval(function () { that.loadRoomOccupations'), 'sin polling de ocupaciones');
+c(str_contains($ui, 'occModal'), 'emergente dedicada a pantalla completa');
+c(str_contains($ui, 'closeRoomOccupations'), 'cierre explícito de la emergente');
+c(str_contains($ui, "document.body.classList.add('occ-open')"), 'bloqueo del scroll de fondo');
+c(!str_contains($ui, "this.drawer.content = html;\n      this.drawer.title = 'Ocupaciones"), 'las ocupaciones no usan la capa lateral');
+c(str_contains($ui, 'data-label="Estado"') && str_contains($ui, 'data-label="Acciones"'), 'tabla adaptable por etiquetas');
+
+$html = src('public/panel/index.html');
+c(str_contains($html, 'class="occ-overlay"'), 'overlay fullscreen en el panel');
+c(str_contains($html, 'class="occ-modal"'), 'contenedor fullscreen');
+c(str_contains($html, 'x-show="occModal.show"'), 'visibilidad por estado propio');
+c(str_contains($html, 'closeRoomOccupations()'), 'botón y Escape cierran la emergente');
+c(!str_contains($html, 'x-html="drawer.content"') || str_contains($html, 'drawer-body'), 'se conserva el drawer general para el resto de vistas');
 
 $css = src('public/panel/assets/panel-v2.css');
 c(str_contains($css, '.occ-timeline') && str_contains($css, '.occ-clip'), 'estilos de cronología y clips');
 c(str_contains($css, '@media (max-width: 720px)'), 'clips responsive');
+c(str_contains($css, '.occ-overlay') && str_contains($css, '.occ-modal'), 'estilos de la emergente fullscreen');
+c(str_contains($css, 'body.occ-open{overflow:hidden}'), 'scroll de fondo bloqueado');
+c(str_contains($css, '.occ-table td[data-label]::before'), 'tabla en tarjetas en móvil');
 
 // El contrato no debe reintroducir servicios prohibidos.
 foreach (['RoomOccupationService.php', 'OccupationStatus.php', 'RoomOccupationController.php'] as $file) {

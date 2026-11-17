@@ -1966,10 +1966,12 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Vídeo**: cada evento se correlaciona con su evento de cámara F141; el
   grabador reutiliza clips y añade `MOVEMENT`. Los eventos anteriores sin
   `occupation_id` se muestran como "sin agrupar".
-- **UI**: botón **👥 Ocupaciones** en `/panel → Habitaciones`; drawer en la misma
-  página con abiertas primero, filtros de hoy/7/30/personalizado, estados,
-  origen y "solo con vídeo"; cada fila se expande inline con cronología y
-  reproductores.
+- **UI**: botón **👥 Ocupaciones** en `/panel → Habitaciones`; **emergente a
+  pantalla completa** (no la capa lateral) con ancho completo, abiertas primero,
+  filtros de hoy/7/30/personalizado, estados, origen y "solo con vídeo"; cada
+  fila se expande inline con cronología y reproductores; en móvil la tabla se
+  convierte en tarjetas apiladas. Se cierra con ✕ o `Esc` y bloquea el scroll
+  de fondo.
 - **Límites**: máximo una ocupación activa por sala (restricción de BD),
   idempotencia por `source_key`, escritura best-effort y sin Tuya ni polling.
 - **Verificación**: units F143, BLOCK 110, smoke funcional con dos credenciales,

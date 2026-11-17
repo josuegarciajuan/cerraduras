@@ -92,6 +92,8 @@
     o.eventsLive = false;
     o._eventsTimer = null;
     o.drawer = { show: false, title: '', subtitle: '', content: '', footer: '' };
+    // F143 — ocupaciones físicas en emergente a pantalla completa
+    o.occModal = { show: false, title: '', subtitle: '', content: '' };
     // F141 — cámaras del hotel
     o.hotelCameras = null;
     o.hotelCamerasLoading = false;
@@ -284,6 +286,13 @@
       if (!page || !TITLES[page]) return;
       if (page !== this.p) this.nav(page);
       var q = h.query;
+      if (!(q.room && String(q.occ) === '1') && this.occModal && this.occModal.show) {
+        // Navegar fuera del deep link de ocupaciones cierra la emergente.
+        this.occModal = { show: false, title: '', subtitle: '', content: '' };
+        this.roomOccupationExpanded = null;
+        this.roomOccupationDetail = null;
+        document.body.classList.remove('occ-open');
+      }
       if (q.room && String(q.occ) === '1') this.openRoomOccupations(parseInt(q.room, 10));
       else if (q.room) this.openRoomDrawer(parseInt(q.room, 10));
       else if (q.stay) this.openOccupationDrawer('stay', parseInt(q.stay, 10));
@@ -551,6 +560,12 @@
     o.nav = function (p) {
       this.p = p;
       this.drawer.show = false;
+      if (this.occModal && this.occModal.show) {
+        this.occModal = { show: false, title: '', subtitle: '', content: '' };
+        this.roomOccupationExpanded = null;
+        this.roomOccupationDetail = null;
+        document.body.classList.remove('occ-open');
+      }
       this.sidebarOpen = false;
       if (this._eventsTimer) { clearInterval(this._eventsTimer); this._eventsTimer = null; }
       if (p !== 'ev') this.eventsLive = false;
@@ -1239,15 +1254,30 @@
       this.roomOccupationDetail = null;
       this.roomOccupationCursor = null;
       this.roomOccupations = null;
+      this.roomOccupationError = null;
       this.setHash('ro', { room: roomId, occ: 1 });
-      this.drawer = {
+      this.occModal = {
         show: true,
         title: 'Ocupaciones · ' + (room ? room.code : ('sala #' + roomId)),
         subtitle: 'Episodios físicos de la habitación',
-        content: '<div class="skeleton skeleton-card"></div>',
-        footer: '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
+        content: '<div class="skeleton skeleton-card"></div>'
       };
+      document.body.classList.add('occ-open');
       await this.loadRoomOccupations(false);
+    };
+
+    o.closeRoomOccupations = function () {
+      this.occModal = { show: false, title: '', subtitle: '', content: '' };
+      this.roomOccupationExpanded = null;
+      this.roomOccupationDetail = null;
+      this.roomOccupations = null;
+      this.roomOccupationCursor = null;
+      document.body.classList.remove('occ-open');
+      if (this.parseHash().query.occ) {
+        // Volver al listado, sin abrir la ficha de la sala: cerrar ocupaciones
+        // no debe encadenar otra capa.
+        this.setHash('ro', {});
+      }
     };
 
     o.occupationStatusLabel = function (status) {
@@ -1314,7 +1344,7 @@
       if (!append) {
         this.roomOccupationCursor = null;
       }
-      this.renderRoomOccupationsDrawer();
+      this.renderRoomOccupations();
       try {
         var d = await this.api(this.roomOccupationQuery(append));
         var items = (d && d.items) || [];
@@ -1327,7 +1357,7 @@
         this.roomOccupationError = e.message;
       } finally {
         this.roomOccupationLoading = false;
-        this.renderRoomOccupationsDrawer();
+        this.renderRoomOccupations();
       }
     };
 
@@ -1336,8 +1366,8 @@
       this.loadRoomOccupations(false);
     };
 
-    o.renderRoomOccupationsDrawer = function () {
-      if (!this.drawer.show) return;
+    o.renderRoomOccupations = function () {
+      if (!this.occModal.show) return;
       var items = this.roomOccupations || [];
       var open = items.filter(function (x) { return x.open; }).length;
       var done = items.filter(function (x) { return x.status === 'COMPLETED'; }).length;
@@ -1366,33 +1396,34 @@
         var people = (it.participant_labels || []).length
           ? it.participant_labels.map(function (x) { return F.escape(x); }).join(' · ')
           : '<span class="muted">—</span>';
-        var video = it.video && it.video.saved > 0
+        var videoChip = it.video && it.video.saved > 0
           ? '<span class="entity-chip">▶ ' + it.video.saved + ' clip' + (it.video.saved === 1 ? '' : 's') + '</span>'
           : (it.video && it.video.state === 'PENDING'
             ? '<span class="badge badge-soft">Grabando</span>'
             : '<span class="muted small">Sin vídeo</span>');
+        var thumb = it.video && it.video.poster_url
+          ? '<img class="occ-thumb" src="' + it.video.poster_url + '" alt="Póster de la ocupación ' + it.id + '" loading="lazy">'
+          : '';
+        var video = '<div class="occ-video-cell">' + thumb + '<div>' + videoChip + '</div></div>';
         var flags = (it.attention || []).map(function (x) {
           var label = { entry_not_confirmed: 'Sin entrada', manual_close: 'Cierre manual', uncertain: 'Incierta', no_camera: 'Sin cámara' }[x] || x;
           return '<span class="badge badge-soft">' + F.escape(label) + '</span>';
         }).join(' ');
         var detail = '';
         if (expanded) {
-          detail = '<tr class="occupation-detail-row"><td colspan="9">' + this.renderOccupationDetail(it) + '</td></tr>';
+          detail = '<tr class="occupation-detail-row"><td colspan="8">' + this.renderOccupationDetail(it) + '</td></tr>';
         }
         return '<tr class="' + (expanded ? 'occupation-row-open' : '') + '">'
-          + '<td><button class="link-cell" @click="toggleOccupation(' + it.id + ')"><strong>' + status + '</strong></button>'
+          + '<td data-label="Estado"><button class="link-cell" @click="toggleOccupation(' + it.id + ')"><strong>' + status + '</strong></button>'
           + (flags ? '<div class="small" style="margin-top:4px">' + flags + '</div>' : '')
           + '<div class="small muted">' + F.escape(this.occupationOriginLabel(it.origin)) + ' · #' + it.id + '</div></td>'
-          + '<td class="small">' + F.dateTime(it.opened_at) + '</td>'
-          + '<td class="small">' + (it.closed_at ? F.dateTime(it.closed_at) : '<span class="badge badge-live"><i></i>Abierta</span>') + '</td>'
-          + '<td>' + F.seconds(it.duration_seconds) + '</td>'
-          + '<td class="small">' + people + '</td>'
-          + '<td class="small">' + (it.counts.entries || 0) + ' entradas<div class="small muted">' + (it.counts.movements || 0) + ' movimientos</div></td>'
-          + '<td>' + video + '</td>'
-          + '<td>' + (it.video && it.video.poster_url
-            ? '<img class="occ-thumb" src="' + it.video.poster_url + '" alt="Póster de la ocupación ' + it.id + '" loading="lazy">'
-            : '<span class="muted small">—</span>') + '</td>'
-          + '<td><button class="btn btn-o btn-sm" @click="toggleOccupation(' + it.id + ')" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + (expanded ? 'Contraer' : 'Ver eventos y vídeos') + '</button></td>'
+          + '<td data-label="Inicio" class="small">' + F.dateTime(it.opened_at) + '</td>'
+          + '<td data-label="Fin" class="small">' + (it.closed_at ? F.dateTime(it.closed_at) : '<span class="badge badge-live"><i></i>Abierta</span>') + '</td>'
+          + '<td data-label="Duración">' + F.seconds(it.duration_seconds) + '</td>'
+          + '<td data-label="Participantes" class="small">' + people + '</td>'
+          + '<td data-label="Actividad" class="small">' + (it.counts.entries || 0) + ' entradas<div class="small muted">' + (it.counts.movements || 0) + ' movimientos</div></td>'
+          + '<td data-label="Vídeo">' + video + '</td>'
+          + '<td data-label="Acciones"><button class="btn btn-o btn-sm" @click="toggleOccupation(' + it.id + ')" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + (expanded ? 'Contraer' : 'Ver eventos y vídeos') + '</button></td>'
           + '</tr>' + detail;
       }.bind(this)).join('');
 
@@ -1415,34 +1446,34 @@
         + '</div>'
         + (this.roomOccupationError ? '<div class="form-error" style="margin-bottom:8px">' + F.escape(this.roomOccupationError) + '</div>' : '')
         + '<div class="card"><div class="card-head"><h3>Episodios físicos</h3><p>Abiertas primero · una estancia puede contener varias ocupaciones</p></div><div class="card-body">'
-        + this.v2Table(['Estado', 'Inicio', 'Fin', 'Duración', 'Participantes', 'Actividad', 'Vídeo', '', ''], rows,
-            this.roomOccupationLoading ? 'Cargando ocupaciones…' : 'Sin ocupaciones en el periodo')
+        + '<div class="occ-table">' + this.v2Table(['Estado', 'Inicio', 'Fin', 'Duración', 'Participantes', 'Actividad', 'Vídeo', 'Acciones'], rows,
+            this.roomOccupationLoading ? 'Cargando ocupaciones…' : 'Sin ocupaciones en el periodo') + '</div>'
         + (this.roomOccupationCursor
-          ? '<div class="row-actions" style="margin-top:10px"><button class="btn btn-o btn-sm" @click="loadRoomOccupations(true)">Cargar más</button></div>'
+          ? '<div class="row-actions is-mobile" style="margin-top:10px"><button class="btn btn-o btn-sm" @click="loadRoomOccupations(true)">Cargar más</button></div>'
           : '')
         + '</div></div>';
-      this.drawer.content = html;
-      this.drawer.title = 'Ocupaciones · ' + this.roomCodeById(this.roomOccupationRoomId);
-      this.drawer.subtitle = items.length + ' episodio(s) · ' + open + ' abierta(s)';
+      this.occModal.content = html;
+      this.occModal.title = 'Ocupaciones · ' + this.roomCodeById(this.roomOccupationRoomId);
+      this.occModal.subtitle = items.length + ' episodio(s) · ' + open + ' abierta(s)';
     };
 
     o.toggleOccupation = async function (id) {
       if (Number(this.roomOccupationExpanded) === Number(id)) {
         this.roomOccupationExpanded = null;
         this.roomOccupationDetail = null;
-        this.renderRoomOccupationsDrawer();
+        this.renderRoomOccupations();
         return;
       }
       this.roomOccupationExpanded = id;
       this.roomOccupationDetail = { loading: true };
-      this.renderRoomOccupationsDrawer();
+      this.renderRoomOccupations();
       try {
         var d = await this.api('/api/v1/room-occupations/' + id);
         this.roomOccupationDetail = (d && d.occupation) || { error: 'Sin datos' };
       } catch (e) {
         this.roomOccupationDetail = { error: e.message };
       } finally {
-        this.renderRoomOccupationsDrawer();
+        this.renderRoomOccupations();
       }
     };
 
@@ -1469,7 +1500,7 @@
           + (clips ? '<div class="occ-clips">' + clips + '</div>' : '') + '</li>';
       }).join('');
       return '<div class="occ-detail">'
-        + '<div class="row-actions" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + people + '</div>'
+        + '<div class="row-actions is-mobile" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + people + '</div>'
         + '<div class="small muted" style="margin-bottom:8px">'
         + 'Duración: ' + F.seconds(d.duration_seconds) + ' · Origen: ' + F.escape(this.occupationOriginLabel(d.origin))
         + (d.confirmed_at ? ' · Confirmada: ' + F.dateTime(d.confirmed_at) : '')
@@ -1868,7 +1899,7 @@
         + this.v2Table(['Fecha', 'Tipo', 'Resultado', 'Motivo'], accesses, 'Sin accesos') + '</div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Ocupaciones físicas</h3><p>Episodios de uso de la sala</p></div><div class="card-body">'
         + this.v2Table(['Estado', 'Inicio', 'Fin', 'Participantes', 'Entradas'], occupations, 'Sin ocupaciones en el periodo')
-        + '<div class="row-actions" style="margin-top:8px"><button class="btn btn-o btn-sm" @click="openRoomOccupations(' + r.id + ')">Ver todas con vídeos</button></div></div></div>'
+        + '<div class="row-actions is-mobile" style="margin-top:8px"><button class="btn btn-o btn-sm" @click="openRoomOccupations(' + r.id + ')">Ver todas con vídeos</button></div></div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Estancias</h3></div><div class="card-body">'
         + this.v2Table(['ID', 'Estado', 'Duración', 'Reservada', 'Cerrada'], stays, 'Sin estancias') + '</div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Visitas de almacén</h3></div><div class="card-body">'

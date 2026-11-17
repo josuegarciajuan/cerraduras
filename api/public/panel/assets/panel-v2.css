@@ -251,6 +251,30 @@ tr:hover td{background:#f7f9fd}
 .drawer-foot{padding:12px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
 @keyframes drawerIn{from{transform:translateX(30px);opacity:.6}to{transform:translateX(0);opacity:1}}
 
+/* ── F143: ocupaciones a pantalla completa ─────────────────────────── */
+body.occ-open{overflow:hidden}
+.occ-overlay{position:fixed;inset:0;background:rgba(16,24,40,.45);z-index:140;display:flex;align-items:center;justify-content:center;padding:16px}
+.occ-modal{width:min(1560px,100%);height:100%;max-height:calc(100vh - 32px);background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 30px 80px rgba(16,24,40,.25);display:flex;flex-direction:column;overflow:hidden;animation:occIn .2s cubic-bezier(.2,.8,.2,1)}
+.occ-modal-head{display:flex;align-items:flex-start;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border);background:#fff;flex:0 0 auto}
+.occ-modal-head h2{font-size:18px;letter-spacing:-.3px}
+.occ-modal-head p{font-size:12px;color:var(--dim);margin-top:2px}
+.occ-modal-body{padding:16px 20px 28px;overflow:auto;flex:1;min-height:0;overscroll-behavior:contain}
+.occ-modal-body .table-wrap{overflow-x:auto}
+@keyframes occIn{from{transform:translateY(14px) scale(.995);opacity:.5}to{transform:none;opacity:1}}
+@media (max-width:720px){
+  .occ-overlay{padding:0}
+  .occ-modal{max-height:none;border-radius:0;border:0}
+  .occ-modal-body{padding:12px 12px 24px}
+  .occ-table table,.occ-table thead,.occ-table tbody,.occ-table tr,.occ-table td{display:block;width:100%}
+  .occ-table thead{display:none}
+  .occ-table tr{border:1px solid var(--border);border-radius:10px;margin-bottom:10px;padding:8px 10px;background:#fff}
+  .occ-table td{border:0;padding:4px 0}
+  .occ-table td[data-label]::before{content:attr(data-label);display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--dim);margin-bottom:2px}
+  .occ-table tr.occupation-detail-row{border:0;padding:0;margin:0 0 12px}
+  .occ-table tr.occupation-detail-row>td{padding:0}
+  .occ-table .occ-thumb{width:72px;height:44px}
+}
+
 /* ── Misc ───────────────────────────────────────────────────────────── */
 .empty{border-radius:14px;border:1px dashed #d6dde9;background:#fbfcfe;padding:52px 20px}
 .empty h2{font-size:15px}
@@ -347,6 +371,7 @@ tr:hover td{background:#f7f9fd}
 
 /* F143 — ocupaciones físicas */
 .occ-thumb { width: 54px; height: 34px; object-fit: cover; border-radius: 4px; display: block; }
+.occ-video-cell { display: flex; align-items: center; gap: 8px; }
 .occupation-row-open > td { background: rgba(37,99,235,.04); }
 .occupation-detail-row > td { background: #f8fafc; padding: 0; }
 .occ-detail { padding: 12px 14px; border-left: 3px solid #2563eb; }
@@ -364,4 +389,5 @@ tr:hover td{background:#f7f9fd}
 @media (max-width: 720px) {
   .occ-clip { width: 100%; }
   .occ-thumb { display: none; }
+  .occ-table .occ-thumb { display: block; }
 }

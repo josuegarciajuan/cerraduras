@@ -12307,3 +12307,10 @@ pendientes.
       salida, reentrada, pipeline caído) con el radar de la sala 201.
 - [ ] TSK-F142.1-20: activación `enforce` acotada a la sala 201 y smoke de
       PROTO2; rollback a `off` verificado.
+
+## F143.1 — Tareas
+
+- TSK-F143.1-01: estado `occModal` y apertura/cierre independientes del drawer.
+- TSK-F143.1-02: overlay y panel fullscreen accesibles en `/panel`.
+- TSK-F143.1-03: tabla adaptable a tarjetas y bloqueo del scroll de fondo.
+- TSK-F143.1-04: ampliar `RoomOccupationContractTest` con las nuevas marcas de UI.

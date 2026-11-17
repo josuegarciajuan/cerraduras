@@ -28043,3 +28043,13 @@ la misma página, resume cada fila y expande cronología y vídeos inline.
 
 **Histórico.** Los eventos F141 con `occupation_id NULL` no se reasignan; se
 devuelven en `legacy_events` claramente separados.
+
+## F143.1 — Emergente a pantalla completa
+
+La vista de ocupaciones usa un contenedor propio (`occModal`) con overlay
+`fixed` y un panel de hasta 1560 px de ancho y el alto del viewport menos 32 px.
+La capa lateral (`drawer`) queda para el resto de fichas del panel. El deep link
+`#ro?room=X&occ=1` abre la emergente; navegar a otra página o quitar `occ` la
+cierra y retira `body.occ-open`. En anchos ≤720 px el panel ocupa toda la
+pantalla y la tabla se transforma en tarjetas con pseudo-etiquetas
+(`td[data-label]::before`).
