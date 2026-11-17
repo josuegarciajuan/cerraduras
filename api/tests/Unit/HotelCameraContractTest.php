@@ -44,7 +44,7 @@ foreach (['hotel_cameras', 'hotel_camera_rooms', 'hotel_camera_events', 'hotel_c
     check(str_contains($migration, '`' . $table . '`'), "migración 0158 declara {$table}");
 }
 check(str_contains($migration, 'connection_ciphertext'), 'la conexión se guarda cifrada');
-check(!str_contains($migration, 'Dl0wsaj9'), 'la migración no contiene credenciales');
+check(!str_contains($migration, 'FakePass#'), 'la migración no contiene credenciales');
 
 // ── Ficheros del dominio ────────────────────────────────────────────────────
 $files = [

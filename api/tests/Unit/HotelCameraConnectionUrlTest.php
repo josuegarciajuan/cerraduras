@@ -79,9 +79,9 @@ same('enmascarado conserva host', true, str_contains($masked, '80.28.208.122'));
 same('enmascarado conserva canal', true, str_contains($masked, 'channel=13'));
 same('enmascarado sin credenciales', true, str_contains($masked, '***:***@'));
 
-$built = CameraConnectionUrl::realmonitor('80.28.208.122', 556, 'admin', 'Dl0wsaj9#', 13, 0);
-same('realmonitor codifica # como %23', true, str_contains($built, 'Dl0wsaj9%23'));
-same('realmonitor no deja # crudo', false, str_contains($built, 'Dl0wsaj9#'));
+$built = CameraConnectionUrl::realmonitor('80.28.208.122', 556, 'admin', 'FakePass#7', 13, 0);
+same('realmonitor codifica # como %23', true, str_contains($built, 'FakePass%237'));
+same('realmonitor no deja # crudo', false, str_contains($built, 'FakePass#7'));
 same('realmonitor canal 13', true, str_contains($built, 'channel=13'));
 same('realmonitor subtipo 0', true, str_contains($built, 'subtype=0'));
 same('realmonitor puerto 556', true, str_contains($built, ':556/'));

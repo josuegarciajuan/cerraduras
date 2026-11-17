@@ -168,6 +168,13 @@ final class WorkerQrService
             }
         }
 
+        // F141: ENTRADA por QR maestro. Se registra antes de abrir; best-effort.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $roomId,
+            'MASTER_QR',
+            $correlationId
+        );
+
         // 7. Open the lock
         $gateway   = LockGatewayFactory::make($room);
         $openResult = $gateway->open($roomId);
@@ -222,13 +229,6 @@ final class WorkerQrService
                 error_log('[WorkerQrService] Warehouse recording failed (best-effort): ' . $e->getMessage());
             }
         }
-
-        // F141: ENTRADA por QR maestro (best-effort, no bloquea la apertura).
-        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
-            $roomId,
-            'MASTER_QR',
-            $correlationId
-        );
 
         return [
             'ok'                 => true,

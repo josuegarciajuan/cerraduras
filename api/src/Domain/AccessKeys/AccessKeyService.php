@@ -717,6 +717,15 @@ final class AccessKeyService
             }
         }
 
+        // F141: ENTRADA por llave. Se registra antes de abrir el cerrojo, así que
+        // un fallo de apertura no pierde la evidencia. Una llave denegada nunca
+        // llega aquí.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $room->id,
+            $credentialType === 'NFC' ? 'NFC' : 'KEY_QR',
+            $correlationId
+        );
+
         $openResult = $gateway->open($room->id);
         $gwProvider = $this->normaliseProvider((string) ($openResult['provider'] ?? $provider));
 
@@ -765,14 +774,6 @@ final class AccessKeyService
             'correlation_id'    => $correlationId,
             'worker_session_id' => $workerSessionId,
         ]);
-
-        // F141: ENTRADA por llave. Se graba aunque el cerrojo falle; una llave
-        // denegada nunca llega aquí.
-        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
-            $room->id,
-            $credentialType === 'NFC' ? 'NFC' : 'KEY_QR',
-            $correlationId
-        );
 
         $meta = [
             'device_id' => $deviceId,

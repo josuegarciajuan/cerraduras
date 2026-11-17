@@ -377,6 +377,15 @@ final class QrValidateService
             ['device_id' => $deviceId, 'jti' => $jti]
         );
 
+        // F141: evidencia de ENTRADA por credencial aceptada. Se registra antes
+        // de abrir el cerrojo: un fallo de apertura no debe perder la evidencia
+        // del escaneo válido.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $tokenRoomId,
+            'RESERVATION_QR',
+            $correlationId
+        );
+
         // Open the lock
         $gatewayResult = $this->lockGateway->open($tokenRoomId);
         $provider      = $gatewayResult['provider'];
@@ -403,14 +412,6 @@ final class QrValidateService
             $gatewayResult['error'],
             $correlationId,
             ['device_id' => $deviceId, 'jti' => $jti]
-        );
-
-        // F141: evidencia de ENTRADA por credencial aceptada. Se registra aunque
-        // el cerrojo haya fallado: el escaneo válido es el hecho a documentar.
-        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
-            $tokenRoomId,
-            'RESERVATION_QR',
-            $correlationId
         );
 
         // Note: IoT session door_state is no longer faked here (F28).
