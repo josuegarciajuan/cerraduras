@@ -169,12 +169,15 @@ final class WorkerQrService
         }
 
         // F143: ocupación física por credencial aceptada.
-        $occupation = \App\Domain\RoomOccupations\RoomOccupationService::credentialSafe(
-            $roomId,
-            'MASTER_QR',
-            $correlationId,
-            ['worker_id' => $workerId, 'worker_name' => $worker->name]
-        );
+        $occupation = ['occupation_id' => null, 'event_id' => null];
+        if (strtoupper($provider) !== 'SIMULATED') {
+            $occupation = \App\Domain\RoomOccupations\RoomOccupationService::credentialSafe(
+                $roomId,
+                'MASTER_QR',
+                $correlationId,
+                ['worker_id' => $workerId, 'worker_name' => $worker->name]
+            );
+        }
 
         // F141: ENTRADA por QR maestro. Se registra antes de abrir; best-effort.
         \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(

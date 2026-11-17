@@ -1055,10 +1055,14 @@ final class IotSessionService
         $previousOcc = (string) ($result['previous_occupancy_state'] ?? '');
         $currentOcc = (string) ($session->occupancyState ?? '');
         $evtUtc = $event !== [] ? $this->isoToMysqlUtc((string) ($event['occurred_at'] ?? '')) : Clock::nowUtc()->format('Y-m-d H:i:s.v');
+        // Los eventos SIMULATED son de test/demo: no deben contaminar el
+        // histórico real de ocupaciones (aunque sí mantienen F141).
+        $simulated = $rawEvent !== null
+            && strtoupper((string) $rawEvent->provider) === PresenceEvent::PROVIDER_SIMULATED;
 
         $sensor = strtoupper((string) ($event['sensor'] ?? ''));
         $value = strtoupper((string) ($event['value'] ?? ''));
-        if ($sensor === PresenceEvent::SENSOR_PROXIMITY && $value === PresenceEvent::VALUE_OPEN && $rawEvent !== null) {
+        if (!$simulated && $sensor === PresenceEvent::SENSOR_PROXIMITY && $value === PresenceEvent::VALUE_OPEN && $rawEvent !== null) {
             $movement = \App\Domain\RoomOccupations\RoomOccupationService::doorMovementSafe(
                 $room->id,
                 $evtUtc,
@@ -1074,9 +1078,10 @@ final class IotSessionService
             );
         }
 
-        if (($result['confirmed_entry'] ?? false)
-            || ($currentOcc === StandardOccupancyPolicy::STATE_OCCUPIED
-                && $previousOcc !== StandardOccupancyPolicy::STATE_OCCUPIED)
+        if (!$simulated
+            && (($result['confirmed_entry'] ?? false)
+                || ($currentOcc === StandardOccupancyPolicy::STATE_OCCUPIED
+                    && $previousOcc !== StandardOccupancyPolicy::STATE_OCCUPIED))
         ) {
             \App\Domain\RoomOccupations\RoomOccupationService::occupancyConfirmedSafe(
                 $room->id,
@@ -1089,12 +1094,14 @@ final class IotSessionService
         $hotelActions = \App\Domain\HotelCameras\HotelCameraExitTransition::actionsFor($previousOcc, $currentOcc);
         if ($hotelActions !== []) {
             $occIds = ['occupation_id' => null, 'event_id' => null];
-            if (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_START, $hotelActions, true)) {
-                $occIds = $this->occupationVacancyStart($room->id, $cycleKey, $evtUtc);
-            } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CONFIRM, $hotelActions, true)) {
-                $this->occupationVacancyConfirmed($room->id, $cycleKey, $evtUtc);
-            } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CANCEL, $hotelActions, true)) {
-                $this->occupationVacancyCancelled($room->id, $cycleKey, $evtUtc);
+            if (!$simulated) {
+                if (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_START, $hotelActions, true)) {
+                    $occIds = $this->occupationVacancyStart($room->id, $cycleKey, $evtUtc);
+                } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CONFIRM, $hotelActions, true)) {
+                    $this->occupationVacancyConfirmed($room->id, $cycleKey, $evtUtc);
+                } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CANCEL, $hotelActions, true)) {
+                    $this->occupationVacancyCancelled($room->id, $cycleKey, $evtUtc);
+                }
             }
             \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
                 $room->id,

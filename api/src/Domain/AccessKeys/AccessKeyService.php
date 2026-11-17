@@ -721,7 +721,9 @@ final class AccessKeyService
         // atribuye a una persona concreta.
         $ownerWorker = !empty($key['worker_id']) ? $this->workers->findById((int) $key['worker_id']) : null;
         $ownerRole = !empty($key['role_id']) ? $this->roles->findById((int) $key['role_id']) : null;
-        $occupation = \App\Domain\RoomOccupations\RoomOccupationService::credentialSafe(
+        $occupation = ['occupation_id' => null, 'event_id' => null];
+        if (strtoupper($provider) !== 'SIMULATED') {
+            $occupation = \App\Domain\RoomOccupations\RoomOccupationService::credentialSafe(
             $room->id,
             $credentialType === 'NFC' ? 'NFC' : 'KEY_QR',
             $correlationId,
@@ -733,7 +735,8 @@ final class AccessKeyService
                 'access_key_id' => $key['id'] ?? null,
                 'key_label' => $key['label'] ?? null,
             ]
-        );
+            );
+        }
 
         // F141: ENTRADA por llave. Se registra antes de abrir el cerrojo, así que
         // un fallo de apertura no pierde la evidencia. Una llave denegada nunca

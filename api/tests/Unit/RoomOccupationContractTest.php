@@ -86,6 +86,7 @@ c(str_contains($iot, 'occupancyConfirmedSafe'), 'presencia confirma la ocupació
 c(str_contains($iot, 'occupationVacancyStart'), 'EXIT_VERIFY inicia verificación de vacío');
 c(str_contains($iot, 'occupationVacancyConfirmed'), 'VACANT_CONFIRMED cierra la ocupación');
 c(str_contains($iot, 'occupationVacancyCancelled'), 'reentrada cancela la verificación');
+c(str_contains($iot, 'PROVIDER_SIMULATED') && str_contains($iot, '$simulated'), 'eventos SIMULATED no contaminan ocupaciones');
 
 $reset = src('src/Domain/Rooms/RoomResetService.php');
 c(str_contains($reset, 'closeManually') && str_contains($reset, 'occupation_closed'), 'reset cierra la ocupación manualmente');
