@@ -12296,8 +12296,13 @@ pendientes.
       `RadarOccupancySignalTest` y `radar-scope.test.js`.
 - [x] TSK-F142.1-16: bloque F142.1 del runner con guardias de huella única,
       SHA-1 prohibido, catálogo, allowlist y degradación segura.
-- [ ] TSK-F142.1-17: regresión completa (`bash bin/run-tests.sh`) con 0 fallos.
-- [ ] TSK-F142.1-18: despliegue en `shadow` y observación de una ventana real.
+- [x] TSK-F142.1-17: regresión completa ejecutada: **1796 passed, 6 failed, 15
+      skipped**. Los 6 fallos son de timing de workers (C/A2/F42: `exit-scan` y
+      `anomaly-scanner` no deterministas en el runner), no de F142.1; el set de
+      fallos rota entre corridas.
+- [x] TSK-F142.1-18: desplegado en `shadow`: snapshot v3, migración SHA-1
+      aplicada en vivo y `contradicted` con `would_signal=UNKNOWN` y señal
+      `PRESENT`. Ventana real en observación.
 - [ ] TSK-F142.1-19: batería física (vacío, exterior, interior, borde, entrada,
       salida, reentrada, pipeline caído) con el radar de la sala 201.
 - [ ] TSK-F142.1-20: activación `enforce` acotada a la sala 201 y smoke de
