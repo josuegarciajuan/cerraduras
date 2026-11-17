@@ -14971,3 +14971,15 @@ hasta que vuelve a quedar completamente vacía.
 **Criterios de aceptación.** Units `RoomOccupationStatusTest`,
 `OccupationParticipantResolverTest`, `RoomOccupationContractTest`, BLOCK 110 y
 smoke funcional con credencial, participantes, movimiento, vacío y reentrada.
+
+## F143.1 — Ocupaciones en emergente a pantalla completa (RF-511)
+
+- RF-511. La subsección de ocupaciones se abre en una **emergente a pantalla
+  completa**, no en la capa lateral, para que la tabla y los reproductores usen
+  todo el ancho disponible sin scroll horizontal incómodo.
+- RF-511.1. La emergente conserva la página de Habitaciones detrás, se cierra
+  con el botón ✕ o `Esc`, bloquea el scroll del fondo y mantiene el deep link
+  `#ro?room=X&occ=1`.
+- RF-511.2. En móvil la tabla se presenta como tarjetas apiladas con etiquetas
+  de columna.
+- RF-511.3. Sin cambios de contrato, datos ni backend.

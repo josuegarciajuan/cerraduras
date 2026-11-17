@@ -269,6 +269,15 @@ tr:hover td{background:rgba(108,142,224,.05)}
     <div class="drawer-foot" x-html="drawer.footer"></div>
   </aside>
 </div>
+<div x-show="occModal.show" class="occ-overlay" x-cloak @keydown.escape.window="closeRoomOccupations()">
+  <section class="occ-modal" role="dialog" aria-modal="true" :aria-label="occModal.title">
+    <header class="occ-modal-head">
+      <div style="flex:1"><h2 x-text="occModal.title"></h2><p x-text="occModal.subtitle"></p></div>
+      <button class="icon-btn" @click="closeRoomOccupations()" aria-label="Cerrar ocupaciones">✕</button>
+    </header>
+    <div class="occ-modal-body" x-html="occModal.content"></div>
+  </section>
+</div>
 
 <script>
 function crm(){return{

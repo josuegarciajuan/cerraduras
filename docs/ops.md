@@ -539,9 +539,10 @@ por `{id}`. El controlador resuelve la sala con un único `resolveRoomId()`.
 
 ## F143 — Ocupaciones físicas por habitación
 
-- **Lectura**: `/panel → Habitaciones → 👥 Ocupaciones`. El drawer lista las
-  ocupaciones abiertas y las cerradas del día; los filtros permiten 7 días,
-  30 días o un intervalo personalizado.
+- **Lectura**: `/panel → Habitaciones → 👥 Ocupaciones`. Abre una **emergente a
+  pantalla completa** con las ocupaciones abiertas y las cerradas del día; los
+  filtros permiten 7 días, 30 días o un intervalo personalizado. Se cierra con
+  ✕ o `Esc`. En móvil la tabla se muestra como tarjetas apiladas.
 - **API**: `GET /api/v1/rooms/{id}/occupations` y
   `GET /api/v1/room-occupations/{id}`. Requieren `rooms:read`; los vídeos
   conservan `audit:read` de F141.
