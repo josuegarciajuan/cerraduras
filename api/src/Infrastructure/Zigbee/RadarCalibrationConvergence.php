@@ -266,7 +266,9 @@ final class RadarCalibrationConvergence
             ];
         }
         // F142: la validez del informe depende de la rejilla de SU modelo.
-        $model = ZigbeeRadarCalibrationService::modelForDevice(['id' => $deviceId, 'external_id' => $externalId, 'meta' => $meta]);
+        // `statusFor()` no recibe id/external_id: el modelo se resuelve por
+        // `meta.radar_profile`. Referenciarlos generaba un warning por lectura.
+        $model = ZigbeeRadarCalibrationService::modelForDevice(['meta' => $meta]);
         $invalidReason = $reported === []
             ? null : ZigbeeRadarCalibrationService::settingsInvalidReason($reported, $model);
         if ($invalidReason !== null) {
