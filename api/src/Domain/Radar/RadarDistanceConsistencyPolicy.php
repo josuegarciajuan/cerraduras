@@ -35,6 +35,7 @@ final class RadarDistanceConsistencyPolicy
         'inside_grace_s' => 3,
         'authority' => RadarDistanceConsistencyResult::AUTHORITY_UNKNOWN,
         'median_samples' => 5,
+        'median_max_age_s' => 8,
     ];
 
     /**
@@ -42,7 +43,7 @@ final class RadarDistanceConsistencyPolicy
      * desactiva la política entera: nunca se aplican umbrales a medias.
      *
      * @param array<string,mixed>|null $raw
-     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int,authority:string,median_samples:int}
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int,authority:string,median_samples:int,median_max_age_s:int}
      */
     public static function normalizeConfig(?array $raw): array
     {
@@ -77,6 +78,7 @@ final class RadarDistanceConsistencyPolicy
         $grace = $int($raw['inside_grace_s'] ?? null, 0, 30, (int) $cfg['inside_grace_s']);
         $authority = self::normalizeAuthority($raw['authority'] ?? null);
         $medianSamples = $int($raw['median_samples'] ?? null, 3, 9, (int) $cfg['median_samples']);
+        $medianMaxAge = $int($raw['median_max_age_s'] ?? null, 2, 30, (int) $cfg['median_max_age_s']);
 
         return [
             'enabled' => $enabled,
@@ -87,6 +89,7 @@ final class RadarDistanceConsistencyPolicy
             'inside_grace_s' => $grace,
             'authority' => $authority,
             'median_samples' => $medianSamples,
+            'median_max_age_s' => $medianMaxAge,
         ];
     }
 
@@ -234,11 +237,69 @@ final class RadarDistanceConsistencyPolicy
 
         // F142.3: mediana de los últimos ecos. Un pico aislado no cambia la
         // decisión; solo una mayoría de lecturas fuera la sostiene.
+        $authoritative = $cfg['authority'] === RadarDistanceConsistencyResult::AUTHORITY_ABSENT;
         [$medianDistance, $medianOutside] = self::medianOutside(
             $samples,
             (int) $cfg['median_samples'],
-            $profile
+            $profile,
+            $authoritative
         );
+
+        // F142.4: veredicto de zona por mediana para modelos con distancia
+        // autoritativa. Se compara con el alcance calibrado ESTRICTO (sin
+        // tolerancia), igual que la barrera por trama F130, y basta con que
+        // los últimos ecos frescos lo digan: no se exige un 80 % sostenido
+        // durante 8 s ni se ignoran los ecos «de borde». Así la pantalla, el
+        // motor y el resolutor de plazos usan exactamente el mismo veredicto.
+        if ($authoritative) {
+            $verdict = self::authoritativeVerdict($samples, $cfg, $profile, $nowMs);
+            if ($verdict !== null) {
+                $vMedian = $verdict['median'];
+                $vMedianOutside = $verdict['median_outside'];
+                $vReasons = $verdict['reasons'];
+                if (!$verdict['enforce_absent']) {
+                    return $make(
+                        RadarDistanceConsistencyResult::STATUS_CONSISTENT,
+                        $vReasons,
+                        $metrics,
+                        null,
+                        null,
+                        $firstMs,
+                        $lastMs,
+                        $lastInsideMs,
+                        $vMedian,
+                        $vMedianOutside
+                    );
+                }
+                $enforce = $effectiveMode === RadarDistanceConsistencyResult::MODE_ENFORCE;
+                return $make(
+                    RadarDistanceConsistencyResult::STATUS_CONTRADICTED,
+                    array_merge($vReasons, ['dp1_present', 'authority_absent', $enforce ? 'enforced' : 'shadow_only']),
+                    $metrics,
+                    RadarDistanceConsistencyResult::SIGNAL_ABSENT,
+                    $enforce ? RadarDistanceConsistencyResult::SIGNAL_ABSENT : RadarDistanceConsistencyResult::SIGNAL_PRESENT,
+                    $firstMs,
+                    $lastMs,
+                    $lastInsideMs,
+                    $vMedian,
+                    $vMedianOutside
+                );
+            }
+            // Sin una mediana fresca no se reutiliza la ventana larga de la
+            // regla legacy: podría convertir en ausencia ecos ya caducados.
+            return $make(
+                RadarDistanceConsistencyResult::STATUS_INSUFFICIENT,
+                ['insufficient_fresh_median'],
+                $metrics,
+                null,
+                null,
+                $firstMs,
+                $lastMs,
+                $lastInsideMs,
+                $medianDistance,
+                $medianOutside
+            );
+        }
 
         if ($count < $cfg['min_samples'] || $span < (float) $cfg['min_span_s']) {
             $reasons = ['insufficient_samples'];
@@ -364,7 +425,7 @@ final class RadarDistanceConsistencyPolicy
      * @param list<array{at_ms:int,distance_m:float,zone:string}> $samples
      * @return array{0:?float,1:bool}
      */
-    private static function medianOutside(array $samples, int $take, RadarProfile $profile): array
+    private static function medianOutside(array $samples, int $take, RadarProfile $profile, bool $strict = false): array
     {
         if ($samples === [] || $take <= 0) {
             return [null, false];
@@ -380,9 +441,72 @@ final class RadarDistanceConsistencyPolicy
             ? ($distances[$middle - 1] + $distances[$middle]) / 2
             : $distances[$middle];
 
+        // F142.4: con autoridad se usa el alcance calibrado estricto (en cm,
+        // como la barrera F130). Sin autoridad se conserva el margen de borde.
+        if ($strict) {
+            return [round($median, 3), (int) round($median * 100) > (int) round($profile->maximumRange * 100)];
+        }
         $limit = $profile->maximumRange + $profile->tolerance;
 
         return [round($median, 3), $median > $limit];
+    }
+
+    /**
+     * F142.4: veredicto de zona por mediana de los últimos ecos FRESCOS.
+     * Devuelve null si no hay ecos suficientes (>= 3) o el más reciente no es
+     * fresco: entonces no se decide nada por distancia.
+     *
+     * @param list<array{at_ms:int,distance_m:float,zone:string}> $samples
+     * @param array<string,mixed> $cfg
+     * @return array{
+     *   median:float,
+     *   median_outside:bool,
+     *   enforce_absent:bool,
+     *   reasons:list<string>
+     * }|null
+     */
+    private static function authoritativeVerdict(array $samples, array $cfg, RadarProfile $profile, int $nowMs): ?array
+    {
+        if ($samples === [] || $profile->maximumRange <= 0.0) {
+            return null;
+        }
+        $maxAgeMs = (int) $cfg['median_max_age_s'] * 1000;
+        $fresh = array_values(array_filter(
+            $samples,
+            static fn (array $s): bool => ($nowMs - (int) $s['at_ms']) <= $maxAgeMs
+        ));
+        $take = array_slice($fresh, -((int) $cfg['median_samples']));
+        if (count($take) < 3) {
+            return null;
+        }
+        [$median, $outside] = self::medianOutside($take, count($take), $profile, true);
+        if ($median === null) {
+            return null;
+        }
+
+        // Una lectura interior estricta y muy reciente desmiente temporalmente
+        // la ausencia aunque la mediana todavía arrastre ecos exteriores.
+        $insideGraceMs = (int) $cfg['inside_grace_s'] * 1000;
+        $strictMaximumCm = (int) round($profile->maximumRange * 100);
+        $recentInside = false;
+        foreach ($take as $sample) {
+            $distanceCm = (int) round((float) $sample['distance_m'] * 100);
+            if ($distanceCm <= $strictMaximumCm
+                && ($nowMs - (int) $sample['at_ms']) <= $insideGraceMs
+            ) {
+                $recentInside = true;
+                break;
+            }
+        }
+
+        return [
+            'median' => $median,
+            'median_outside' => $outside,
+            'enforce_absent' => $outside && !$recentInside,
+            'reasons' => $recentInside
+                ? ['recent_inside_evidence']
+                : ($outside ? ['median_outside', 'sustained_outside'] : ['median_inside']),
+        ];
     }
 
     public static function normalizeMode(string $mode): string

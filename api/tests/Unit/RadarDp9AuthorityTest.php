@@ -144,6 +144,7 @@ function evaluate(
 $norm = P::normalizeConfig(null);
 check('sin bloque: autoridad por defecto unknown', $norm['authority'] === R::AUTHORITY_UNKNOWN);
 check('sin bloque: mediana por defecto 5', $norm['median_samples'] === 5);
+check('sin bloque: frescura de mediana 8 s', $norm['median_max_age_s'] === 8);
 check(
     'autoridad válida se conserva',
     P::normalizeConfig(['enabled' => true, 'authority' => 'absent'])['authority'] === R::AUTHORITY_ABSENT
@@ -181,8 +182,8 @@ $shadow = evaluate(buffer($outside), config(['authority' => R::AUTHORITY_ABSENT]
 check('shadow no gobierna aunque declare autoridad', $shadow->effectiveSignal === R::SIGNAL_PRESENT);
 
 // ── Guarda de mediana ────────────────────────────────────────────────────
-// 12 ecos exteriores + 3 interiores recientes: 80 % fuera, pero la mediana de
-// los 5 últimos está dentro. Un pico no debe vaciar la habitación.
+// 12 ecos exteriores + 3 interiores recientes: la mediana de los 5 últimos
+// está dentro. La nueva regla única debe considerarlo coherente, no UNKNOWN.
 $mixed = [
     ['at' => NOW - 15_000, 'distance' => 4.0],
     ['at' => NOW - 14_000, 'distance' => 4.1],
@@ -204,9 +205,9 @@ $guarded = evaluate(
     buffer($mixed),
     config(['authority' => R::AUTHORITY_ABSENT, 'inside_grace_s' => 0])
 );
-check('mediana interior: sigue siendo contradicción', $guarded->status === R::STATUS_CONTRADICTED, $guarded->status);
-check('mediana interior: NO convierte en ausencia', $guarded->effectiveSignal === R::SIGNAL_UNKNOWN, (string) $guarded->effectiveSignal);
-check('mediana interior: motivo median_guard', in_array('median_guard', $guarded->reasons, true), implode(',', $guarded->reasons));
+check('mediana interior: estado coherente', $guarded->status === R::STATUS_CONSISTENT, $guarded->status);
+check('mediana interior: no sobrescribe DP1', $guarded->effectiveSignal === null, (string) $guarded->effectiveSignal);
+check('mediana interior: motivo explícito', in_array('median_inside', $guarded->reasons, true), implode(',', $guarded->reasons));
 
 // ── Lectura interior reciente y salud ────────────────────────────────────
 $recentInside = spread([4.0, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 1.1]);
@@ -215,6 +216,40 @@ check(
     'lectura interior reciente desmiente la ausencia',
     evaluate(buffer($recentInside), $insideCfg)->enforcesAbsence() === false
 );
+
+// Tres ecos frescos bastan para decidir sin esperar 8 s/80 %: es el caso real
+// del operador alejándose mientras DP1 continúa en PRESENT.
+$fastOutside = [
+    ['at' => NOW - 3_000, 'distance' => 2.31],
+    ['at' => NOW - 2_000, 'distance' => 2.39],
+    ['at' => NOW - 1_000, 'distance' => 2.44],
+];
+$fast = evaluate(
+    buffer($fastOutside),
+    config(['authority' => R::AUTHORITY_ABSENT, 'median_max_age_s' => 8])
+);
+check('tres ecos exteriores frescos: contradicción inmediata', $fast->status === R::STATUS_CONTRADICTED, $fast->status);
+check('tres ecos exteriores frescos: ausencia operativa', $fast->effectiveSignal === R::SIGNAL_ABSENT, (string) $fast->effectiveSignal);
+check('tres ecos exteriores frescos: mediana estricta', $fast->medianDistance === 2.39 && $fast->medianOutside === true);
+
+// Una ventana histórica completa no puede vaciar si ya no quedan al menos tres
+// ecos frescos dentro del límite específico de la mediana.
+$staleOutside = [
+    ['at' => NOW - 15_000, 'distance' => 2.31],
+    ['at' => NOW - 14_000, 'distance' => 2.39],
+    ['at' => NOW - 13_000, 'distance' => 2.44],
+    ['at' => NOW - 12_000, 'distance' => 2.50],
+    ['at' => NOW - 11_000, 'distance' => 2.55],
+    ['at' => NOW - 10_000, 'distance' => 2.60],
+    ['at' => NOW - 9_000, 'distance' => 2.65],
+    ['at' => NOW - 7_000, 'distance' => 2.70],
+];
+$stale = evaluate(
+    buffer($staleOutside),
+    config(['authority' => R::AUTHORITY_ABSENT, 'median_max_age_s' => 3])
+);
+check('ecos caducados: evidencia insuficiente', $stale->status === R::STATUS_INSUFFICIENT, $stale->status);
+check('ecos caducados: nunca fuerza ausencia', $stale->effectiveSignal === null);
 $sick = evaluate(buffer($outside), config(['authority' => R::AUTHORITY_ABSENT]), R::MODE_ENFORCE, 'stale');
 check('salud no fiable nunca vacía', $sick->effectiveSignal === null && $sick->status === R::STATUS_UNAVAILABLE, $sick->status);
 

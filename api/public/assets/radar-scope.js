@@ -128,7 +128,37 @@
     var a = scope.assessment || {};
     if (a.zone) return String(a.zone).toLowerCase();
     var radar = scope.radar || {};
+    // F142.4: el servidor publica la zona en `radar.zone`; antes no se leía y
+    // el banner nunca sabía que el eco estaba fuera de la zona calibrada.
+    if (radar.zone) return String(radar.zone).toLowerCase();
     if (radar.assessment && radar.assessment.zone) return String(radar.assessment.zone).toLowerCase();
+    return null;
+  }
+
+  /**
+   * F142.4: veredicto ÚNICO de zona para el banner. Orden de autoridad:
+   *   1. Mediana del servidor (misma regla que motor y resolutor de plazos).
+   *   2. Distancia actual frente al alcance calibrado ESTRICTO (sin tolerancia).
+   *   3. Zona publicada por el servidor (`border` también es fuera de zona).
+   * Devuelve 'outside', 'inside' o null (sin evidencia de distancia).
+   */
+  function zoneVerdict(scope, lastDistance, maxRange) {
+    // Invariante visual: la misma distancia que se imprime en el banner manda
+    // sobre cualquier resumen histórico. Nunca se puede mostrar «TE DETECTA»
+    // junto a una distancia superior al alcance calibrado.
+    if (lastDistance != null && maxRange != null) {
+      return Math.round(lastDistance * 100) > Math.round(maxRange * 100) ? 'outside' : 'inside';
+    }
+    var buffer = (scope && scope.buffer) || {};
+    var cons = buffer.consistency || null;
+    if (cons && cons.authority === 'absent' && cons.median_distance_m != null) {
+      if (cons.median_outside === true) return 'outside';
+      var md = Number(cons.median_distance_m);
+      if (isFinite(md) && maxRange != null && Math.round(md * 100) <= Math.round(maxRange * 100)) return 'inside';
+    }
+    var zone = zoneOf(scope);
+    if (zone === 'outside' || zone === 'border') return 'outside';
+    if (zone === 'inside') return 'inside';
     return null;
   }
 
@@ -270,8 +300,8 @@
 
     // F142.2: el banner es la señal del SENSOR. Si el eco está fuera de la zona
     // configurada se dice explícitamente; la decisión operativa va en el badge.
-    var zone = zoneOf(scope);
     var maxRange = rangeMaxOf(scope);
+    var zone = zoneVerdict(scope, lastDistance, maxRange);
     if (zone === 'outside' && lastDistance != null) {
       distanceText = 'FUERA DE LA ZONA · ' + lastDistance.toFixed(2) + ' m'
         + (maxRange != null ? ' (zona ' + maxRange.toFixed(2) + ' m)' : '')
@@ -299,13 +329,16 @@
     if (visual.state === 'PRESENT') {
       // F142.3: si la distancia está fuera de la zona configurada no se pinta
       // como detección válida. El sensor detecta algo, pero no dentro del área.
-      var outside = zone === 'outside' && lastDistance != null;
+      var outside = zone === 'outside';
       return {
         state: 'PRESENT',
         tone: outside ? 'warn' : 'ok',
         icon: outside ? '⊘' : '✓',
         title: outside ? 'DETECTA FUERA DE ZONA' : 'TE DETECTA',
-        subtitle: (outside ? 'El radar ve un objetivo · ' : (zone === 'outside' ? 'El radar ve un objetivo · ' : 'Presencia detectada · ')) + distanceText,
+        subtitle: (outside
+          ? 'El radar ve un objetivo, pero no cuenta como presencia · '
+            + (lastDistance != null ? distanceText : 'mediana fuera de la zona calibrada')
+          : 'Presencia detectada · ' + distanceText),
         ageSeconds: age, lastDistance: lastDistance
       };
     }
@@ -749,7 +782,13 @@
     var minRange = clamp(num(settings.minimum_range, 0), 0, maxM);
     var visual = presenceVisual(scope);
     var gate = rangeEvaluation(scope);
-    var outside = gate && String(gate.status) === 'out_of_range';
+    var currentDistance = freshDistance(scope);
+    var zone = zoneVerdict(
+      scope,
+      currentDistance && currentDistance.value != null ? Number(currentDistance.value) : null,
+      maxRange
+    );
+    var outside = (gate && String(gate.status) === 'out_of_range') || zone === 'outside';
     var parts = [];
     var labelEvery = maxM <= 6 ? 1 : 2;
 
@@ -827,9 +866,10 @@
     }
 
     // Presencia: verde solo si DP 1 es PRESENT y el alcance la acredita.
-    var gateBlocks = gate && (String(gate.status) === 'out_of_range' || String(gate.status) === 'unverified');
+    var gateBlocks = outside
+      || (gate && String(gate.status) === 'unverified');
     if (visual.state === 'PRESENT' && gateBlocks) {
-      var blockColor = String(gate.status) === 'out_of_range' ? '#ff9100' : '#8a8aa0';
+      var blockColor = outside ? '#ff9100' : '#8a8aa0';
       parts.push('<circle class="scope-range-blocked" cx="200" cy="200" r="' + Math.min(RADIUS, maxRange * ppm).toFixed(2)
         + '" fill="none" stroke="' + blockColor + '" stroke-width="3" stroke-dasharray="6 5" opacity="0.9"/>');
     } else if (visual.state === 'PRESENT') {
@@ -878,6 +918,7 @@
     presenceVisual: presenceVisual,
     rangeEvaluation: rangeEvaluation,
     detectionModel: detectionModel,
+    zoneVerdict: zoneVerdict,
     operationalModel: operationalModel,
     outcomeOf: outcomeOf,
     reasonText: reasonText,

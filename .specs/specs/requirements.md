@@ -14927,6 +14927,34 @@ ampliaciones de `RadarOccupancySignalTest` y `radar-scope.test.js`, bloque
 F142.1 del runner y regresión completa con 0 fallos. Batería física con el
 radar de la sala 201 y smoke de PROTO2.
 
+## F142.4 — Veredicto único de zona calibrada (RF-531…RF-536)
+
+**Motivo.** Radar Studio podía mostrar simultáneamente `TE DETECTA` y una
+distancia superior al alcance calibrado. La UI no leía `radar.zone`, trataba
+`border` como válido y podía priorizar una mediana histórica interior sobre la
+distancia exterior que imprimía en el propio banner.
+
+- **RF-531 (invariante visual):** si la distancia fresca mostrada supera
+  `maximum_range`, el banner nunca muestra `TE DETECTA`; muestra
+  `DETECTA FUERA DE ZONA`.
+- **RF-532 (veredicto compartido):** en modelos con `authority=absent`, tres o
+  más DP9 frescas deciden por la mediana de los últimos ecos, comparada en
+  centímetros con el alcance estricto, sin sumar la tolerancia visual.
+- **RF-533 (interior reciente):** una lectura interior dentro de
+  `inside_grace_s` impide confirmar ausencia aunque la mediana todavía arrastre
+  ecos exteriores.
+- **RF-534 (frescura):** una mediana necesita al menos tres ecos dentro de
+  `median_max_age_s` (8 s por defecto); evidencia caducada nunca fuerza
+  ausencia.
+- **RF-535 (compatibilidad):** la regla rápida solo gobierna modelos que
+  declaran `authority=absent`; los demás conservan F142.1/F142.3.
+- **RF-536 (sin sondeo):** la solución usa exclusivamente el push DP1/DP9 ya
+  recibido; no añade polling, endpoints ni integración Tuya.
+
+**Criterios de aceptación.** Tests de backend para mediana exterior rápida,
+interior reciente y evidencia caducada; tests de UI que prohíben
+`TE DETECTA` junto a una distancia superior al máximo o zona `border`.
+
 ## F143 — Ocupaciones físicas por habitación (RF-481…RF-500)
 
 **Objetivo.** Mostrar en `/panel` las ocupaciones físicas de cada habitación,
