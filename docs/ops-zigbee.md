@@ -388,6 +388,28 @@ Dispositivos: `dev-zb-presencia` (ZY-M100-S_2, IEEE `0xa4c138718a950dcf`) y
 `dev-zb-puerta` (SNZB-04P, IEEE `0x983268fffe99107b`), ambos en el pack
 `DEVELOPMENT` de la sala `DEVELOPMENTROOM` (201).
 
+### Conversores de evidencia por modelo (F142)
+
+Cada familia de radar tiene su conversor externo en
+`docs/zigbee2mqtt/external_converters/`:
+
+| Modelo | Conversor | Marcadores |
+|---|---|---|
+| ZY-M100-S_2 (`_TZE204_qasjif9e`) | `zy-m100-distance-evidence.js` | `f107_*` |
+| WZ-M100 (`_TZE204_laokfqwu`) | `wz-m100-evidence.js` | `f107_*` (idénticos) |
+
+Instalación en el banco de oficina:
+
+```bash
+scp docs/zigbee2mqtt/external_converters/wz-m100-evidence.js oficina:/tmp/
+ssh oficina 'sudo install -o oficina -g oficina -m0644 /tmp/wz-m100-evidence.js \
+  /opt/cerraduras-zigbee-dev/data/zigbee2mqtt/external_converters/wz-m100-evidence.js;
+  docker restart zigbee-dev-zigbee2mqtt-1'
+```
+
+El backend identifica el modelo por su identidad Zigbee; los conversores solo
+aportan la evidencia DP1/DP9. Detalle del flujo: `docs/ops-radar-modelos.md`.
+
 ### Emparejar un dispositivo en DEV
 
 1. Abrir el emparejamiento (máximo 254 s por petición):
