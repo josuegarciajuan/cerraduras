@@ -185,8 +185,10 @@ if ($opts['list']) {
         if ($type === 'Coordinator') {
             continue;
         }
-        $known = $repo->findByKindAndExternalId(Device::KIND_PROXIMITY, $ieee);
-        $status = $known === null ? 'sin alta' : 'device ' . $known->id . ' pack ' . (int) $known->packId;
+        $known = $repo->findByExternalId($ieee);
+        $status = $known === null
+            ? 'sin alta'
+            : 'device ' . $known->id . ' ' . $known->kind . ' pack ' . (int) $known->packId;
         printf("%-20s %-24s %-10s %-14s %-16s %s\n", $ieee, $friendly, $type, $model, $vendor, $status);
     }
     exit(0);
