@@ -153,6 +153,14 @@ same('ABSENT → no aplicable', $absent['status'], Gate::STATUS_NOT_APPLICABLE);
 same('ABSENT permite el flujo', $absent['allow_present'], true);
 same('ABSENT no convierte', $absent['convert_to_absent'], false);
 
+// ─── F142.2: valor efectivo compartido por los dos motores ───────────────
+same('PRESENT fuera de alcance → ABSENT', Gate::effectivePresence('PRESENT', $out), 'ABSENT');
+same('PRESENT dentro de alcance → PRESENT', Gate::effectivePresence('PRESENT', $in), 'PRESENT');
+same('PRESENT sin verificar conserva PRESENT', Gate::effectivePresence('PRESENT', $bad), 'PRESENT');
+same('PRESENT sin barrera conserva PRESENT', Gate::effectivePresence('PRESENT', null), 'PRESENT');
+same('ABSENT siempre es ABSENT', Gate::effectivePresence('ABSENT', $out), 'ABSENT');
+same('minúsculas se normalizan', Gate::effectivePresence('present', $out), 'ABSENT');
+
 // ─── Resumen ─────────────────────────────────────────────────────────────
 echo "\nTotal: {$P} passed, {$F} failed\n";
 exit($F === 0 ? 0 : 1);

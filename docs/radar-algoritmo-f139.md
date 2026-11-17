@@ -121,6 +121,13 @@ cierre de puerta, se usa la hora candidata del cierre, nunca se inventa.
 - Persona perfectamente inmóvil durante toda la calma: el radar puede no verla.
 - Paredes finas: el radar puede ver al vecino; el alcance no lo separa.
 - Distancia imprecisa: DP9 no es una valla; se usa como evidencia ponderada.
+- El firmware **no aplica `maximum_range` a la detección**: puede publicar
+  `PRESENT` con DP9 muy por encima del alcance configurado. La valla es del
+  sistema, no del sensor. En `STANDARD`, F142.2 convierte ese `PRESENT` en
+  `ABSENT` operativo (`RadarOperationalRangeDecision`), conservando el eco
+  bruto. En salas especiales ya lo hacía F130.
+- Un eco exterior sostenido nunca crea ocupación; tampoco demuestra por sí solo
+  que la sala esté vacía si no hay un episodio DP1 correlacionado.
 - Sin verdad de campo en el hotel, los umbrales se ajustan con pruebas
   guionizadas en oficina.
 

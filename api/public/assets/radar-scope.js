@@ -122,6 +122,32 @@
    * F130: evaluación de alcance de la última decisión operativa. El eco bruto
    * puede quedar fuera del máximo, pero la presencia solo se acredita dentro.
    */
+  /** F142.2: zona del último eco según la evaluación única del radar. */
+  function zoneOf(scope) {
+    if (!scope) return null;
+    var a = scope.assessment || {};
+    if (a.zone) return String(a.zone).toLowerCase();
+    var radar = scope.radar || {};
+    if (radar.assessment && radar.assessment.zone) return String(radar.assessment.zone).toLowerCase();
+    return null;
+  }
+
+  /** F142.2: alcance máximo configurado, tal como lo ve el servidor. */
+  function rangeMaxOf(scope) {
+    if (!scope) return null;
+    var settings = scope.settings || {};
+    if (settings.maximum_range != null) {
+      var s = Number(settings.maximum_range);
+      return isFinite(s) ? s : null;
+    }
+    var buffer = scope.buffer || {};
+    if (buffer.maximum_range_m != null) {
+      var b = Number(buffer.maximum_range_m);
+      return isFinite(b) ? b : null;
+    }
+    return null;
+  }
+
   function rangeEvaluation(scope) {
     if (!scope) return null;
     if (scope.range_evaluation && typeof scope.range_evaluation === 'object') return scope.range_evaluation;
@@ -176,7 +202,8 @@
       case 'cached_evidence':
         return 'La distancia es una lectura ya utilizada; se espera una nueva.';
       case 'range_exceeded':
-        return 'El eco supera el alcance operativo configurado.';
+      case 'distance_above_maximum_range':
+        return 'El eco supera el alcance operativo configurado; no cuenta como presencia interior.';
       default:
         return 'La decisión operativa no se aplicó.';
     }
@@ -240,6 +267,19 @@
       ? 'distancia ' + lastDistance.toFixed(2) + ' m'
         + (distanceAge != null && distanceAge >= 5 ? ' · hace ' + Math.round(distanceAge) + ' s' : '')
       : 'distancia no disponible';
+
+    // F142.2: el banner es la señal del SENSOR. Si el eco está fuera de la zona
+    // configurada se dice explícitamente; la decisión operativa va en el badge.
+    var zone = zoneOf(scope);
+    var maxRange = rangeMaxOf(scope);
+    if (zone === 'outside' && lastDistance != null) {
+      distanceText = 'FUERA DE LA ZONA · ' + lastDistance.toFixed(2) + ' m'
+        + (maxRange != null ? ' (zona ' + maxRange.toFixed(2) + ' m)' : '')
+        + (distanceAge != null && distanceAge >= 5 ? ' · hace ' + Math.round(distanceAge) + ' s' : '');
+    } else if (zone === 'border' && lastDistance != null) {
+      distanceText = 'en el límite · ' + lastDistance.toFixed(2) + ' m'
+        + (maxRange != null ? ' (zona ' + maxRange.toFixed(2) + ' m)' : '');
+    }
 
     if (visual.state === 'STALE' || raw.stale === true) {
       if (pipelineDown(scope)) {

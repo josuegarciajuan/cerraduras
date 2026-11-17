@@ -49,6 +49,27 @@ final class RadarOperationalRangeDecision
     public const PRECISION_M = 0.01;
 
     /**
+     * F142.2: valor efectivo de una señal DP1 una vez aplicada la barrera de
+     * alcance. Un PRESENT fuera de alcance es ausencia operativa; cualquier
+     * otro estado conserva el valor del sensor. Función pura y compartida por
+     * el motor STANDARD y el flujo de salas especiales.
+     *
+     * @param array<string,mixed>|null $gate resultado de `evaluate()` o de la
+     *        evidencia de episodio
+     */
+    public static function effectivePresence(string $presenceValue, ?array $gate): string
+    {
+        $value = strtoupper(trim($presenceValue));
+        $status = strtolower(trim((string) ($gate['status'] ?? '')));
+
+        if ($value === PresenceEvent::VALUE_PRESENT && $status === self::STATUS_OUT_OF_RANGE) {
+            return PresenceEvent::VALUE_ABSENT;
+        }
+
+        return $value;
+    }
+
+    /**
      * @param array<string,mixed>|null $meta Metadatos canónicos de la trama.
      * @return array{
      *   status:string, reason:string, allow_present:bool, convert_to_absent:bool,
