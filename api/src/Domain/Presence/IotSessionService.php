@@ -1802,13 +1802,13 @@ final class IotSessionService
         }
         $frameMarker = (string) ($frameReport['marker'] ?? '');
 
-        // Una presencia YA efectiva solo puede cambiar con una DP9 nueva y
-        // fuera de alcance. Una trama sin DP9, una DP9 repetida o una evidencia
-        // no utilizable no la degradan: el episodio es continuo.
+        // Una presencia YA efectiva solo puede cambiar con evidencia DP9 real.
+        // F142.3: la distancia vigente manda también aquí. Antes se salía sin
+        // mirar la distancia cuando el marcador no era nuevo, así que una
+        // presencia podía quedarse congelada mostrando ecos fuera de la zona
+        // (o tras recalibrar el alcance a la baja).
         if ($session->presenceState === IotSession::PRESENCE_PRESENT) {
-            if ($settings === [] || $frameReport === null
-                || $frameMarker === '' || $frameMarker === $session->presenceEpisodeDistanceMarker
-            ) {
+            if ($settings === [] || $frameReport === null) {
                 return $this->rangeGate(
                     RadarOperationalRangeDecision::STATUS_IN_RANGE,
                     'presence_already_effective',
@@ -1821,7 +1821,9 @@ final class IotSessionService
                     'already_effective'
                 );
             }
-            $persisted = $this->distanceReports?->findByMarker($session->roomId, $frameMarker);
+            $persisted = $frameMarker !== ''
+                ? $this->distanceReports?->findByMarker($session->roomId, $frameMarker)
+                : null;
             $nowMs = (int) $now->format('Uv');
             $correlation = RadarEvidenceCorrelation::evaluate(
                 PresenceEvent::VALUE_PRESENT,

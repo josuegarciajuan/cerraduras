@@ -95,6 +95,26 @@ check('DP9 fuera de frescura → stale', $aged['status'] === C::STATUS_STALE);
 $cached = C::evaluate('PRESENT', 'p1', 'sess', $episodeStart, 'v1|sess|10|1.200|push', report(1.20, '2026-11-13T10:00:05.000', 'sess', $key, 'v1|sess|10|1.200|push'), null, $settings, $now);
 check('marcador ya usado → cached', $cached['status'] === C::STATUS_CACHED);
 
+// F142.3: un marcador ya usado no puede blindar un eco fuera del máximo
+// vigente (recalibración a la baja, o marcador repetido tras cambiar el perfil).
+$cachedOutside = C::evaluate(
+    'PRESENT',
+    'p1',
+    'sess',
+    $episodeStart,
+    'v1|sess|11|3.400|push',
+    report(3.40, '2026-11-13T10:00:05.000', 'sess', $key, 'v1|sess|11|3.400|push'),
+    null,
+    $settings,
+    $now
+);
+check(
+    'marcador ya usado fuera de alcance → out_of_range',
+    $cachedOutside['status'] === C::STATUS_OUT_OF_RANGE,
+    $cachedOutside['status']
+);
+check('marcador ya usado fuera de alcance convierte en ausencia', $cachedOutside['convert_to_absent'] === true);
+
 // Comparación en centímetros: 2,10 admite; 2,11 no.
 $limit = C::evaluate('PRESENT', 'p1', 'sess', $episodeStart, null, report(2.10, '2026-11-13T10:00:05.000', 'sess', $key), null, $settings, $now);
 check('2,10 m con máximo 2,10 → usable', $limit['status'] === C::STATUS_USABLE);

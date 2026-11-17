@@ -257,7 +257,9 @@ final class RadarDistanceConsistencyPolicy
                 null,
                 $firstMs,
                 $lastMs,
-                $lastInsideMs
+                $lastInsideMs,
+                $medianDistance,
+                $medianOutside
             );
         }
 
@@ -273,7 +275,9 @@ final class RadarDistanceConsistencyPolicy
                 null,
                 $firstMs,
                 $lastMs,
-                $lastInsideMs
+                $lastInsideMs,
+                $medianDistance,
+                $medianOutside
             );
         }
 
@@ -288,7 +292,9 @@ final class RadarDistanceConsistencyPolicy
                 null,
                 $firstMs,
                 $lastMs,
-                $lastInsideMs
+                $lastInsideMs,
+                $medianDistance,
+                $medianOutside
             );
         }
 
@@ -343,7 +349,9 @@ final class RadarDistanceConsistencyPolicy
             RadarDistanceConsistencyResult::SIGNAL_PRESENT,
             $firstMs,
             $lastMs,
-            $lastInsideMs
+            $lastInsideMs,
+            $medianDistance,
+            $medianOutside
         );
     }
 
