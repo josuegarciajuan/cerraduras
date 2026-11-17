@@ -273,8 +273,18 @@ final class StandardOccupancyEngine
             $session->lightOffAt = $now->modify('+' . $delay . ' seconds')->format('Y-m-d H:i:s.v');
         }
 
+        $previousOcc = is_array($session->occupancyData) ? $session->occupancyData : [];
+        // F142.2: la barrera de alcance se conserva entre eventos y resoluciones
+        // de plazo. Solo se reemplaza cuando llega un veredicto nuevo.
+        $effectiveRangeGate = $rangeGate
+            ?? (is_array($previousOcc['range_gate'] ?? null) ? $previousOcc['range_gate'] : null);
+        $effectiveRangeStatus = $rangeStatus !== '' ? $rangeStatus : ($previousOcc['range_status'] ?? null);
+        $effectiveConvertedFrom = $rangeGate !== null
+            ? ($outOfRange && $sensor === PresenceEvent::SENSOR_PRESENCE ? PresenceEvent::VALUE_PRESENT : null)
+            : ($previousOcc['range_gate_converted_from'] ?? null);
+
         $session->occupancyData = array_merge(
-            is_array($session->occupancyData) ? $session->occupancyData : [],
+            $previousOcc,
             [
                 'reason' => $decision['reason'] ?? null,
                 'cycle_kind' => $decision['cycle_kind'] ?? null,
@@ -295,6 +305,12 @@ final class StandardOccupancyEngine
                 'last_dp9_m' => is_array($meta['distance_report'] ?? null)
                     && is_numeric($meta['distance_report']['distance_m'] ?? null)
                     ? (float) $meta['distance_report']['distance_m'] : null,
+                // F142.2: la barrera de alcance se conserva entre resoluciones
+                // de plazo; el panel la muestra aunque el último evento sea un
+                // heartbeat o una resolución de `exit-scan`.
+                'range_gate' => $effectiveRangeGate,
+                'range_status' => $effectiveRangeStatus,
+                'range_gate_converted_from' => $effectiveConvertedFrom,
                 'presence_guard_ms' => $presenceGuard,
                 'vacancy_guard_ms' => $vacancyGuard,
                 'entry_window_ms' => $entryWindow,
@@ -325,13 +341,9 @@ final class StandardOccupancyEngine
             'source' => 'standard_occupancy',
             // F142.2: barrera de alcance aplicada a este evento. El panel la
             // publica sin reinterpretarla.
-            'range_gate' => $rangeGate,
-            'range_status' => $rangeStatus !== '' ? $rangeStatus : null,
-            'converted_from' => $rangeGate !== null
-                && $outOfRange
-                && $sensor === PresenceEvent::SENSOR_PRESENCE
-                ? PresenceEvent::VALUE_PRESENT
-                : null,
+            'range_gate' => $effectiveRangeGate,
+            'range_status' => $effectiveRangeStatus,
+            'converted_from' => $effectiveConvertedFrom,
         ];
 
         $stateChanged = $previousState !== $session->occupancyState

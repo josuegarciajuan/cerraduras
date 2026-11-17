@@ -227,5 +227,19 @@ $r = StandardOccupancyEngine::apply(
 check('F142.2 PRESENT dentro de alcance se mantiene', $s6->presenceState === IotSession::PRESENCE_PRESENT);
 check('F142.2 dentro de alcance sin conversión', ($s6->presenceOutcome['converted_from'] ?? null) === null);
 
+// F142.2: el diagnóstico de alcance sobrevive a un evento sin barrera.
+$heartbeat = event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_ABSENT, '2026-11-13T16:19:30Z');
+$heartbeat['meta'] = ['presence_report' => ['value' => 'ABSENT', 'marker' => 'p1|dev|12|ABSENT|push']];
+StandardOccupancyEngine::apply(
+    $s7,
+    $heartbeat,
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-13T16:19:31Z', new DateTimeZone('UTC'))
+);
+check('F142.2 conserva range_status sin barrera nueva', ($s7->presenceOutcome['range_status'] ?? null) === 'out_of_range');
+check('F142.2 conserva el eco bruto sin barrera nueva', ($s7->presenceOutcome['range_gate']['distance_m'] ?? null) === 3.21);
+check('F142.2 conserva la sesión vacía', $s7->occupancyState === StandardOccupancyPolicy::STATE_VACANT_CONFIRMED);
+
 echo "\nTotal: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
