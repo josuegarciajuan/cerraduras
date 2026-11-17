@@ -14861,6 +14861,72 @@ los dos producen marcadores `p1`/`v1` idénticos. Un test de paridad lo exige.
 regresión y regresión completa con 0 fallos. Prueba en la oficina con el
 WZ-M100.
 
+## F142.1 — Huella canónica y consistencia DP1/DP9 (RF-501…RF-510)
+
+**Motivo.** Radar Studio mostraba el radar como presente mientras las DP9
+superaban el alcance configurado, y el buffer ocultaba esos ecos. La causa
+inmediata era que convivían dos huellas de configuración incompatibles: SHA-1
+de 32 caracteres en `RadarProfile` y SHA-256 de 64 en `RadarDistanceReport`.
+El buffer comparaba ambas, así que toda muestra DP9 se descartaba como "otra
+configuración". Además, el intérprete procesaba la distancia antes del cambio
+de configuración, de modo que la primera DP9 de un perfil nuevo se perdía.
+
+**RF-501 (huella única).** Toda configuración de radar usa una única huella:
+SHA-256 hexadecimal de 64 caracteres sobre los cinco campos canónicos
+(`maximum_range`, `minimum_range`, `radar_sensitivity`, `fading_time`,
+`detection_delay`), normalizados a tres decimales y en orden fijo. La calcula
+`RadarConfigurationFingerprint`; ningún otro módulo implementa su propio hash.
+
+**RF-502 (esquemas).** Una clave de 64 caracteres hexadecimales es
+`sha256-v1`; una de 32 es `legacy_sha1`; el resto, `unknown`. Solo una clave
+canónica puede filtrar evidencia o gobernar una decisión.
+
+**RF-503 (migración sin pérdida).** Un snapshot con clave legada conserva
+presencia DP1, salud, revisión, marcadores e intervalos; archiva la clave en
+`diagnostics.legacy_config_key`, marca
+`config_key_migration=awaiting_fresh_settings` e invalida únicamente las
+distancias. La primera trama con ajustes adopta la huella canónica y deja
+`migrated_on_fresh_frame`. La lectura pura no reescribe el snapshot.
+
+**RF-504 (orden de la trama).** El evento de configuración se aplica antes que
+los de DP1/DP9 de la misma trama. Cambiar de perfil invalida solo distancias; la
+primera medición de la configuración nueva no se pierde.
+
+**RF-505 (contradicción sostenida).** Una contradicción exige: salud `ok`, DP1
+en `PRESENT`, DP9 positivas de la misma configuración canónica, al menos
+`min_samples` muestras repartidas en `min_span_s`, y una fracción exterior
+`>= outside_fraction` sobre `maximum_range + tolerance`. Una lectura interior
+dentro de `inside_grace_s` desmiente la contradicción.
+
+**RF-506 (degradación segura).** Una contradicción aplicada produce `UNKNOWN`,
+nunca `ABSENT`: no crea ocupación en una sala vacía, no confirma salida ni
+autoriza apagar la luz en una sala ocupada.
+
+**RF-507 (rasgos, no modelos).** Los umbrales viven en
+`RadarTraits.distance_consistency` y en el catálogo. El dominio no contiene
+nombres de modelo, fabricante ni datapoints.
+
+**RF-508 (activación gradual).** `off` desactiva; `shadow` evalúa y publica el
+diagnóstico sin cambiar la señal; `enforce` gobierna solo en salas de la
+allowlist y con la autoridad F139.1 en `enforce`. Un `enforce` sin allowlist
+degrada a `shadow`.
+
+**RF-509 (observabilidad).** `/radar/live`, el SSE, `buffer.consistency`,
+`health/deep` y Radar Studio muestran estado, modo solicitado y efectivo,
+muestras interiores/exteriores, fracción, ventana y señal efectiva. La UI
+explica la diferencia entre observar y aplicar.
+
+**RF-510 (compatibilidad).** ZY-M100 y `generic-dp1` declaran la política
+deshabilitada y conservan su comportamiento exacto. Sin migración de BD, sin
+polling y sin integraciones externas.
+
+**Criterios de aceptación.** `RadarConfigurationFingerprintTest`,
+`RadarStateMigrationTest`, `RadarDistanceConsistencyPolicyTest`,
+`RadarDistanceConsistencyControlTest`, `RadarDistanceConsistencyContractTest`,
+ampliaciones de `RadarOccupancySignalTest` y `radar-scope.test.js`, bloque
+F142.1 del runner y regresión completa con 0 fallos. Batería física con el
+radar de la sala 201 y smoke de PROTO2.
+
 ## F143 — Ocupaciones físicas por habitación (RF-481…RF-500)
 
 **Objetivo.** Mostrar en `/panel` las ocupaciones físicas de cada habitación,
