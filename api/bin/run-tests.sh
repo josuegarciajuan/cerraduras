@@ -8286,7 +8286,8 @@ fi
 
 if grep -q "count(\$positive) === 1" src/Domain/Sensors/RadarDistancePointMeasurement.php \
     && grep -q "min_samples' => 1" src/Http/Controllers/SensorWizardController.php \
-    && grep -q "hash('sha256'" src/Domain/Sensors/RadarDistanceReport.php; then
+    && { grep -q "hash('sha256'" src/Domain/Sensors/RadarDistanceReport.php \
+         || grep -q "RadarConfigurationFingerprint::fromSettings" src/Domain/Sensors/RadarDistanceReport.php; }; then
     pass "F108: política y hash cableados"
 else
     fail "F108: cableado sufiencia/hash" "faltan política o hash"
@@ -11441,11 +11442,15 @@ else
     fail "F142.1: Radar Studio" "$(tail -3 /tmp/f1421-scope.log | tr '\n' ' ')"
 fi
 
-# La huella es única: el dominio no puede volver a calcularla por su cuenta.
-if grep -Rq "sha1(" src/Domain/Radar src/Domain/Sensors 2>/dev/null; then
-    fail "F142.1: no queda ningún SHA-1 en el dominio del radar"
+# La huella es única: ningún fichero de huella puede volver a usar SHA-1.
+# (RadarStateStore usa sha1() para el id de trama, no para la configuración.)
+if grep -q "sha1(" src/Domain/Radar/RadarProfile.php \
+    src/Domain/Radar/RadarConfigurationFingerprint.php \
+    src/Domain/Radar/RadarFrameInterpreter.php \
+    src/Domain/Sensors/RadarDistanceReport.php 2>/dev/null; then
+    fail "F142.1: no queda ningún SHA-1 en la huella del radar"
 else
-    pass "F142.1: huella única (sin SHA-1 en el dominio)"
+    pass "F142.1: huella única (sin SHA-1 en la huella)"
 fi
 if grep -q "RadarConfigurationFingerprint::fromSettings" src/Domain/Sensors/RadarDistanceReport.php \
     && grep -q "RadarConfigurationFingerprint::fromSettings" src/Domain/Radar/RadarProfile.php; then
