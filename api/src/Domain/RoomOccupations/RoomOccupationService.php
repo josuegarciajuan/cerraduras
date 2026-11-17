@@ -778,11 +778,21 @@ final class RoomOccupationService
             $rows
         )));
         $clipsByEvent = $this->clipsForCameraEvents($cameraIds);
+        $lastExitClips = [];
         foreach ($rows as &$row) {
             $row['id'] = (int) $row['id'];
             $row['meta'] = $row['meta_json'] !== null ? json_decode((string) $row['meta_json'], true) : null;
             $ceId = (int) ($row['hotel_camera_event_id'] ?? 0);
             $row['clips'] = $clipsByEvent[$ceId] ?? [];
+            if ($row['event_type'] === OccupationEventType::VACANCY_VERIFY_STARTED && $row['clips'] !== []) {
+                $lastExitClips = $row['clips'];
+            }
+            // El vídeo de salida se grabó al iniciar la verificación. Se
+            // muestra también en el cierre para que la última fila de la
+            // cronología tenga su vídeo, sin duplicar el clip.
+            if ($row['event_type'] === OccupationEventType::VACANCY_CONFIRMED && $row['clips'] === []) {
+                $row['clips'] = $lastExitClips;
+            }
         }
         unset($row);
         return $rows;
