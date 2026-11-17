@@ -106,20 +106,17 @@ final class RadarLiveService
         // F139: la salud y la señal se alinean con el estado único del radar.
         // Si el radar está vivo, el panel no puede decir «sin datos» solo
         // porque no haya una fila nueva en BD.
-        $assessment = $this->assessmentFor((int) $device['id'], $roomId);
-        if ($assessment !== null) {
-            $level = (string) ($assessment['level'] ?? 'unknown');
-            $map = [
-                'confirmed' => 'PRESENT',
-                'probable' => 'PRESENT',
-                'weak' => 'PRESENT',
-                'none' => 'ABSENT',
-                'unknown' => 'UNKNOWN',
-            ];
-            $state = $map[$level] ?? $state;
-            $age = $assessment['last_frame_age_seconds'] !== null
-                ? (int) $assessment['last_frame_age_seconds'] : $age;
-            $stale = ($assessment['health'] ?? 'unknown') !== 'ok';
+        // F139.1/RF-460: el bloque `radar` es la proyección común con /live y
+        // SSE. Si la sala no tiene autoridad F139.1, se conserva el comportamiento
+        // anterior y el bloque queda en null.
+        $radarBlock = (new RadarSnapshotProjector($this->pdo))->forRoom($roomId);
+        if ($radarBlock !== null) {
+            $assessment = $radarBlock['assessment'];
+            $state = RadarSnapshotProjector::legacyState((string) $radarBlock['level']);
+            $age = $radarBlock['last_frame_age_seconds'];
+            $stale = (bool) $radarBlock['stale'];
+        } else {
+            $assessment = $this->assessmentFor((int) $device['id'], $roomId);
         }
 
         return [
@@ -151,6 +148,7 @@ final class RadarLiveService
             'door_state' => $live['door_state'] ?? null,
             // F139: la interpretación única del radar, la misma que usa el motor.
             'assessment' => $assessment,
+            'radar' => $radarBlock,
             'presence_mode' => $this->presenceMode($roomId),
             'presence_stale' => (bool) ($live['presence_stale'] ?? false),
             'stale_seconds' => (int) ($status['stale_seconds'] ?? RadarFreshness::staleSeconds()),

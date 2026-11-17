@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App\Domain\Presence;
 
+use App\Domain\Radar\RadarAuthority;
+use App\Domain\Radar\RadarOccupancySignal;
 use App\Domain\Rooms\RoomType;
 use App\Domain\Stays\Stay;
 use DateTimeImmutable;
@@ -37,6 +39,27 @@ final class StandardOccupancyEngine
         $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
         if (is_array($event['radar'] ?? null)) {
             $meta['radar'] = $event['radar'];
+        }
+
+        // F139.1/RF-449/450: en una sala con autoridad F139.1, la señal la dicta
+        // el estado único del radar. `event.value` queda como auditoría. Un
+        // assessment `unknown` no cambia la presencia: solo degrada la salud,
+        // de modo que la política protege y nunca vacía por silencio.
+        $radarSignal = null;
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE
+            && is_array($event['radar'] ?? null)
+            && RadarAuthority::enforces((int) $session->roomId)
+        ) {
+            $radarSignal = RadarOccupancySignal::fromArray($event['radar']);
+            $meta['radar']['authority'] = true;
+            if (!$radarSignal->isUnknown()) {
+                $value = $radarSignal->signal;
+            } else {
+                $current = strtoupper((string) $session->presenceState);
+                $value = in_array($current, [PresenceEvent::VALUE_PRESENT, PresenceEvent::VALUE_ABSENT], true)
+                    ? $current
+                    : PresenceEvent::VALUE_ABSENT;
+            }
         }
         $evtUtc = self::toMysqlUtc((string) ($event['occurred_at'] ?? ''));
         $nowMs = (int) $now->format('Uv');
@@ -246,6 +269,10 @@ final class StandardOccupancyEngine
                 'exit_phase' => $decision['exit_phase'] ?? null,
                 'exit_close_ms' => $decision['exit_close_ms'] ?? null,
                 'door_trusted' => $doorTrusted,
+                'radar_signal' => $radarSignal?->signal,
+                'radar_level' => $radarSignal?->level,
+                'radar_zone' => $radarSignal?->zone,
+                'radar_revision' => $radarSignal?->revision,
                 'sensor_presence' => $sensor === PresenceEvent::SENSOR_PRESENCE ? $value : null,
                 'last_dp1_at' => $sensor === PresenceEvent::SENSOR_PRESENCE ? $evtUtc : null,
                 'last_dp9_at' => is_array($meta['distance_report'] ?? null)
@@ -276,6 +303,9 @@ final class StandardOccupancyEngine
             'light_desired' => $session->lightDesired,
             'cycle_kind' => $decision['cycle_kind'] ?? null,
             'radar_health' => $health,
+            'radar_level' => $radarSignal?->level,
+            'radar_zone' => $radarSignal?->zone,
+            'radar_revision' => $radarSignal?->revision,
             'decided_at' => $now->format('Y-m-d\TH:i:s.v\Z'),
             'event_at' => $evtUtc,
             'source' => 'standard_occupancy',
@@ -316,6 +346,20 @@ final class StandardOccupancyEngine
     /** @param array<string,mixed> $meta */
     private static function healthFor(IotSession $session, string $sensor, array $meta, int $nowMs): string
     {
+        // F139.1: en salas con autoridad, la salud sale SIEMPRE del estado del
+        // radar; `stale` y `unknown` protegen, nunca vacían.
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE
+            && is_array($meta['radar'] ?? null)
+            && (bool) ($meta['radar']['authority'] ?? false)
+        ) {
+            $health = strtolower((string) ($meta['radar']['health'] ?? ''));
+            return match ($health) {
+                StandardOccupancyPolicy::HEALTH_OK => StandardOccupancyPolicy::HEALTH_OK,
+                StandardOccupancyPolicy::HEALTH_STALE => StandardOccupancyPolicy::HEALTH_STALE,
+                default => StandardOccupancyPolicy::HEALTH_UNAVAILABLE,
+            };
+        }
+
         // F139: la salud la dicta el estado único del radar (tramas recibidas),
         // no la existencia de una fila nueva en BD.
         if ($sensor === PresenceEvent::SENSOR_PRESENCE

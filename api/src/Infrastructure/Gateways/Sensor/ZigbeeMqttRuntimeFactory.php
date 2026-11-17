@@ -105,7 +105,8 @@ final class ZigbeeMqttRuntimeFactory
             $recording,
             new RoomSensorStateRepository($pdo),
             new RadarPresenceReportRepository($pdo),
-            new RadarDistanceReportRepository($pdo)
+            new RadarDistanceReportRepository($pdo),
+            \App\Infrastructure\Sensors\RadarAssessmentProvider::make($pdo)
         );
 
         return new ZigbeeMqttEventProcessor(
@@ -115,7 +116,7 @@ final class ZigbeeMqttRuntimeFactory
             new RadarDistanceReportRepository($pdo),
             new RadarPresenceReportRepository($pdo),
             new RadarCalibrationConvergence($pdo),
-            new RadarStateStore((string) (Config::get('RADAR_STATE_DIR') ?? (dirname(__DIR__, 4) . '/run/radar-state'))),
+            new RadarStateStore(RadarStateStore::defaultDir()),
             new PresenceCaptureWindow((string) (Config::get('PRESENCE_CAPTURE_DIR') ?? (dirname(__DIR__, 4) . '/run/presence-capture')))
         );
     }

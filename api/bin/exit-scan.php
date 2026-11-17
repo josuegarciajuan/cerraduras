@@ -181,6 +181,11 @@ while ($running) {
                       AND s.light_desired = 'OFF')
                   -- F139: reparación única de estados huérfanos (sin plazo o
                   -- incoherentes). Deja de aplicar en cuanto se resuelven.
+                  -- F139.1/RF-456: una credencial aceptada no puede quedarse
+                  -- pendiente para siempre si no llega ningún evento.
+                  OR (s.occupancy_state = 'ACCESS_PENDING'
+                      AND (s.access_pending_until IS NULL
+                           OR s.access_pending_until <= UTC_TIMESTAMP(3)))
                   OR (s.occupancy_state = 'EXIT_VERIFY' AND s.vacancy_deadline_at IS NULL)
                   OR (s.occupancy_state = 'ENTRY_VERIFY' AND s.entry_deadline_at IS NULL)
                   OR (s.occupancy_state = 'DOOR_OPEN' AND s.door_state <> 'OPEN')
@@ -204,7 +209,8 @@ while ($running) {
                 null,
                 null,
                 new RadarPresenceReportRepository($pdo),
-                new RadarDistanceReportRepository($pdo)
+                new RadarDistanceReportRepository($pdo),
+                \App\Infrastructure\Sensors\RadarAssessmentProvider::make($pdo)
             );
             foreach ($standardDue as $standardRow) {
                 $standardRoom = (int) $standardRow['room_id'];

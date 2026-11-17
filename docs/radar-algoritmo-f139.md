@@ -148,3 +148,44 @@ cierre de puerta, se usa la hora candidata del cierre, nunca se inventa.
 - `tests/Unit/StandardOccupancyV2Test.php`: entrada, salida por fases, acceso
   pendiente, puerta no fiable, fantasmas y reversión.
 - `bin/occupancy-replay.php`: repetición sobre corpus real sin BD ni MQTT.
+
+## 11. F139.1 — autoridad única y ocupación autónoma
+
+La primera versión de F139 dejaba tres autoridades conviviendo (el store, el
+valor crudo DP1 con la barrera de alcance y la frescura de `iot_sessions`). En
+una sala F139.1 eso se corrige así:
+
+**Autoridades.** `RadarStateStore` manda en señal, salud, perfil, buffer y
+revisión. `iot_sessions` manda en ocupación, deadlines, luz y `ACCESS_PENDING`.
+Nadie recalcula frescura desde `presence_events`, `devices.last_seen_at` ni
+`last_presence_event_at`.
+
+**Snapshot v2.** `revision` monotónica, `last_event_at_ms` (ordena la
+evidencia) y `last_received_at_ms` (determina la salud). Una trama anterior al
+último evento se rechaza. Una república cacheada recibida ahora mantiene el
+sensor vivo sin escribir en BD.
+
+**Concurrencia.** `ingest()` es una sección crítica `load → apply → save` bajo
+un `device-<id>.lock` estable; el `rename()` solo publica.
+
+**Perfil.** Un cambio de `config_key` conserva los intervalos DP1 y la salud, e
+invalida únicamente las distancias del perfil anterior. Antes se borraba todo y
+una presencia real aparecía como `none`.
+
+**Señal.** `RadarOccupancySignal` traduce la evaluación:
+`confirmed|probable → PRESENT`, `weak → UNKNOWN`, `none + ok → ABSENT`, y
+cualquier salud no fiable → `UNKNOWN`. DP9 exterior nunca cambia el signo.
+
+**Ocupación.** Una credencial aceptada mueve una sala vacía a `ACCESS_PENDING`
+inmediatamente (transacción con `FOR UPDATE`). `exit-scan` expira el acceso,
+resuelve las fases de salida y la revisión de puerta abierta. M deja
+`OCCUPIED/unconfirmed`; una ausencia posterior vuelve a `quiet` y puede
+confirmar el vacío.
+
+**Proyección.** `/live`, SSE y `/radar/live` comparten el bloque `radar`
+(`source`, `revision`, `level`, `health`, `stale`, `zone`, edad, assessment). El
+fingerprint SSE incluye la revisión y el cruce de frescura.
+
+**Activación.** `F139_RADAR_AUTHORITY_MODE=off|shadow|enforce` y
+`F139_RADAR_AUTHORITY_ROOMS`. En `shadow` el store calcula y se audita, pero no
+gobierna. Rollback: `MODE=off` y `ROOMS=` vacío.

@@ -211,6 +211,40 @@ final class HealthController
             $allOk = false;
         }
 
+        // F139.1: estado de la autoridad del radar. Solo lectura de ficheros y
+        // configuración: no sondea dispositivos ni escribe.
+        $checks['radar_authority'] = (function (): array {
+            $mode = \App\Domain\Radar\RadarAuthority::mode();
+            $rooms = \App\Domain\Radar\RadarAuthority::rooms();
+            $out = [
+                'enabled' => \App\Domain\Radar\RadarAuthority::enabled(),
+                'mode' => $mode,
+                'rooms' => $rooms,
+                'store_dir' => \App\Domain\Radar\RadarStateStore::defaultDir(),
+                'store_readable' => is_dir(\App\Domain\Radar\RadarStateStore::defaultDir()),
+                'snapshots' => [],
+            ];
+            if ($mode === \App\Domain\Radar\RadarAuthority::MODE_OFF) {
+                return $out;
+            }
+            try {
+                $provider = \App\Infrastructure\Sensors\RadarAssessmentProvider::make(\App\Infrastructure\Db\PdoFactory::make());
+                foreach ($rooms as $roomId) {
+                    $snapshot = $provider->forRoom($roomId);
+                    $out['snapshots'][] = [
+                        'room_id' => $roomId,
+                        'revision' => $provider->revisionForRoom($roomId),
+                        'level' => $snapshot['level'] ?? null,
+                        'health' => $snapshot['health'] ?? null,
+                        'last_frame_age_seconds' => $snapshot['last_frame_age_seconds'] ?? null,
+                    ];
+                }
+            } catch (\Throwable $e) {
+                $out['error'] = $e->getMessage();
+            }
+            return $out;
+        })();
+
         $httpStatus = 200;  // Always 200 — the 'status' field carries healthy/degraded
         return Response::json($httpStatus, [
             'status' => $allOk ? 'healthy' : 'degraded',

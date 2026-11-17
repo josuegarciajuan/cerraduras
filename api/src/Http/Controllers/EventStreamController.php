@@ -285,7 +285,16 @@ final class EventStreamController
                 return '';
             }
 
-            return md5(implode('|', $row));
+            $parts = array_values($row);
+            // F139.1/RF-460: la revisión del radar y el cruce de frescura deben
+            // empujar un `state` aunque no cambie ninguna fila de BD.
+            if (\App\Domain\Radar\RadarAuthority::appliesTo($roomId)) {
+                $provider = \App\Infrastructure\Sensors\RadarAssessmentProvider::make($this->pdo);
+                $radar = $provider->forRoom($roomId);
+                $parts[] = 'r' . $provider->revisionForRoom($roomId);
+                $parts[] = 'h' . (string) (($radar['health'] ?? 'unavailable') === 'ok' ? 'ok' : 'bad');
+            }
+            return md5(implode('|', $parts));
         } catch (\Throwable $e) {
             // If DB is temporarily unavailable, return empty to trigger a full
             // fetch on the next cycle, rather than crashing the stream.
@@ -390,8 +399,12 @@ final class EventStreamController
             $iotData['presence_stale'] = $presenceAge !== null && $presenceAge > $presenceStaleSeconds;
             $iotData['radar_stale'] = RadarFreshness::stale($iotData['last_presence_event_at'] ?? null);
 
-            // F136: misma vista única que /live y Radar Studio.
+            // F136/F139.1: misma vista única que /live y Radar Studio.
             $presenceView = (new PresenceView($this->pdo))->build($roomId);
+            if (($presenceView['radar'] ?? null) !== null) {
+                $iotData['radar_stale'] = (bool) $presenceView['radar_stale'];
+                $iotData['presence_stale'] = (bool) $presenceView['radar_stale'];
+            }
 
             // Active stay
             $stayStmt = $this->pdo->prepare(
@@ -543,7 +556,7 @@ final class EventStreamController
                 'presence_outcome' => $presenceView['presence_outcome'],
                 'presence_pending' => $presenceView['pending'],
                 'presence_episode' => $presenceView['episode'],
-                'radar' => $presenceView['raw'],
+                'radar' => $presenceView['radar'] ?? $presenceView['raw'],
                 'radar_stale' => $presenceView['radar_stale'],
                 'radar_room' => $presenceView['radar_room'],
                 'anomalies'        => $anomalies,

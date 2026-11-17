@@ -296,5 +296,66 @@ $r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_OP
 check('puerta abierta horas → incertidumbre protegida', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
 check('motivo de puerta no fiable', $r['reason'] === P::REASON_DEGRADED_DOOR);
 
+
+// --- F139.1: cierre corriente, M+ABSENT y puerta abierta --------------------
+// El CLOSED usa su propio instante aunque exista un cierre anterior.
+$r = decide([
+    'state' => P::STATE_DOOR_OPEN,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_CLOSED,
+    'presence' => IotSession::PRESENCE_ABSENT,
+    'door_state' => IotSession::DOOR_OPEN,
+    'cycle_kind' => 'exit',
+    'now_ms' => NOW,
+    'occurred_ms' => NOW - 500,
+    'last_close_ms' => NOW - 600_000,
+    'exit_grace_ms' => 3000,
+]);
+check('CLOSED usa su propio instante', ($r['exit_close_ms'] ?? 0) === NOW - 500, (string) ($r['exit_close_ms'] ?? 'null'));
+check('G se calcula desde el cierre corriente', ($r['vacancy_deadline_ms'] ?? 0) === NOW - 500 + 3000);
+
+// M alcanzado: ocupado sin confirmar, sin vaciar.
+$r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'residual', 'exit_close_ms' => NOW - 200_000, 'presence' => IotSession::PRESENCE_PRESENT]);
+check('M deja exit_phase unconfirmed', $r['exit_phase'] === 'unconfirmed');
+check('M mantiene la luz', $r['light'] === P::LIGHT_CANCEL_OFF);
+
+// ABSENT posterior en OCCUPIED/unconfirmed reanuda la calma.
+$r = decide([
+    'state' => P::STATE_OCCUPIED,
+    'sensor' => PresenceEvent::SENSOR_PRESENCE,
+    'value' => PresenceEvent::VALUE_ABSENT,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'door_state' => IotSession::DOOR_CLOSED,
+    'cycle_kind' => 'exit',
+    'now_ms' => NOW,
+    'last_close_ms' => NOW - 240_000,
+    'exit_phase' => 'unconfirmed',
+    'exit_close_ms' => NOW - 240_000,
+]);
+check('M + ABSENT → EXIT_VERIFY', $r['state'] === P::STATE_EXIT_VERIFY);
+check('M + ABSENT entra en calma', $r['exit_phase'] === 'quiet');
+check('M + ABSENT programa el vacío', ($r['vacancy_deadline_ms'] ?? 0) > NOW);
+check('M + ABSENT mantiene la luz hasta el plazo', $r['light'] === P::LIGHT_ON);
+
+// OPEN programa revisión de puerta abierta.
+$r = decide([
+    'state' => P::STATE_OCCUPIED,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+    'presence' => IotSession::PRESENCE_ABSENT,
+    'door_state' => IotSession::DOOR_CLOSED,
+    'now_ms' => NOW,
+    'occurred_ms' => NOW,
+    'door_open_suspect_ms' => 7_200_000,
+]);
+check('OPEN programa revisión de puerta', ($r['vacancy_deadline_ms'] ?? 0) === NOW + 7_200_000);
+check('OPEN limpia el plazo de entrada', $r['entry_deadline_ms'] === null);
+
+// Vencida la revisión, la puerta abierta pasa a incertidumbre sin evento.
+$r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_OPEN, 'vacancy_deadline_ms' => NOW - 1, 'last_open_ms' => NOW - 7_300_000, 'radar_health' => 'ok']);
+check('puerta abierta vencida → incertidumbre', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('puerta abierta vencida protege la luz', $r['light'] === P::LIGHT_ON);
+check('motivo de puerta no fiable', $r['reason'] === P::REASON_DEGRADED_DOOR);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -319,7 +319,7 @@ final class RoomLiveController
             'presence_outcome' => $presenceView['presence_outcome'],
             'presence_pending' => $presenceView['pending'],
             'presence_episode' => $presenceView['episode'],
-            'radar' => $presenceView['raw'],
+            'radar' => $presenceView['radar'] ?? $presenceView['raw'],
             'radar_stale' => $presenceView['radar_stale'],
             'radar_room' => $presenceView['radar_room'],
             'anomalies'        => $anomalies,

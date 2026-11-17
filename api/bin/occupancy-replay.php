@@ -25,6 +25,9 @@ use App\Domain\Presence\IotSession;
 use App\Domain\Presence\PresenceEvent;
 use App\Domain\Presence\StandardOccupancyPolicy as P;
 use App\Domain\Presence\StandardOccupancyConfig as C;
+use App\Domain\Radar\RadarOccupancySignal;
+use App\Domain\Radar\RadarStateStore;
+use App\Domain\Radar\RadarTime;
 
 $opts = [];
 foreach (array_slice($argv, 1) as $arg) {
@@ -49,6 +52,13 @@ $roomFilter = isset($opts['room']) ? (int) $opts['room'] : 0;
 $policy = (string) ($opts['policy'] ?? 'v2');
 $quiet = isset($opts['quiet']);
 $night = isset($opts['night']) ? (bool) (int) $opts['night'] : false;
+$radarChain = isset($opts['radar-chain']) && (bool) (int) $opts['radar-chain'];
+$radarStore = null;
+if ($radarChain) {
+    // La misma cadena que producción: trama → store → evaluación → señal.
+    // No hay lógica paralela: si el replay y el motor discrepan, es un bug.
+    $radarStore = new RadarStateStore(sys_get_temp_dir() . '/replay-radar-' . getmypid());
+}
 
 $toMs = static function (string $ts): int {
     $clean = rtrim(str_replace('T', ' ', $ts), 'Z');
@@ -177,6 +187,7 @@ while (($line = fgets($handle)) !== false) {
         continue;
     }
     $counters['frames']++;
+    unset($health);
 
     // Resolver plazos vencidos antes de aplicar la trama.
     $due = null;
@@ -231,9 +242,41 @@ while (($line = fgets($handle)) !== false) {
         $meta['settings'] = ['maximum_range' => $target];
     }
 
+    // F139.1: cadena real opcional. El replay puede demostrar que la señal
+    // usada por el motor es la del store, no el DP1 crudo.
+    if ($radarStore !== null && $sensor === PresenceEvent::SENSOR_PRESENCE) {
+        $storeMeta = [];
+        if ($marker !== '') {
+            $storeMeta['presence_report'] = ['marker' => $marker];
+        }
+        if ($dist > 0) {
+            $storeMeta['distance_report'] = ['marker' => $occurred . '|' . $dist, 'distance_m' => $dist];
+        }
+        if ($target > 0) {
+            $storeMeta['settings'] = ['maximum_range' => $target, 'minimum_range' => 0, 'fading_time' => 5];
+        }
+        try {
+            $update = $radarStore->ingest($roomId, $roomFilter > 0 ? $roomFilter : $roomId, (string) $value, $storeMeta, $nowMs, $nowMs);
+            $signal = RadarOccupancySignal::fromAssessment($update->assessment);
+            if (!$signal->isUnknown()) {
+                $value = $signal->signal;
+            }
+            $health = match ($signal->health) {
+                'ok' => P::HEALTH_OK,
+                'stale' => P::HEALTH_STALE,
+                default => P::HEALTH_UNAVAILABLE,
+            };
+            $counters['radar_signal_' . strtolower($signal->signal)] = ($counters['radar_signal_' . strtolower($signal->signal)] ?? 0) + 1;
+        } catch (Throwable $e) {
+            fwrite(STDERR, "[replay] radar-store: {$e->getMessage()}\n");
+        }
+    }
+
     $isRepeat = $sensor === PresenceEvent::SENSOR_PRESENCE && strtoupper($value) === strtoupper($presence);
 
-    $health = ($nowMs - ($lastActivity ?? 0)) > 30_000 ? P::HEALTH_STALE : P::HEALTH_OK;
+    if (!isset($health)) {
+        $health = ($nowMs - ($lastActivity ?? 0)) > 30_000 ? P::HEALTH_STALE : P::HEALTH_OK;
+    }
     $decision = P::decide([
         'state' => $state,
         'presence' => $presence,

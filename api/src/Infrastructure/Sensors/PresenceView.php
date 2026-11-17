@@ -85,6 +85,16 @@ final class PresenceView
         $mode = $session['presence_mode'] ?? null;
         $mode = is_string($mode) && $mode !== '' ? $mode : null;
 
+        // F139.1/RF-453/460: en salas con autoridad, la señal y la frescura
+        // salen del estado único del radar. El bloque `radar` es el mismo que
+        // consumen /live, SSE y Radar Studio.
+        $radar = (new RadarSnapshotProjector($this->pdo))->forRoom($roomId);
+        if ($radar !== null) {
+            $rawState = RadarSnapshotProjector::legacyState((string) ($radar['level'] ?? 'unknown'));
+            $rawAge = $radar['last_frame_age_seconds'] ?? null;
+            $stale = (bool) ($radar['stale'] ?? true);
+        }
+
         return [
             'presence_state' => $presenceState,
             'effective_presence' => $outcome['effective_presence'] ?? $presenceState,
@@ -98,6 +108,7 @@ final class PresenceView
                 'presence_report' => self::presenceReport($latest),
             ],
             'radar_stale' => $stale,
+            'radar' => $radar,
             'stale_seconds' => RadarFreshness::staleSeconds(),
             'presence_mode' => $mode,
             'presence_mode_override' => $override,

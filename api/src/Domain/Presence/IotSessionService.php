@@ -63,6 +63,7 @@ final class IotSessionService
     private ?AnomalyService                  $anomalyService;
     private ?WorkerSessionRepositoryInterface $workerSessionRepo;
     private ?\App\Domain\Warehouse\WarehouseRecordingServiceInterface $warehouseRecorder;
+    private ?\App\Domain\Radar\RadarAssessmentProviderInterface $radarAssessments;
     private ?RoomSensorStateRepository $sensorStates;
     private ?RadarPresenceReportRepository $presenceReports;
     private ?RadarDistanceReportRepository $distanceReports;
@@ -84,6 +85,7 @@ final class IotSessionService
         ?RoomSensorStateRepository $sensorStates = null,
         ?RadarPresenceReportRepository $presenceReports = null,
         ?RadarDistanceReportRepository $distanceReports = null,
+        ?\App\Domain\Radar\RadarAssessmentProviderInterface $radarAssessments = null,
     ) {
         $this->presenceEvents = $presenceEvents;
         $this->iotSessions    = $iotSessions;
@@ -101,6 +103,7 @@ final class IotSessionService
         $this->sensorStates = $sensorStates;
         $this->presenceReports = $presenceReports;
         $this->distanceReports = $distanceReports;
+        $this->radarAssessments = $radarAssessments;
     }
 
     /**
@@ -1086,11 +1089,36 @@ final class IotSessionService
                 ))->format('G');
                 $night = StandardOccupancyConfig::isNight($hourLocal);
                 $occData = is_array($session->occupancyData) ? $session->occupancyData : [];
+                // F139.1/RF-453: los plazos se resuelven con la salud del estado
+                // único del radar, no con la última salud persistida (que puede
+                // ser de hace horas si no hubo hechos nuevos).
+                $radarHealth = $session->radarHealth ?? StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
+                $presenceForPolicy = $session->presenceState;
+                if ($this->radarAssessments !== null
+                    && \App\Domain\Radar\RadarAuthority::enforces($roomId)
+                ) {
+                    $radarSnapshot = $this->radarAssessments->forRoom($roomId);
+                    if ($radarSnapshot !== null) {
+                        $radarSignal = \App\Domain\Radar\RadarOccupancySignal::fromArray($radarSnapshot);
+                        $radarHealth = match ($radarSignal->health) {
+                            StandardOccupancyPolicy::HEALTH_OK => StandardOccupancyPolicy::HEALTH_OK,
+                            StandardOccupancyPolicy::HEALTH_STALE => StandardOccupancyPolicy::HEALTH_STALE,
+                            default => StandardOccupancyPolicy::HEALTH_UNAVAILABLE,
+                        };
+                        if ($radarSignal->isPresent()) {
+                            $presenceForPolicy = IotSession::PRESENCE_PRESENT;
+                        } elseif ($radarSignal->isAbsent()) {
+                            $presenceForPolicy = IotSession::PRESENCE_ABSENT;
+                        }
+                    } else {
+                        $radarHealth = StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
+                    }
+                }
                 $decision = StandardOccupancyPolicy::resolve([
                     'state' => $session->occupancyState ?? StandardOccupancyPolicy::STATE_VACANT_CONFIRMED,
-                    'presence' => $session->presenceState,
+                    'presence' => $presenceForPolicy,
                     'door_state' => $session->doorState,
-                    'radar_health' => $session->radarHealth ?? StandardOccupancyPolicy::HEALTH_UNAVAILABLE,
+                    'radar_health' => $radarHealth,
                     'now_ms' => $nowMs,
                     'entry_deadline_ms' => $entryDue,
                     'vacancy_deadline_ms' => $vacancyDue,
@@ -1130,6 +1158,13 @@ final class IotSessionService
 
                 $previousState = $session->occupancyState;
                 $session->occupancyState = (string) ($decision['state'] ?? $session->occupancyState);
+                // F139.1: al resolver un acceso pendiente se limpia su plazo
+                // para que el worker no vuelva a seleccionar la sala cada tick.
+                if ($previousState === StandardOccupancyPolicy::STATE_ACCESS_PENDING
+                    && $session->occupancyState !== StandardOccupancyPolicy::STATE_ACCESS_PENDING
+                ) {
+                    $session->accessPendingUntil = null;
+                }
                 $session->presenceState = (string) ($decision['presence'] ?? $session->presenceState);
                 $session->entryDeadlineAt = $this->standardMsToSql($decision['entry_deadline_ms'] ?? null);
                 $session->vacancyDeadlineAt = $this->standardMsToSql($decision['vacancy_deadline_ms'] ?? null);

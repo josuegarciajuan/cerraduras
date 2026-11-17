@@ -32,7 +32,8 @@ final class IotSessionServiceFactory
         WarehouseRecordingServiceInterface $warehouseRecorder,
         ?RoomSensorStateRepository $sensorStates = null,
         ?RadarPresenceReportRepository $presenceReports = null,
-        ?RadarDistanceReportRepository $distanceReports = null
+        ?RadarDistanceReportRepository $distanceReports = null,
+        ?\App\Domain\Radar\RadarAssessmentProviderInterface $radarAssessments = null
     ): IotSessionService {
         $exitEvaluator = new ExitRuleEvaluator($iotSessions, $rooms, $roomTypes, $stays);
         $exitActions = new ExitActionService(
@@ -64,7 +65,8 @@ final class IotSessionServiceFactory
             $warehouseRecorder,
             $sensorStates,
             $presenceReports,
-            $distanceReports
+            $distanceReports,
+            $radarAssessments
         );
     }
 }
