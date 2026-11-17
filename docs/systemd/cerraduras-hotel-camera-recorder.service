@@ -1,0 +1,24 @@
+[Unit]
+Description=Cerraduras — grabador de cámaras del hotel (F141)
+Documentation=file:///root/cerraduras/.specs/specs/design.md
+After=network-online.target cerraduras-api.service go2rtc.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/cerraduras/api
+# F141: 15 s por clip desde el último evento; máximo de ffmpeg simultáneos.
+Environment=HOTEL_CAMERA_CLIP_SECONDS=15
+Environment=HOTEL_CAMERA_MAX_CONCURRENT=4
+ExecStart=/usr/bin/php bin/hotel-camera-recorder.php
+Restart=always
+RestartSec=3
+# Los ffmpeg hijos deben morir con el worker, pero con margen para cerrar el MP4.
+TimeoutStopSec=20
+KillMode=control-group
+User=root
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

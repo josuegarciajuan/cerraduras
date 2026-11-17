@@ -245,9 +245,23 @@ final class HealthController
             return $out;
         })();
 
+        // F141: cámaras del hotel. Informativo: no degrada el health global por
+        // una cámara IP externa caída, pero se expone el estado operativo.
+        try {
+            $hotel = (new \App\Domain\HotelCameras\HotelCameraRepository($pdo))->healthSummary();
+            $checks['hotel_cameras'] = [
+                'status' => ((int) ($hotel['clips_failed'] ?? 0) > 0) ? 'warning' : 'ok',
+                'summary' => $hotel,
+                'worker_running' => trim((string) @shell_exec(
+                    'pgrep -f ' . escapeshellarg('php.*bin/hotel-camera-recorder') . ' 2>/dev/null'
+                )) !== '',
+            ];
+        } catch (\Throwable $e) {
+            $checks['hotel_cameras'] = ['status' => 'unknown', 'message' => $e->getMessage()];
+        }
+
         $httpStatus = 200;  // Always 200 — the 'status' field carries healthy/degraded
-        return Response::json($httpStatus, [
-            'status' => $allOk ? 'healthy' : 'degraded',
+        return Response::json($httpStatus, [            'status' => $allOk ? 'healthy' : 'degraded',
             'time'   => Clock::nowIsoUtcMillis(),
             'checks' => $checks,
         ]);

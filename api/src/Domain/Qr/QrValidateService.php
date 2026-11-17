@@ -377,6 +377,15 @@ final class QrValidateService
             ['device_id' => $deviceId, 'jti' => $jti]
         );
 
+        // F141: evidencia de ENTRADA por credencial aceptada. Se registra antes
+        // de abrir el cerrojo: un fallo de apertura no debe perder la evidencia
+        // del escaneo válido.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $tokenRoomId,
+            'RESERVATION_QR',
+            $correlationId
+        );
+
         // Open the lock
         $gatewayResult = $this->lockGateway->open($tokenRoomId);
         $provider      = $gatewayResult['provider'];

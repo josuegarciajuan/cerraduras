@@ -8,6 +8,130 @@
 
 ---
 
+# Fase 141: contratos de cámaras del hotel
+
+## `GET /api/v1/hotel-cameras`
+
+- Ámbito: `rooms:read`. `?include_archived=1` incluye archivadas.
+- Respuesta `200`:
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "code": "hotel-realm-ch13",
+      "label": "Hotel canal 13",
+      "source_kind": "RTSP",
+      "connection_configured": true,
+      "endpoint": "rtsp://***:***@80.28.208.122:556/cam/realmonitor?channel=13&subtype=0",
+      "enabled": true,
+      "archived": false,
+      "audio_expected": true,
+      "last_probe_state": "ONLINE",
+      "last_probe_at": "2026-11-17 10:00:00.000",
+      "last_probe_error": null,
+      "stream_name": "hotel_camera_1",
+      "rooms": [{"id": 14, "code": "PROTO2"}]
+    }
+  ],
+  "meta": {"total": 1}
+}
+```
+
+Nunca se devuelve `connection_url`.
+
+## `POST /api/v1/hotel-cameras`
+
+- Ámbito: `rooms:write`.
+- Cuerpo: `label` (obligatorio), `connection_url` (obligatorio), `code`
+  (opcional, `[a-z0-9][a-z0-9._-]{1,63}`), `enabled`, `audio_expected`.
+- `201 {camera:{...}}`.
+- Errores: `422 camera_url_empty|camera_url_invalid|camera_url_scheme|
+  camera_url_host|camera_url_port|camera_url_too_long|camera_code_invalid|
+  camera_code_exists|camera_label_required`.
+
+## `PATCH /api/v1/hotel-cameras/{id}`
+
+- `label`, `enabled`, `audio_expected`, `archived`, `connection_url`.
+- `connection_url` vacío o ausente conserva la conexión actual.
+
+## `DELETE /api/v1/hotel-cameras/{id}`
+
+- Baja lógica (`archived_at`, `enabled=0`) y eliminación del alias go2rtc.
+- No borra clips ni asignaciones históricas.
+
+## `POST /api/v1/hotel-cameras/{id}/probe`
+
+- Sonda bajo demanda. `200 {camera:{...}, probe:{state:ONLINE|OFFLINE|UNKNOWN,
+  error:null|string, audio:true|false|null}}`.
+
+## `GET /api/v1/rooms/{id}/hotel-cameras`
+
+- `200 {items:[camera...], meta:{total}}`. Cualquier tipo de sala responde
+  (lista vacía si no aplica); 404 si la sala no existe.
+
+## `PUT|DELETE /api/v1/rooms/{id}/hotel-cameras/{cameraId}`
+
+- `200 {ok:true}` (`DELETE` añade `removed`).
+- `422 room_type_not_supported` si la sala no es `STANDARD`.
+
+## `GET /api/v1/rooms/{id}/hotel-camera-events`
+
+- Ámbito: `audit:read`. `?limit` (1..500, def. 50), `?offset`.
+
+```json
+{
+  "items": [
+    {
+      "id": 10,
+      "room_id": 14,
+      "event_type": "ENTRY",
+      "event_status": "CONFIRMED",
+      "trigger": "CREDENTIAL",
+      "credential_type": "KEY_QR",
+      "occurred_at": "2026-11-17 10:00:00.000",
+      "resolved_at": null,
+      "clips": [
+        {
+          "id": 501,
+          "camera_id": 1,
+          "camera_label": "Hotel canal 13",
+          "status": "SAVED",
+          "duration_s": 15,
+          "audio_present": true,
+          "video_url": "/api/v1/hotel-camera-clips/501/video",
+          "poster_url": "/api/v1/hotel-camera-clips/501/poster"
+        }
+      ]
+    }
+  ],
+  "meta": {"total": 1}
+}
+```
+
+`event_status`: `CONFIRMED` (entrada), `ATTEMPT` (salida no confirmada),
+`EXIT_CONFIRMED` (salida confirmada).
+
+## `GET /api/v1/hotel-camera-clips/{id}` y `.../video` / `.../poster`
+
+- `video` sirve `video/mp4` con `Accept-Ranges` y `206`; `410` si el clip fue
+  borrado; `404` si no está `SAVED`.
+- `poster` sirve `image/jpeg`.
+
+## `DELETE /api/v1/hotel-camera-clips/{id}`
+
+- `rooms:write`. `409 clip_in_progress` si está `PENDING|RECORDING`.
+- Borra fichero y póster y marca `DELETED`.
+
+## Compatibilidad
+
+- No cambia ninguna ruta existente ni la semántica de almacén/timbrado.
+- Nueva migración aditiva `0158`.
+
+
+---
+
 # Fase 131: Contratos de fichas EM decimales
 
 ## `POST /api/v1/nfc-cards`

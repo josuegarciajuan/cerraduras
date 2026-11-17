@@ -1,0 +1,101 @@
+# Operación — Cámaras del hotel (F141)
+
+Guía corta para dar de alta cámaras IP compartidas y revisar las grabaciones de
+entrada/salida de las habitaciones `STANDARD`.
+
+## 1. Clave de cifrado
+
+La URL de cada cámara se guarda cifrada. La clave vive solo en el servidor:
+
+```bash
+php api/bin/hotel-camera-key-init.php        # idempotente
+ls -l /etc/cerraduras/hotel-camera.key       # -rw-r----- root root, 32 bytes
+```
+
+Ruta configurable con `HOTEL_CAMERA_CIPHER_FILE`. **Nunca** se versiona.
+
+## 2. Alta de cámaras
+
+Desde el panel: `Sistema → Cámaras del hotel → Nueva cámara`.
+
+- Formatos admitidos:
+  - `rtsp://usuario:clave@IP:PUERTO/cam/realmonitor?channel=N&subtype=0`
+  - `rtsp://usuario:clave@IP:PUERTO/chID=1&streamType=main`
+  - `http(s)://…` (MJPEG / puente ESP)
+- Si la clave contiene `#`, debe ir codificada como `%23`.
+- La URL no se vuelve a mostrar: en edición se deja en blanco para conservarla.
+
+Por CLI, sin secretos en el historial:
+
+```bash
+HOTEL_CAMERA_PROVISION_USER=... HOTEL_CAMERA_PROVISION_PASSWORD=... \
+  php api/bin/hotel-camera-provision.php \
+    --host=80.28.208.122 --port=556 --channels=13,15 --room=PROTO2
+```
+
+`--probe=0` omite la sonda inicial. El script es idempotente por `code`
+(`hotel-realm-chN`).
+
+## 3. Asignación
+
+En el detalle de una habitación `STANDARD` → tarjeta **Cámaras del hotel**.
+Una cámara puede asignarse a varias habitaciones; las salas no `STANDARD`
+rechazan la asignación con `422 room_type_not_supported`.
+
+## 4. Qué se graba
+
+- **Entrada**: QR de reserva, QR de llave, ficha NFC y QR maestro aceptados.
+  Se graba aunque la cerradura falle.
+- **Salida**: primera transición a `EXIT_VERIFY` (evento de sensor o
+  `exit-scan`). Si acaba en `VACANT_CONFIRMED` → `EXIT_CONFIRMED`; si vuelve a
+  ocupado → `EXIT_ATTEMPT` (se conserva).
+- Duración: ~15 s de contenido desde el último disparo. Un segundo evento sobre
+  una cámara que ya graba amplía el mismo clip.
+
+## 5. Servicio
+
+```bash
+systemctl status cerraduras-hotel-camera-recorder
+journalctl -u cerraduras-hotel-camera-recorder -n 100 --no-pager
+```
+
+- Un `ffmpeg` por cámara; máximo global `HOTEL_CAMERA_MAX_CONCURRENT`.
+- Entrada por el alias `rtsp://127.0.0.1:8554/hotel_camera_<id>` (go2rtc), de
+  modo que las credenciales no aparecen en la lista de procesos.
+- Salida H.264 1280×720 @15 fps + audio AAC si la fuente lo publica.
+
+Sincronizar aliases manualmente:
+
+```bash
+php api/bin/hotel-camera-sync.php            # todas
+php api/bin/hotel-camera-sync.php --camera=1
+```
+
+## 6. Ficheros y borrado
+
+```text
+api/data/hotel-cameras/<camera_id>/<YYYYMMDD>/<clip_id>.mp4
+api/data/hotel-cameras/<camera_id>/<YYYYMMDD>/<clip_id>.poster.jpg
+```
+
+**No hay retención automática.** Los clips se borran desde el reproductor del
+panel o con:
+
+```bash
+curl -X DELETE -H "X-Api-Key: $ADMIN_KEY" \
+  http://127.0.0.1:8080/api/v1/hotel-camera-clips/<id>
+```
+
+Vigilar el uso de disco: `health/deep` → `checks.hotel_cameras.summary`.
+
+## 7. Diagnóstico rápido
+
+| Síntoma | Comprobación |
+|---------|--------------|
+| Clip `FAILED` con `camera_unavailable` | cámara deshabilitada/archivada |
+| Clip `FAILED` con `no rtsp_url`/`connection_unavailable` | sonda del panel en `OFFLINE`; revisar IP/puerto/clave |
+| Clip `FAILED` con `ffmpeg_exited` | `journalctl` + `<clip>.ffmpeg.log` |
+| Sin clips tras un acceso | ¿cámaras asignadas a la sala? ¿sala `STANDARD`? |
+| Sin audio | `probe.audio=false` → la fuente no publica pista de audio |
+
+La sonda (`POST /api/v1/hotel-cameras/{id}/probe`) se ejecuta solo bajo demanda.

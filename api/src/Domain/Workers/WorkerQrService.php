@@ -168,6 +168,13 @@ final class WorkerQrService
             }
         }
 
+        // F141: ENTRADA por QR maestro. Se registra antes de abrir; best-effort.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $roomId,
+            'MASTER_QR',
+            $correlationId
+        );
+
         // 7. Open the lock
         $gateway   = LockGatewayFactory::make($room);
         $openResult = $gateway->open($roomId);

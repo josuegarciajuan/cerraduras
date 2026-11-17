@@ -139,6 +139,18 @@ else
   echo "       (unit cerraduras-cameras-live ausente — NO se lanza wrapper: evita duplicado)"
 fi
 
+echo "[4c2/8] Cámaras del hotel — grabador (systemd — F141)..."
+# F141: graba 15 s por evento (entrada por credencial y salida por EXIT_VERIFY)
+# en todas las cámaras asignadas a la habitación. Sin retención automática.
+if [ -f "$API_DIR/bin/hotel-camera-key-init.php" ]; then
+  php "$API_DIR/bin/hotel-camera-key-init.php" >/dev/null 2>&1 || true
+fi
+if systemctl restart cerraduras-hotel-camera-recorder 2>/dev/null; then
+  echo "       hotel-camera-recorder: systemd (pid $(systemctl show -p MainPID --value cerraduras-hotel-camera-recorder 2>/dev/null))"
+else
+  echo "       (unit cerraduras-hotel-camera-recorder ausente — instala docs/systemd/)"
+fi
+
 echo "[4d/8] Retención del almacén (systemd timer — F87/RF-120)..."
 # F87: purga diaria de grabaciones SAVED según warehouse.retention_days.
 if systemctl enable --now cerraduras-warehouse-retention.timer 2>/dev/null; then

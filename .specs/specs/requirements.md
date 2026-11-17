@@ -9,6 +9,95 @@
 
 ---
 
+# Fase 141: Cámaras del hotel (F141)
+
+**Motivo**: las habitaciones STANDARD no tienen evidencia audiovisual de las
+entradas y salidas. El hotel dispone de cámaras IP compartidas (una cámara puede
+cubrir varias habitaciones) y quiere grabar unos segundos en cada acceso.
+
+## RF-469: Inventario global de cámaras
+
+- **RF-469.1**: existe un inventario de cámaras del hotel independiente de los
+  packs, del almacén y del timbrado.
+- **RF-469.2**: una cámara tiene código estable, nombre, tipo de fuente
+  (`RTSP` o `HTTP_MJPEG`), URL de conexión, estado habilitada/archivada y último
+  diagnóstico.
+- **RF-469.3**: se admiten URLs `rtsp://`, `rtsps://`, `http://` y `https://`.
+  Se rechazan `file:`, `pipe:`, `concat:`, URLs sin host, puertos inválidos y
+  caracteres de control.
+- **RF-469.4**: el alta acepta la URL completa introducida por el operador.
+- **RF-469.5**: la URL y sus credenciales nunca se devuelven por API, ni se
+  escriben en logs, ni se guardan en claro en base de datos.
+
+## RF-470: Asignación a habitaciones STANDARD
+
+- **RF-470.1**: cada cámara puede asignarse a cualquier número de habitaciones y
+  cada habitación STANDARD puede tener cero o varias cámaras.
+- **RF-470.2**: una habitación que no sea `STANDARD` no admite asignaciones
+  (`422 room_type_not_supported`).
+- **RF-470.3**: desasignar no borra la cámara ni el historial de clips.
+
+## RF-471: Grabación de entrada por credencial
+
+- **RF-471.1**: toda credencial aceptada inicia la grabación de entrada:
+  QR de reserva, QR de llave, ficha NFC y QR maestro.
+- **RF-471.2**: se graba aunque la orden de apertura de la cerradura falle.
+- **RF-471.3**: una credencial denegada no graba.
+- **RF-471.4**: el evento se registra de forma idempotente por correlación.
+
+## RF-472: Grabación de salida por ocupación
+
+- **RF-472.1**: la primera transición a `EXIT_VERIFY` de una habitación STANDARD
+  inicia un clip de salida.
+- **RF-472.2**: si el ciclo termina en `VACANT_CONFIRMED`, el clip se confirma
+  como `EXIT_CONFIRMED`.
+- **RF-472.3**: si el ciclo vuelve a ocupado, el clip se conserva como
+  `EXIT_ATTEMPT`.
+- **RF-472.4**: la transición resuelta por `exit-scan` produce el mismo efecto
+  que la resuelta por evento de sensor.
+
+## RF-473: Coalescencia y duración
+
+- **RF-473.1**: cada clip dura 15 segundos desde el último disparo.
+- **RF-473.2**: una cámara nunca ejecuta dos grabaciones simultáneas.
+- **RF-473.3**: un segundo evento sobre una cámara que ya graba reutiliza el clip
+  y amplía su final; el clip queda vinculado a todos los eventos implicados.
+- **RF-473.4**: un evento nuevo mientras el clip se está finalizando crea un
+  clip nuevo.
+
+## RF-474: Audio
+
+- **RF-474.1**: el clip incluye audio cuando la cámara lo ofrece.
+- **RF-474.2**: una cámara sin audio no hace fallar la grabación.
+
+## RF-475: Gestión y reproducción en el panel
+
+- **RF-475.1**: el panel permite alta, edición, habilitación, sonda y archivo de
+  cámaras del hotel.
+- **RF-475.2**: el detalle de una habitación STANDARD permite asignar y quitar
+  cámaras.
+- **RF-475.3**: el detalle de la habitación lista los eventos y permite
+  reproducir y descargar los clips.
+- **RF-475.4**: un clip se puede borrar manualmente.
+
+## RF-476: Sin retención automática
+
+- **RF-476.1**: no existe purga automática de clips.
+- **RF-476.2**: el panel muestra estado y uso de disco para operar manualmente.
+
+## RF-477: Seguridad y no regresión
+
+- **RF-477.1**: las grabaciones son best-effort y nunca bloquean credenciales,
+  cerradura, sensores ni salidas.
+- **RF-477.2**: el grabador consume un alias loopback de go2rtc, de modo que las
+  credenciales no aparecen en la lista de procesos.
+- **RF-477.3**: sin Tuya, sin pollers de nube y sin cambios de semántica en
+  almacén o timbrado.
+- **RF-477.4**: migración aditiva y unitarios + `BLOCK 109` en la regresión.
+
+
+---
+
 # Fase 131: Fichas EM con número decimal impreso
 
 **Motivo**: el número impreso en las fichas EM es el identificador decimal de

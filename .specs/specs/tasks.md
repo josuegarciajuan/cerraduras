@@ -7,6 +7,28 @@
 
 ---
 
+# Fase 141: Cámaras del hotel
+
+**Trazabilidad**: RF-469..RF-477 · `design.md` (F141) · `contracts.md` (F141)
+
+| Tarea | Contenido | Verificación |
+|-------|-----------|--------------|
+| F141-01 | Migración `0158` (5 tablas) | BLOCK 109 |
+| F141-02 | `CameraConnectionUrl` + `CameraConnectionCipher` | unit |
+| F141-03 | Repositorio, asignación y servicio de eventos | unit + BLOCK 109 |
+| F141-04 | Hooks de entrada (QR, llaves, NFC, maestro) | unit contrato |
+| F141-05 | Hooks de salida (`EXIT_VERIFY`, sensores y `exit-scan`) | unit transición |
+| F141-06 | Worker de grabación (coalescencia, audio, recuperación) | BLOCK 109 |
+| F141-07 | Controladores y rutas (`rooms:*`, `audit:read`) | BLOCK 109 |
+| F141-08 | Panel: inventario, tarjeta de habitación, reproductor | BLOCK 109 |
+| F141-09 | systemd, arranque/parada y salud | BLOCK 109 |
+| F141-10 | Provisionado de 2 cámaras en PROTO2 sin secretos | manual |
+| F141-11 | Regresión completa | `bash bin/run-tests.sh` |
+
+**Estado**: implementado en código; prueba física de grabación pendiente.
+
+---
+
 # Fase 131: Fichas EM con número decimal impreso
 
 ## TSK-131.00: Especificación

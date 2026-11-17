@@ -942,6 +942,8 @@ $router->get(
             'overstay-scan'          => ['label' => 'Overstay Scanner',         'run_key' => 'overstay-scan',           'pattern' => 'bin/overstay-scan.php',          'systemd_unit' => 'cerraduras-worker@overstay-scan'],
             'outbox-worker'          => ['label' => 'Outbox Worker',            'run_key' => 'outbox-worker',           'pattern' => 'bin/outbox-worker.php',          'systemd_unit' => 'cerraduras-worker@outbox-worker'],
             'anomaly-scanner'        => ['label' => 'Anomaly Scanner',          'run_key' => 'anomaly-scanner',         'pattern' => 'bin/anomaly-scanner.php',        'systemd_unit' => 'cerraduras-worker@anomaly-scanner'],
+            // F141: grabador de cámaras del hotel (systemd, KillMode=control-group).
+            'hotel-camera-recorder'  => ['label' => 'Hotel Camera Recorder',    'run_key' => 'hotel-camera-recorder',   'pattern' => 'bin/hotel-camera-recorder.php',  'systemd_unit' => 'cerraduras-hotel-camera-recorder'],
         ];
 
         // F41: each supervised worker is a `bash -c "while true; do <cmd>; ..."`
@@ -2853,6 +2855,39 @@ $router->post('/almacen-api/cameras',           [$warehouseCameraController, 'cr
 $router->patch('/almacen-api/cameras/{id}',     [$warehouseCameraController, 'update']);
 $router->delete('/almacen-api/cameras/{id}',    [$warehouseCameraController, 'delete']);
 $router->post('/almacen-api/cameras/sync',      [$warehouseCameraController, 'sync']);
+
+// --- Routes: cámaras del hotel (F141) ---
+// Inventario global + asignación N:M a habitaciones STANDARD. La URL de
+// conexión se guarda cifrada y nunca se devuelve por API.
+$hotelCameraRepo = new \App\Domain\HotelCameras\HotelCameraRepository($pdo);
+$hotelCameraController = new \App\Http\Controllers\HotelCameraController(
+    $pdo,
+    $hotelCameraRepo,
+    new \App\Domain\HotelCameras\HotelCameraAssignmentService($pdo, $hotelCameraRepo),
+    new \App\Domain\HotelCameras\CameraConnectionCipher(),
+    new \App\Domain\HotelCameras\HotelCameraProbe(),
+    new \App\Domain\HotelCameras\HotelCameraStreamRegistry($go2rtcClient)
+);
+$hotelCameraRecordingController = new \App\Http\Controllers\HotelCameraRecordingController(
+    $pdo,
+    $hotelCameraRepo
+);
+$router->get('/api/v1/hotel-cameras',                        [$hotelCameraController, 'index'],    $authFactory(['rooms:read']));
+$router->post('/api/v1/hotel-cameras',                       [$hotelCameraController, 'create'],   $authFactory(['rooms:write']));
+$router->get('/api/v1/hotel-cameras/{id}',                   [$hotelCameraController, 'show'],     $authFactory(['rooms:read']));
+$router->patch('/api/v1/hotel-cameras/{id}',                 [$hotelCameraController, 'update'],   $authFactory(['rooms:write']));
+$router->delete('/api/v1/hotel-cameras/{id}',                [$hotelCameraController, 'delete'],   $authFactory(['rooms:write']));
+$router->post('/api/v1/hotel-cameras/{id}/probe',            [$hotelCameraController, 'probe'],    $authFactory(['rooms:write']));
+$router->get('/api/v1/hotel-cameras/{id}/rooms',             [$hotelCameraController, 'roomsForCamera'], $authFactory(['rooms:read']));
+$router->get('/api/v1/rooms/{id}/hotel-cameras',             [$hotelCameraController, 'camerasForRoom'], $authFactory(['rooms:read']));
+$router->put('/api/v1/rooms/{id}/hotel-cameras/{cameraId}',  [$hotelCameraController, 'assign'],   $authFactory(['rooms:write']));
+$router->delete('/api/v1/rooms/{id}/hotel-cameras/{cameraId}', [$hotelCameraController, 'unassign'], $authFactory(['rooms:write']));
+$router->get('/api/v1/rooms/{id}/hotel-camera-events',       [$hotelCameraRecordingController, 'events'], $authFactory(['audit:read']));
+$router->get('/api/v1/rooms/{id}/hotel-camera-clips',        [$hotelCameraRecordingController, 'clips'],  $authFactory(['audit:read']));
+$router->get('/api/v1/hotel-camera-clips/{id}',              [$hotelCameraRecordingController, 'showClip'], $authFactory(['audit:read']));
+$router->get('/api/v1/hotel-camera-clips/{id}/video',        [$hotelCameraRecordingController, 'video'],  $authFactory(['audit:read']));
+$router->get('/api/v1/hotel-camera-clips/{id}/poster',       [$hotelCameraRecordingController, 'poster'], $authFactory(['audit:read']));
+$router->delete('/api/v1/hotel-camera-clips/{id}',           [$hotelCameraRecordingController, 'destroyClip'], $authFactory(['rooms:write']));
 
 // --- Routes: video portero de oficina TIMBRADO (F117, público LAN) ---
 $timbreStateController = new \App\Http\Controllers\TimbreStateController($pdo);

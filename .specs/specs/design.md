@@ -8,6 +8,112 @@
 
 ---
 
+# Fase 141 — Diseño de cámaras del hotel
+
+## 1. Módulo independiente
+
+`api/src/Domain/HotelCameras` es un módulo aislado. No reutiliza
+`devices`/`camera_recordings` porque ese modelo asume pack, posición
+`EXTERIOR|INTERIOR` y una fila por episodio/posición. El hotel necesita un
+inventario global, relación N:M y clips compartidos entre eventos.
+
+## 2. Modelo de datos (migración 0158)
+
+- `hotel_cameras`: inventario. `connection_ciphertext` + `connection_nonce` +
+  `connection_fingerprint`; `endpoint_masked` para mostrar sin credenciales.
+- `hotel_camera_rooms`: N:M cámara↔habitación.
+- `hotel_camera_events`: `ENTRY|EXIT` con estado `CONFIRMED|ATTEMPT|EXIT_CONFIRMED`.
+  `source_key` único para idempotencia.
+- `hotel_camera_clips`: un fichero por cámara y ventana temporal, con
+  `stop_after` ampliable.
+- `hotel_camera_event_targets`: fotografía de cámaras asignadas en el momento del
+  evento. Evita que asignar una cámara después altere el pasado.
+
+## 3. Cifrado de la conexión
+
+`sodium_crypto_secretbox` con clave de 32 bytes en
+`/etc/cerraduras/hotel-camera.key` (ruta `HOTEL_CAMERA_CIPHER_FILE`). La clave se
+crea con `bin/hotel-camera-key-init.php` y nunca se versiona. `seal()` genera un
+nonce aleatorio por URL y un fingerprint estable (sha256 con pimienta derivada de
+la clave) para detectar duplicados sin descifrar.
+
+## 4. Flujo de entrada
+
+Los tres servicios de credenciales llaman, tras aceptar la credencial, a
+`HotelCameraRecordingService::entrySafe(roomId, tipo, correlationId)`. Es
+best-effort y se ejecuta después de la apertura, por lo que también registra
+fallos de cerradura. Una credencial denegada nunca llega a ese punto.
+
+## 5. Flujo de salida
+
+`StandardOccupancyEngine::apply()` devuelve `previous_occupancy_state`.
+`IotSessionService` compara estado previo y actual con
+`HotelCameraExitTransition::actionsFor()`:
+
+- entra en `EXIT_VERIFY` → `start`
+- `EXIT_VERIFY` → `VACANT_CONFIRMED` → `confirm`
+- `EXIT_VERIFY` → otro estado → `cancel` (se conserva `ATTEMPT`)
+
+La clave de ciclo (`hotelExitCycleKey`) usa `occupancy_json.exit_close_ms` o
+`last_close_at` en milisegundos, así que no se duplica el evento. La lógica se
+aplica tanto en `postStandardCommit()` como en `resolveStandardDeadlines()`.
+
+## 6. Clip compartido (coalescencia)
+
+El worker convierte cada target `PENDING` en el clip activo de la cámara
+(`PENDING|RECORDING`) o crea uno nuevo. Con un clip activo:
+
+- se vincula el target al clip;
+- `stop_after = max(stop_after, occurred_at + 15 s)`.
+
+Un clip `FINALIZING` no se reutiliza: el siguiente evento crea uno nuevo.
+
+## 7. Grabador (`bin/hotel-camera-recorder.php`)
+
+- Tick 300 ms; un `ffmpeg` por cámara, máximo global
+  `HOTEL_CAMERA_MAX_CONCURRENT`.
+- Entrada desde `GO2RTC_RTSP_BASE_URL/hotel_camera_<id>`; si go2rtc no está
+  configurado, se usa la URL descifrada como fallback.
+- Salida H.264/AAC (`-map 0:a:0?`), `+faststart`, `.tmp.mp4` → rename atómico.
+- `stop_after` vencido → SIGINT, espera acotada, SIGKILL, póster, `audio_present`
+  por `ffprobe`.
+- Recuperación al arrancar: clips `RECORDING/FINALIZING` se finalizan si el
+  fichero existe, `FAILED/interrupted` si no.
+- Nunca registra la URL ni credenciales.
+
+## 8. API
+
+- `GET|POST /api/v1/hotel-cameras` — `rooms:read` / `rooms:write`.
+- `GET|PATCH|DELETE /api/v1/hotel-cameras/{id}`, `POST .../{id}/probe`.
+- `GET /api/v1/rooms/{id}/hotel-cameras`,
+  `PUT|DELETE /api/v1/rooms/{id}/hotel-cameras/{cameraId}`.
+- `GET /api/v1/rooms/{id}/hotel-camera-events|clips` (`audit:read`).
+- `GET /api/v1/hotel-camera-clips/{id}`, `/video` (Range), `/poster`.
+- `DELETE /api/v1/hotel-camera-clips/{id}` (`rooms:write`).
+
+La API devuelve solo `endpoint` enmascarado; el formulario de edición deja la URL
+en blanco para conservarla.
+
+## 9. Panel
+
+- `Sistema → Cámaras del hotel`: inventario, alta/edición, sonda, habilitar y
+  archivar.
+- Detalle de habitación STANDARD: tarjeta con cámaras asignadas, selector de
+  asignación, últimos eventos y reproductor de cada clip.
+- Reproductor HTML5 con descarga y borrado manual.
+
+## 10. Arranque y salud
+
+- Unit `cerraduras-hotel-camera-recorder.service` con
+  `KillMode=control-group` y `TimeoutStopSec=20`.
+- `start-all.sh` crea la clave si falta y arranca la unidad.
+- `stop-all.sh` la detiene antes que go2rtc.
+- `health/deep` expone `checks.hotel_cameras` (informativo) y
+  `system-status` incluye el worker.
+
+
+---
+
 # Fase 131: Fichas EM con número decimal impreso
 
 ## Decisión

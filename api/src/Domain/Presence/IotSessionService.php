@@ -1046,6 +1046,34 @@ final class IotSessionService
                 error_log('[IotSessionService] standard exit evaluation failed: ' . $e->getMessage());
             }
         }
+
+        // F141: evidencia de cámara del hotel en las transiciones EXIT_VERIFY.
+        $previous = (string) ($result['previous_occupancy_state'] ?? '');
+        $current = (string) ($session->occupancyState ?? '');
+        $hotelActions = \App\Domain\HotelCameras\HotelCameraExitTransition::actionsFor($previous, $current);
+        if ($hotelActions !== []) {
+            \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
+                $room->id,
+                $this->hotelExitCycleKey($session),
+                \App\Support\Clock::nowUtc()->format('Y-m-d H:i:s.v'),
+                $hotelActions
+            );
+        }
+    }
+
+    /**
+     * F141: clave estable del ciclo de salida. Prefiere el sello del cierre en
+     * milisegundos para que un mismo ciclo no genere dos eventos.
+     */
+    private function hotelExitCycleKey(IotSession $session): string
+    {
+        $data = is_array($session->occupancyData) ? $session->occupancyData : [];
+        $ms = $data['exit_close_ms'] ?? null;
+        if (is_numeric($ms) && (int) $ms > 0) {
+            return 'c' . (int) $ms;
+        }
+        $close = $this->mysqlToMs($session->lastCloseAt);
+        return $close !== null && $close > 0 ? 'c' . $close : '';
     }
 
     /**
@@ -1216,6 +1244,21 @@ final class IotSessionService
                     } catch (\Throwable $e) {
                         error_log('[IotSessionService] standard exit deadline failed: ' . $e->getMessage());
                     }
+                }
+
+                // F141: las transiciones resueltas por exit-scan también
+                // generan o confirman la evidencia de salida del hotel.
+                $hotelActions = \App\Domain\HotelCameras\HotelCameraExitTransition::actionsFor(
+                    (string) $previousState,
+                    (string) $session->occupancyState
+                );
+                if ($hotelActions !== []) {
+                    \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
+                        $roomId,
+                        $this->hotelExitCycleKey($session),
+                        $now->format('Y-m-d H:i:s.v'),
+                        $hotelActions
+                    );
                 }
 
                 return [
