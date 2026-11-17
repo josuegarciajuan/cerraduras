@@ -316,6 +316,19 @@ final class HotelCameraRepository
         )->execute([':stop' => $stopAfterSql, ':id' => $clipId]);
     }
 
+    /**
+     * F141: garantiza `seconds` de contenido real. El handshake RTSP puede
+     * tardar 2-3 s, así que el corte se calcula también desde el arranque.
+     */
+    public function extendClipFromStart(int $clipId, int $seconds): void
+    {
+        $this->pdo->prepare(
+            'UPDATE hotel_camera_clips
+                SET stop_after = GREATEST(stop_after, DATE_ADD(UTC_TIMESTAMP(3), INTERVAL :sec SECOND))
+              WHERE id = :id'
+        )->execute([':sec' => max(1, $seconds), ':id' => $clipId]);
+    }
+
     public function linkTarget(int $targetId, int $clipId): void
     {
         $this->pdo->prepare(

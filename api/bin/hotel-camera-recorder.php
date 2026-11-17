@@ -37,6 +37,10 @@ $ffmpeg = (string) (Config::get('HOTEL_CAMERA_FFMPEG', 'ffmpeg') ?? 'ffmpeg');
 $ffprobe = (string) (Config::get('HOTEL_CAMERA_FFPROBE', 'ffprobe') ?? 'ffprobe');
 $maxConcurrent = max(1, min(32, Config::getInt('HOTEL_CAMERA_MAX_CONCURRENT', 4) ?? 4));
 $clipSeconds = max(3, min(120, Config::getInt('HOTEL_CAMERA_CLIP_SECONDS', 15) ?? 15));
+// El origen puede ser 1080p HEVC; se reescala y limita FPS para que el H.264
+// resultante sea ligero de reproducir y de codificar con varias cámaras.
+$scale = (string) (Config::get('HOTEL_CAMERA_SCALE', '1280') ?? '1280');
+$fps = max(5, min(30, Config::getInt('HOTEL_CAMERA_FPS', 15) ?? 15));
 
 $pdo = PdoFactory::make();
 $repo = new HotelCameraRepository($pdo);
@@ -110,7 +114,7 @@ while ($running) {
                 $repo->markClipFailed((int) $clip['id'], 'camera_unavailable');
                 continue;
             }
-            $result = startClip($pdo, $repo, $cipher, $registry, $log, $ffmpeg, $storageRoot, $clip, $camera, $procs);
+            $result = startClip($pdo, $repo, $cipher, $registry, $log, $ffmpeg, $storageRoot, $clip, $camera, $procs, $scale, $fps);
             if ($result) {
                 $busy[$cameraId] = true;
             }
@@ -186,7 +190,9 @@ function startClip(
     string $storageRoot,
     array $clip,
     array $camera,
-    array &$procs
+    array &$procs,
+    string $scale,
+    int $fps
 ): bool {
     $clipId = (int) $clip['id'];
     $cameraId = (int) $camera['id'];
@@ -232,6 +238,8 @@ function startClip(
         '-i', $input,
         '-map', '0:v:0',
         '-map', '0:a:0?',
+        '-vf', 'scale=' . $scale . ':-2',
+        '-r', (string) $fps,
         '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
         '-crf', '26', '-pix_fmt', 'yuv420p', '-g', '50',
         '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
@@ -259,6 +267,8 @@ function startClip(
 
     $procs[$clipId] = $proc;
     $repo->markClipRecording($clipId, $pid, relativeToApi($tmp), null);
+    $repo->extendClipFromStart($clipId, max(3, min(120, Config::getInt('HOTEL_CAMERA_CLIP_SECONDS', 15) ?? 15))
+        + max(0, min(10, Config::getInt('HOTEL_CAMERA_START_MARGIN_SECONDS', 3) ?? 3)));
     $log("clip {$clipId}: recording (camera={$cameraId}, pid={$pid})");
     return true;
 }

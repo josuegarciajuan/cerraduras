@@ -266,6 +266,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F138 Ocupación única STANDARD + radar DP1 + luz fiel** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest` + `croquis-logic.test.js`** | **Implementado: motor único para todas las STANDARD; DP1 principal, DP9 auxiliar; puerta abierta = umbral; sin OFF por silencio/DP9 exterior; bombilla = switch; GET de Radar Studio sin escritura en `/wizard`; migraciones 0153/0154** |
 | **F139 Ingreso selectivo de sensores y ocupación v2** | **BLOCK 107 + `StandardOccupancyV2Test`/`PresenceEventIngestPolicyTest`** | **Implementado: transiciones + ventana de captura, retención diaria, sensor de puerta de oficina dado de alta** |
 | **F140 Buffer de detección y eco fuera de alcance en Radar Studio** | **BLOCK 108 + `RadarEvidenceBufferTimelineTest`/`RadarBufferViewTest`/`radar-scope.test.js`** | **Implementado: tira de 5 s con %, umbrales y motivos; aviso y anillo de eco fuera de alcance; validación visual pendiente** |
+| **F141 Cámaras del hotel (inventario, asignación, entrada/salida y clips)** | **BLOCK 109 + `HotelCameraConnectionUrlTest`/`HotelCameraCipherTest`/`HotelCameraExitTransitionTest`/`HotelCameraContractTest`** | **Implementado: 2 cámaras realmonitor en PROTO2 (ONLINE); grabación real verificada a 15 s (H.264 720p, sin audio en la fuente); regresión en curso** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1182,6 +1183,42 @@ para Tuya cloud.
 Guía de arranque, URLs, BD, hardware: [`docs/ops.md`](docs/ops.md)
 
 Arranque rápido: `bash /root/cerraduras/start-all.sh`
+
+### F141 — Cámaras del hotel
+
+- **Módulo aislado**: `api/src/Domain/HotelCameras`. No toca `devices` ni el
+  grabador de almacén/timbrado. Migración `0158` (5 tablas aditivas).
+- **Inventario global**: `hotel_cameras` con la URL de conexión cifrada
+  (sodium secretbox, clave en `/etc/cerraduras/hotel-camera.key`). La API solo
+  devuelve `endpoint` enmascarado; la URL no aparece en logs ni en procesos.
+- **Asignación N:M**: `hotel_camera_rooms`, solo habitaciones `STANDARD`.
+  Una cámara puede cubrir varias habitaciones.
+- **Entrada**: toda credencial aceptada (QR de reserva, QR de llave, ficha NFC y
+  QR maestro) crea un evento `ENTRY` aunque la cerradura falle. Las credenciales
+  denegadas no graban.
+- **Salida**: la primera transición a `EXIT_VERIFY` crea `EXIT/ATTEMPT`; si
+  termina en `VACANT_CONFIRMED` pasa a `EXIT_CONFIRMED`; si vuelve a ocupado se
+  conserva como intento. También cubre las transiciones resueltas por
+  `exit-scan`.
+- **Clips**: 15 s útiles desde el último disparo (margen de handshake 3 s).
+  Una cámara nunca abre dos `ffmpeg`; un segundo evento reutiliza el clip y
+  amplía su final. Audio AAC si la fuente lo ofrece (las dos cámaras iniciales
+  publican solo vídeo HEVC). H.264 1280×720 @15 fps para reproducción web.
+- **Worker**: `bin/hotel-camera-recorder.php` +
+  `cerraduras-hotel-camera-recorder.service` (`KillMode=control-group`).
+  Consume el alias loopback `rtsp://127.0.0.1:8554/hotel_camera_<id>` de go2rtc.
+- **Panel**: `Sistema → Cámaras del hotel` (alta, sonda, habilitar, archivar) y
+  tarjeta `Cámaras del hotel` en el detalle de cada habitación STANDARD con
+  asignación, eventos y reproductor (Range + descarga + borrado manual).
+- **Sin retención automática** (decisión del operador). `health/deep` expone
+  `checks.hotel_cameras` y `system-status` incluye el worker.
+- **Provisionado**: `bin/hotel-camera-key-init.php`,
+  `bin/hotel-camera-provision.php` (credenciales por entorno o prompt oculto, sin
+  secretos en Git) y `bin/hotel-camera-sync.php`.
+- **Verificación**: units `HotelCameraConnectionUrlTest`, `HotelCameraCipherTest`,
+  `HotelCameraExitTransitionTest`, `HotelCameraContractTest` + `BLOCK 109`.
+  Las cámaras `hotel-realm-ch13` y `hotel-realm-ch15` están asignadas a `PROTO2`
+  y responden `ONLINE` en la sonda.
 
 ### F118 — Monigote del dashboard por sensores + ficha
 
