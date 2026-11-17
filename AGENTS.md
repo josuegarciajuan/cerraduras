@@ -2127,4 +2127,10 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: `FirmwarePackDeclarationTest`, `EspVariantTest`,
   `FirmwareOtaTest`, `F116RemoteOpenTest` y compilación real con
   `--pack=HOTEL1`.
-- **Pendiente**: provisioning WiFi y alta del ESP `4423d19fc114` en HOTEL1.
+- **Estado físico**: el ESP `4423d19fc114` está flasheado con `CERRADURA 2.8-ota`
+  y `--pack=HOTEL1`; el AP arranca como `Cerraduras-HOTEL1-4423d19fc114`.
+- **Pendiente**: provisioning WiFi, reclamación al pack HOTEL1 y verificación de
+  heartbeat. **No publicar este binario como release OTA**: lleva un pack
+  concreto; un OTA lo impondría a otras placas.
+- **OTA**: hasta que exista una release por pack, las placas con pack no deben
+  actualizarse por OTA con el catálogo genérico.
