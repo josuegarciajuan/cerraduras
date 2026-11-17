@@ -1,7 +1,7 @@
 <?php declare(strict_types=1);
 
 /**
- * FirmwarePackDeclarationTest — F144/RF-518…RF-523.
+ * FirmwarePackDeclarationTest — F144/RF-525…RF-530.
  *
  * Contrato del pack grabado en el firmware: macro obligatoria, SSID del portal,
  * anuncio/heartbeat, validación del código y protección de la reclamación.

@@ -14996,27 +14996,27 @@ smoke funcional con credencial, participantes, movimiento, vacío y reentrada.
   trabajador, eventos de cámara y clips) y falla si queda algún resto.
 - RF-517.3. Sin cambios de contrato, migraciones ni comportamiento de negocio.
 
-## F144 — Pack grabado en el firmware del ESP (RF-518…RF-523)
+## F144 — Pack grabado en el firmware del ESP (RF-525…RF-530)
 
-- RF-518. Cada firmware productivo de ESP (`CERRADURA` e `IMAN`) se compila con
+- RF-525. Cada firmware productivo de ESP (`CERRADURA` e `IMAN`) se compila con
   un **pack de instalación obligatorio** (`INSTALLATION_PACK`). No existe valor
   por defecto: un binario sin pack no compila.
-- RF-518.1. El pack se valida como código de pack (`A-Z`, `0-9`, `_`, máximo 32
+- RF-525.1. El pack se valida como código de pack (`A-Z`, `0-9`, `_`, máximo 32
   caracteres) y se inyecta en compilación desde `flash-variant.sh --pack=...`.
-- RF-519. El AP de provisioning se llama `Cerraduras-<PACK>-<chip_id>` y se
+- RF-526. El AP de provisioning se llama `Cerraduras-<PACK>-<chip_id>` y se
   recorta a 32 caracteres. Ejemplo: `Cerraduras-HOTEL1-4423d19fc114`.
-- RF-519.1. El arranque y la pegatina impresa en serie muestran el mismo nombre
+- RF-526.1. El arranque y la pegatina impresa en serie muestran el mismo nombre
   de AP, para no confundir varios ESP en provisioning.
-- RF-520. El anuncio de fábrica incluye `declared_pack`, `firmware_variant` y
+- RF-527. El anuncio de fábrica incluye `declared_pack`, `firmware_variant` y
   `firmware_version`, de forma aditiva. La credencial individual sigue siendo la
   única prueba de identidad.
-- RF-520.1. El heartbeat incluye `installation_pack` y el servidor lo persiste en
+- RF-527.1. El heartbeat incluye `installation_pack` y el servidor lo persiste en
   `devices.meta_json.installation_pack`.
-- RF-521. El pack declarado es **información**, nunca autorización: el operador
+- RF-528. El pack declarado es **información**, nunca autorización: el operador
   debe reclamar el equipo y asignarle un pack real.
-- RF-521.1. En la reclamación, si el pack elegido difiere del declarado se exige
+- RF-528.1. En la reclamación, si el pack elegido difiere del declarado se exige
   confirmación explícita (`confirm_pack_mismatch: true`); la diferencia queda
   auditada.
-- RF-522. Un anuncio sin `declared_pack` (firmware antiguo) sigue siendo válido.
-- RF-523. Sin Tuya, sin polling y sin cambios en la lógica de cerradura, QR,
+- RF-529. Un anuncio sin `declared_pack` (firmware antiguo) sigue siendo válido.
+- RF-530. Sin Tuya, sin polling y sin cambios en la lógica de cerradura, QR,
   sensores o luz.
