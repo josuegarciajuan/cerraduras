@@ -175,6 +175,35 @@ check('25 tramas materiales avanzan la revisión', $base >= 20, (string) $base);
 check('RadarTime conserva ms con Z', \App\Domain\Radar\RadarTime::toMs('2026-11-16T10:26:39.255Z') === 1_794_824_799_255);
 check('RadarTime asume UTC sin zona', \App\Domain\Radar\RadarTime::toMs('2026-11-16T10:26:39.255') === 1_794_824_799_255);
 
+
+// Latido del radar: nuevo contador DP1/DP9, mismo valor y DP9=0. No es hecho.
+$hbDir = sys_get_temp_dir() . '/radar-hb-' . bin2hex(random_bytes(4));
+$hb = new RadarStateStore($hbDir);
+$hbSettings = ['maximum_range' => 2.85, 'minimum_range' => 0.0, 'fading_time' => 5];
+$first = $hb->ingest(11, 201, 'ABSENT', [
+    'presence_report' => ['marker' => 'p|c1|99|ABSENT|push', 'is_new' => true],
+    'distance_report' => ['marker' => 'v|c1|1000|0.000|push', 'distance_m' => 0.0, 'is_new' => true],
+    'settings' => $hbSettings,
+], NOW, NOW);
+check('primera trama del latido es material', $first->material === true);
+$second = $hb->ingest(11, 201, 'ABSENT', [
+    'presence_report' => ['marker' => 'p|c1|100|ABSENT|push', 'is_new' => true],
+    'distance_report' => ['marker' => 'v|c1|1001|0.000|push', 'distance_m' => 0.0, 'is_new' => true],
+    'settings' => $hbSettings,
+], NOW + 1600, NOW + 1600);
+check('latido DP9=0 no es material', $second->material === false, $second->reason);
+check('latido DP9=0 no mueve la revisión', $second->revision === $first->revision);
+check('latido DP9=0 mantiene la salud', ($second->assessment->ageSeconds(NOW + 1600) ?? 99) <= 1);
+$transition = $hb->ingest(11, 201, 'PRESENT', [
+    'presence_report' => ['marker' => 'p|c1|101|PRESENT|push', 'is_new' => true],
+    'distance_report' => ['marker' => 'v|c1|1002|1.400|push', 'distance_m' => 1.4, 'is_new' => true],
+    'settings' => $hbSettings,
+], NOW + 3200, NOW + 3200);
+check('cambio DP1 a PRESENT sí es material', $transition->material === true);
+check('cambio DP1 eleva la revisión', $transition->revision > $first->revision);
+foreach (glob($hbDir . '/*') ?: [] as $f) { @unlink($f); }
+@rmdir($hbDir);
+
 // limpieza
 foreach ([$dir, $staleDir] as $d) {
     foreach (glob($d . '/*') ?: [] as $f) {
