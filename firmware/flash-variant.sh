@@ -19,6 +19,7 @@
 set -euo pipefail
 
 VARIANT=""
+PACK=""
 PORT=""
 ARDUINO_CLI="${ARDUINO_CLI:-}"
 BACKUP_DIR="${BACKUP_DIR:-/root/onx-backups}"
@@ -33,6 +34,7 @@ usage() {
 Uso: flash-variant.sh --variant=IMAN|CERRADURA --port=/dev/ttyACM0 [opciones]
 
   --variant=...        variante a flashear (obligatorio)
+  --pack=...           pack de instalación, A-Z 0-9 _ (obligatorio)
   --port=...           puerto serie del ESP (obligatorio)
   --arduino-cli=...    ruta a arduino-cli
   --backup-dir=...     directorio del backup (por defecto /root/onx-backups)
@@ -45,6 +47,7 @@ EOF
 while [ $# -gt 0 ]; do
   case "$1" in
     --variant=*) VARIANT="${1#*=}" ;;
+    --pack=*) PACK="${1#*=}" ;;
     --port=*) PORT="${1#*=}" ;;
     --arduino-cli=*) ARDUINO_CLI="${1#*=}" ;;
     --backup-dir=*) BACKUP_DIR="${1#*=}" ;;
@@ -62,6 +65,12 @@ case "$VARIANT" in
   *) echo "[flash] --variant debe ser IMAN o CERRADURA" >&2; exit 2 ;;
 esac
 [ -n "$PORT" ] || { echo "[flash] --port es obligatorio" >&2; exit 2; }
+[ -n "$PACK" ] || { echo "[flash] --pack es obligatorio (ej. --pack=HOTEL1)" >&2; exit 2; }
+PACK="$(printf '%s' "$PACK" | tr '[:lower:]' '[:upper:]')"
+case "$PACK" in
+  *[!A-Z0-9_]*|"") echo "[flash] --pack solo admite A-Z, 0-9 y _ (máx. 32)" >&2; exit 2 ;;
+esac
+[ "${#PACK}" -le 32 ] || { echo "[flash] --pack supera 32 caracteres" >&2; exit 2; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKETCH_DIR="$ROOT/$SKETCH"
@@ -87,9 +96,11 @@ fi
 [ -n "$VERSION" ] || { echo "[flash] no se pudo leer la versión del sketch" >&2; exit 1; }
 
 BUILD="$(mktemp -d "/tmp/fw-${SKETCH}.XXXXXX")"
-echo "[flash] variante=$VARIANT version=$VERSION"
+echo "[flash] variante=$VARIANT version=$VERSION pack=$PACK"
 echo "[flash] compilando $SKETCH con perfil $PROFILE"
-"$ARDUINO_CLI" compile --profile "$PROFILE" --build-path "$BUILD" "$SKETCH_DIR"
+"$ARDUINO_CLI" compile --profile "$PROFILE" --build-path "$BUILD" \
+  --build-property "compiler.cpp.extra_flags=-DINSTALLATION_PACK=\\\"$PACK\\\"" \
+  "$SKETCH_DIR"
 
 BIN="$BUILD/$SKETCH.ino.bin"
 [ -f "$BIN" ] || { echo "[flash] no se generó $BIN" >&2; exit 1; }
@@ -101,6 +112,10 @@ if ! grep -aq "firmware_variant\":\"$EXPECT_VARIANT\"" "$BIN"; then
 fi
 if ! grep -aq "firmware_version\":\"$VERSION\"" "$BIN"; then
   echo "[flash] el binario no declara firmware_version=$VERSION" >&2
+  exit 1
+fi
+if ! grep -aq "declared_pack\":\"$PACK\"" "$BIN"; then
+  echo "[flash] el binario no declara declared_pack=$PACK" >&2
   exit 1
 fi
 

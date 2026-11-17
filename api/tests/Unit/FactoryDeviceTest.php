@@ -25,7 +25,7 @@ final class InMemoryFactoryDeviceRepository implements FactoryDeviceRepositoryIn
         return null;
     }
     public function findClaimedById(int $id): ?FactoryDevice { return $this->consumed[$id] ?? (($this->items[$id] ?? null)?->status === FactoryDevice::STATUS_CLAIMED ? $this->items[$id] : null); }
-    public function announce(string $chipId, string $enrollmentHash): array
+    public function announce(string $chipId, string $enrollmentHash, ?string $declaredPack = null, ?string $declaredVariant = null, ?string $declaredVersion = null): array
     {
         $this->announceCalls++;
         $existing = $this->findByChipId($chipId);
@@ -49,6 +49,8 @@ final class InMemoryFactoryDeviceRepository implements FactoryDeviceRepositoryIn
         if ($item !== null && $item->status === FactoryDevice::STATUS_PENDING) $item->claim($actor, 'claimed');
         return $item;
     }
+    public function packCodeById(int $packId): ?string { return 'HOTEL1'; }
+
     public function list(string $status): array
     {
         return array_values(array_filter($this->items, fn (FactoryDevice $item) => $status === 'ALL' || $item->status === $status));
@@ -92,7 +94,7 @@ $routes = (string) file_get_contents(__DIR__ . '/../../public/index.php');
 checkFactory(str_contains($routes, 'factory-devices/{id}/claim\', [$factoryDeviceController, \'claim\'], $authFactory([\'factory:claim\'])'), 'claim requires dedicated authorization scope');
 checkFactory(str_contains($routes, 'factory-devices/announce\', [$factoryDeviceController, \'announce\']);'), 'announcement does not use a shared API key');
 $panel = (string) file_get_contents(__DIR__ . '/../../public/panel/index.html');
-checkFactory(str_contains($panel, "JSON.stringify({label:label||null,pack_id:pack?parseInt(pack):null,subtype:subtype})") && !str_contains($panel, 'fc_key'), 'panel claim sends only optional metadata and uses the record id');
+checkFactory(str_contains($panel, "JSON.stringify({label:label||null,pack_id:chosen,subtype:subtype,confirm_pack_mismatch:confirmMismatch})") && !str_contains($panel, 'fc_key'), 'panel claim sends only optional metadata and uses the record id');
 $firmwarePath = __DIR__ . '/../../../docs/esp32-qr-reader/scanner-relay-prod.ino';
 $firmware = (string) file_get_contents($firmwarePath);
 checkFactory(

@@ -1686,6 +1686,12 @@ $router->post(
             ? strtoupper(trim($body['firmware_variant'])) : null;
         $firmwareVersion = isset($body['firmware_version']) && is_string($body['firmware_version'])
             ? trim($body['firmware_version']) : null;
+        // F144: pack con el que se compiló el firmware. Informativo.
+        $installationPack = isset($body['installation_pack']) && is_string($body['installation_pack'])
+            ? strtoupper(trim($body['installation_pack'])) : null;
+        if ($installationPack !== null && preg_match('/^[A-Z0-9_]{1,32}$/', $installationPack) !== 1) {
+            $installationPack = null;
+        }
         $variantMismatch = false;
 
         // F97.3: telemetría del actuador y del canal de puerta. Es informativa:
@@ -1751,6 +1757,7 @@ $router->post(
                 || $outputOn !== null || $doorLink !== null || $otaCapable !== null
                 || $otaProtocol !== null || $otaState !== null || $otaVersion !== null
                 || $remoteOpenCapable !== null || $firmwareVersion !== null
+                || $installationPack !== null
             ) {
                 $meta = is_array($rpi->meta) ? $rpi->meta : [];
                 if ($actuatorState !== null) $meta['actuator_state'] = $actuatorState;
@@ -1766,6 +1773,9 @@ $router->post(
                     $meta['remote_open_capable'] = $remoteOpenCapable;
                 } elseif ($firmwareVersion !== null) {
                     $meta['remote_open_capable'] = false;
+                }
+                if ($installationPack !== null) {
+                    $meta['installation_pack'] = $installationPack;
                 }
                 $meta['actuator_updated_at'] = gmdate('Y-m-d\TH:i:s\Z');
                 $deviceRepo->updateMeta($rpi->id, $meta);
@@ -1799,6 +1809,7 @@ $router->post(
             'firmware_update_pending' => $firmwareUpdatePending,
             'firmware_variant' => $firmwareVariant,
             'firmware_version' => $firmwareVersion,
+            'installation_pack' => $installationPack,
             'variant_mismatch' => $variantMismatch,
             'actuator_state' => $actuatorState,
             'actuator_reason' => $actuatorReason,

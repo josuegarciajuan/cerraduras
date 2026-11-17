@@ -17810,3 +17810,38 @@ La allowlist es la de `F139_RADAR_AUTHORITY_ROOMS`. Sin
 Cada entrada de `snapshots` añade `mode` y `distance_consistency.status`.
 
 **Sin migración de BD, sin endpoints nuevos y sin cambios en las peticiones.**
+
+## F144 — Contrato de pack declarado
+
+### `POST /api/v1/factory-devices/announce` (aditivo)
+
+```json
+{
+  "chip_id": "4423d19fc114",
+  "factory_key": "<credencial>",
+  "declared_pack": "HOTEL1",
+  "firmware_variant": "CERRADURA",
+  "firmware_version": "2.8-ota"
+}
+```
+
+`declared_pack`, `declared_variant` y `declared_firmware_version` son opcionales
+y se validan por formato. La respuesta añade:
+`declared_pack`, `declared_variant`, `declared_firmware_version`, `declared_at`.
+
+### `GET /api/v1/factory-devices?status=PENDING|CLAIMED|ALL`
+
+Cada elemento añade los mismos campos `declared_*`.
+
+### `POST /api/v1/factory-devices/{id}/claim`
+
+Cuerpo actual más `confirm_pack_mismatch` (bool, opcional). Si el pack solicitado
+no coincide con `declared_pack`, responde `409 declared_pack_mismatch` y detalla
+`declared_pack` y `requested_pack`. Con `confirm_pack_mismatch=true` reclama y
+audita ambos valores. El `devices.meta_json` del RPI guarda
+`installation_pack` y `declared_firmware_*`.
+
+### `POST /dashboard-api/device-heartbeat` (aditivo)
+
+Acepta `installation_pack` y lo persiste en `devices.meta_json`. La respuesta
+añade `installation_pack`.

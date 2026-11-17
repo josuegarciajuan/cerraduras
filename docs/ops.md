@@ -227,14 +227,16 @@ el binario del otro modo en el slot inactivo.
   desde `/panel`.
 - `clearNvsIfNewFirmware()` **conserva** WiFi y credenciales en cada build
   (F97); ya no hay que re-provisionar tras un reflasheo. Para reabrir el portal
-  WiFi, mantener GPIO9 pulsado durante el arranque.
+  WiFi, mantener GPIO9 pulsado durante el arranque. El portal se llama
+`Cerraduras-<PACK>-<chip_id>` para identificar el pack de instalación.
 - El reinicio del OTA interrumpe brevemente el actuador (en `IMAN`, la
   retención se suelta unos segundos). Hacerlo con la puerta cerrada y sin
   operación en curso.
 
 #### Flasheo directo por cable
 
-`firmware/flash-variant.sh` compila, hace backup del flash actual y escribe
+`firmware/flash-variant.sh` exige `--pack=<código>` (F144), compila con
+`INSTALLATION_PACK`, hace backup del flash actual y escribe
 `bootloader + partitions + boot_app0 + app` **sin tocar la NVS**. El `.bin`
 resultante es el mismo que se publica para OTA.
 
@@ -242,7 +244,7 @@ resultante es el mismo que se publica para OTA.
 # En el nodo de banco (arduino-cli en /tmp/cerraduras-tools, core en /home/oficina)
 ARDUINO_DIRECTORIES_DATA=/home/oficina/.arduino15 \
 ARDUINO_DIRECTORIES_USER=/home/oficina/Arduino \
-  ./firmware/flash-variant.sh --variant=IMAN --port=/dev/ttyACM0
+  ./firmware/flash-variant.sh --variant=IMAN --pack=HOTEL1 --port=/dev/ttyACM0
 ```
 
 Después, publicar el binario (desde el servidor, con el mismo fichero):
@@ -251,8 +253,8 @@ Después, publicar el binario (desde el servidor, con el mismo fichero):
 php api/bin/firmware-publish.php --variant=IMAN --version=2.6-ota \
   --file=/tmp/fw-esp-iman.XXXX/esp-iman.ino.bin --commit=$(git rev-parse --short HEAD)
 
-# CERRADURA 2.7-ota (incluye el comando remoto `open` de F116)
-php api/bin/firmware-publish.php --variant=CERRADURA --version=2.7-ota \
+# CERRADURA 2.8-ota (incluye `INSTALLATION_PACK` y el comando remoto `open`)
+php api/bin/firmware-publish.php --variant=CERRADURA --version=2.8-ota \
   --file=/tmp/fw-esp-cerradura.XXXX/esp-cerradura.ino.bin --commit=$(git rev-parse --short HEAD)
 ```
 
@@ -275,7 +277,7 @@ descarga sea `application/octet-stream` con el tamaño/SHA-256 anunciados.
 
 #### Apertura remota desde `/timbre` (F116)
 
-La variante `CERRADURA` **2.7-ota** incorpora el comando remoto `open`:
+La variante `CERRADURA` **2.8-ota** incorpora el comando remoto `open`:
 
 - `POST /almacen-api/door/open` encola un comando `open` para el RPI del pack.
 - El ESP32 consulta la cola cada **2 s** (con backoff si la API falla) y ejecuta

@@ -35,6 +35,7 @@ ESPTOOL_BIN="${ESPTOOL:-}"
 ESPTOOL_BAUD="${ESPTOOL_BAUD:-230400}"
 PROFILE="${ARDUINO_PROFILE:-esp32s3usbotg}"
 PORT=""
+PACK="${SNAPSHOT_PACK:-SNAPSHOT}"
 
 usage() {
   cat <<'EOF'
@@ -46,6 +47,7 @@ Uso: snapshot-variants.sh [opciones]
   --esptool=...        ruta a esptool.py
   --baud=...           baudios del respaldo de flash (def. 230400)
   --profile=...        perfil de compilación (def. esp32s3usbotg)
+  --pack=...           pack declarado en el binario (def. SNAPSHOT)
   -h, --help           esta ayuda
 EOF
 }
@@ -58,6 +60,7 @@ while [ $# -gt 0 ]; do
     --esptool=*) ESPTOOL_BIN="${1#*=}" ;;
     --baud=*) ESPTOOL_BAUD="${1#*=}" ;;
     --profile=*) PROFILE="${1#*=}" ;;
+    --pack=*) PACK="${1#*=}" ;;
     -h|--help) usage; exit 0 ;;
     *) echo "[snapshot] argumento desconocido: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -97,7 +100,9 @@ for ENTRY in $VARIANTS; do
   [ -n "$VERSION" ] || { echo "[snapshot] no se pudo leer $MACRO en $SKETCH" >&2; exit 1; }
 
   echo "[snapshot] compilando $VARIANT ($SKETCH $VERSION) perfil=$PROFILE"
-  "$ARDUINO_CLI" compile --profile "$PROFILE" --build-path "$BUILD_DIR" "$SKETCH_DIR"
+  "$ARDUINO_CLI" compile --profile "$PROFILE" --build-path "$BUILD_DIR" \
+    --build-property "compiler.cpp.extra_flags=-DINSTALLATION_PACK=\\\"$PACK\\\"" \
+    "$SKETCH_DIR"
 
   BIN_SRC="$BUILD_DIR/$SKETCH.ino.bin"
   [ -f "$BIN_SRC" ] || { echo "[snapshot] no se generó $BIN_SRC" >&2; exit 1; }

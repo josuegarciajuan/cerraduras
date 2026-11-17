@@ -35,7 +35,8 @@ final class CredentialRepositoryStub implements FactoryDeviceRepositoryInterface
     public function findById(int $id): ?FactoryDevice { return $this->device(); }
     public function findByChipId(string $chipId): ?FactoryDevice { return $this->device(); }
     public function findClaimedById(int $id): ?FactoryDevice { return $this->device(); }
-    public function announce(string $chipId, string $enrollmentHash): array { return [$this->device(), false]; }
+    public function announce(string $chipId, string $enrollmentHash, ?string $declaredPack = null, ?string $declaredVariant = null, ?string $declaredVersion = null): array { return [$this->device(), false]; }
+    public function packCodeById(int $packId): ?string { return 'HOTEL1'; }
     public function claimAndAudit(int $id, string $actor, ?int $actorClientId = null, ?string $label = null, ?int $packId = null, ?string $subtype = null): ?FactoryDevice
     {
         $this->claimCalled = true;

@@ -58,7 +58,7 @@
  * Provisioning:
  *   - Credenciales WiFi en NVS (Preferences).
  *   - Cada build nuevo borra solo las claves WiFi y fuerza provisioning.
- *   - Portal cautivo "Cerraduras-Setup-<chipId>".
+ *   - Portal cautivo "Cerraduras-<PACK>-<chipId>".
  *   - GPIO9 mantenido durante el arranque: borra WiFi y reabre el portal.
  *
  * TLS:
@@ -130,6 +130,12 @@ const char* API_HOST     = "cerraduras.josue.ink";
 const int   API_PORT     = 443;
 
 // ── F100: variante/version para OTA ───────────────────────────────────────
+// F144 (RF-518): el pack de instalación es obligatorio. Se inyecta en
+// compilación con -DINSTALLATION_PACK=\"HOTEL1\" desde flash-variant.sh.
+#ifndef INSTALLATION_PACK
+#error "INSTALLATION_PACK is required (ej: -DINSTALLATION_PACK=\"HOTEL1\")"
+#endif
+
 #define OTA_FW_VARIANT               IMAN_VARIANT
 #define OTA_FW_VERSION               IMAN_VERSION
 
@@ -471,6 +477,13 @@ String chipId() {
   return String(buf);
 }
 
+// F144 (RF-519): el AP identifica el pack de instalación.
+String provisioningApName() {
+  String ssid = "Cerraduras-" + String(INSTALLATION_PACK) + "-" + chipId();
+  if (ssid.length() > 32) ssid = ssid.substring(0, 32);
+  return ssid;
+}
+
 String loadOrCreateFactoryKey() {
   Preferences prefs;
   prefs.begin("device-cred", false);
@@ -520,7 +533,7 @@ void announceFactoryDevice(unsigned long now) {
 
   String body;
   body.reserve(140);
-  body = "{\"chip_id\":\"" + chipId() + "\",\"factory_key\":\"" + deviceFactoryKey + "\"}";
+  body = "{\"chip_id\":\"" + chipId() + "\",\"factory_key\":\"" + deviceFactoryKey + "\",\"declared_pack\":\"" INSTALLATION_PACK "\",\"firmware_variant\":\"" OTA_FW_VARIANT "\",\"firmware_version\":\"" OTA_FW_VERSION "\"}";
 
   HTTPClient &http = apiHttpSession();
   beginApiRequest(http, String(API_BASE_URL) + "/api/v1/factory-devices/announce");
@@ -1162,7 +1175,7 @@ bool hasStoredWifi() {
 
 // ── WiFiManager provisioning ────────────────────────────────────────────────
 void startWiFiManager() {
-  String apSsid = "Cerraduras-Setup-" + chipId();
+  String apSsid = provisioningApName();
   Serial.printf("\n[WiFiManager] Iniciando AP: %s\n", apSsid.c_str());
   Serial.println("[WiFiManager] Conectate a esta red con un movil y configura el WiFi.");
 
@@ -1695,9 +1708,9 @@ void setup() {
   Serial.println("");
   Serial.println("  🔧 PRIMER INICIO: si no hay WiFi guardada,");
   Serial.println("     este dispositivo creara la red:");
-  Serial.println("     >> Cerraduras-Setup-" + id + " <<");
+  Serial.println("     >> " + provisioningApName() + " <<");
   Serial.println("");
-  Serial.println("  🏷️  PEGATINA: Cerraduras-Setup-" + id);
+  Serial.println("  🏷️  PEGATINA: " + provisioningApName());
   Serial.println("");
 
   pendingQr.reserve(512);
@@ -2017,7 +2030,7 @@ void loop() {
       String hbBody;
       hbBody.reserve(250);  // Fase 1: pre-allocate
       String imanDoorState = !imanDoorKnown ? "UNKNOWN" : (imanDoorOpen ? "OPEN" : "CLOSED");
-      hbBody = "{\"external_id\":\"" + chipId() + "\",\"sub_kinds\":[\"RPI\",\"SCANNER\",\"LOCK\"],\"firmware_variant\":\"" IMAN_VARIANT "\",\"firmware_version\":\"" IMAN_VERSION "\",\"ota_capable\":true,\"ota_protocol\":\"" OTA_PROTOCOL "\",\"ota_state\":\"idle\",\"actuator_state\":\"" + String(imanStateName(imanState)) + "\",\"actuator_reason\":\"" + String(imanReason()) + "\",\"output_on\":" + String(imanOutputOn ? "true" : "false") + ",\"door_link\":" + String(imanLinkFresh() ? "true" : "false") + ",\"door_state\":\"" + imanDoorState + "\"}";
+      hbBody = "{\"external_id\":\"" + chipId() + "\",\"sub_kinds\":[\"RPI\",\"SCANNER\",\"LOCK\"],\"installation_pack\":\"" INSTALLATION_PACK "\",\"firmware_variant\":\"" IMAN_VARIANT "\",\"firmware_version\":\"" IMAN_VERSION "\",\"ota_capable\":true,\"ota_protocol\":\"" OTA_PROTOCOL "\",\"ota_state\":\"idle\",\"actuator_state\":\"" + String(imanStateName(imanState)) + "\",\"actuator_reason\":\"" + String(imanReason()) + "\",\"output_on\":" + String(imanOutputOn ? "true" : "false") + ",\"door_link\":" + String(imanLinkFresh() ? "true" : "false") + ",\"door_state\":\"" + imanDoorState + "\"}";
       HTTPClient &hb = apiHttpSession();
       beginApiRequest(hb, String(API_BASE_URL) + "/dashboard-api/device-heartbeat");
       hb.addHeader("Content-Type", "application/json");
