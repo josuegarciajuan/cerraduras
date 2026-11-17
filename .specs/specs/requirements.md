@@ -14860,3 +14860,48 @@ los dos producen marcadores `p1`/`v1` idénticos. Un test de paridad lo exige.
 `radar-converters-parity.test.js`, ampliaciones de la calibración, BLOCK de
 regresión y regresión completa con 0 fallos. Prueba en la oficina con el
 WZ-M100.
+
+## F143 — Ocupaciones físicas por habitación (RF-481…RF-500)
+
+**Objetivo.** Mostrar en `/panel` las ocupaciones físicas de cada habitación,
+entendidas como episodios continuos desde que una sala vacía pasa a ocupada
+hasta que vuelve a quedar completamente vacía.
+
+- RF-481. Una ocupación es un episodio físico; una estancia contractual puede
+  contener varias ocupaciones.
+- RF-482. Una ocupación puede tener varios participantes: huésped, uno o varios
+  trabajadores, llaves de rol, QR maestro o actores no identificados.
+- RF-483. Una ocupación puede contener varias entradas y salidas conocidas y
+  varios movimientos intermedios.
+- RF-484. Una apertura intermedia sin evidencia direccional se registra como
+  `DOOR_MOVEMENT/UNKNOWN`; nunca se inventa entrada o salida.
+- RF-485. Una credencial aceptada (QR de estancia, QR de llave, ficha NFC o QR
+  maestro) inicia ocupación aunque no se confirme presencia.
+- RF-486. Si la ventana de entrada vence sin presencia, la ocupación termina
+  como `ENTRY_NOT_CONFIRMED` conservando eventos y vídeos.
+- RF-487. La ocupación solo termina como `COMPLETED` con vacío confirmado por
+  el motor. Un reset la cierra como `MANUALLY_CLOSED`.
+- RF-488. Tras un cierre, una nueva entrada crea otra ocupación, aunque use el
+  mismo QR o pertenezca a la misma estancia.
+- RF-489. La UI ofrece abiertas primero y las cerradas del día; filtros de 7
+  días, 30 días e intervalo personalizado.
+- RF-490. Cada ocupación se expande inline y muestra su cronología y todos sus
+  vídeos.
+- RF-491. La correlación ocupación ↔ evento ↔ vídeo es explícita y persistida.
+- RF-492. El histórico anterior a F143 se muestra como “eventos sin agrupar”;
+  no se reconstruye inventando correlaciones.
+- RF-493. Como máximo existe una ocupación activa por sala, garantizado en BD.
+- RF-494. Los reintentos y eventos duplicados no crean ocupaciones ni eventos
+  duplicados.
+- RF-495. Un fallo del registro de ocupaciones no bloquea credenciales,
+  cerraduras, sensores ni grabación.
+- RF-496. Se incluyen QR maestro, llaves de rol y episodios solo por sensores.
+- RF-497. El listado y el detalle requieren `rooms:read`; los vídeos conservan
+  `audit:read`.
+- RF-498. No se introduce Tuya ni polling nuevo.
+- RF-499. La migración es aditiva y conserva los eventos F141 históricos.
+- RF-500. La regresión completa debe terminar con 0 fallos de código.
+
+**Criterios de aceptación.** Units `RoomOccupationStatusTest`,
+`OccupationParticipantResolverTest`, `RoomOccupationContractTest`, BLOCK 110 y
+smoke funcional con credencial, participantes, movimiento, vacío y reentrada.

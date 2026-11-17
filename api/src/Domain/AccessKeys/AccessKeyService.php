@@ -717,13 +717,33 @@ final class AccessKeyService
             }
         }
 
+        // F143: ocupación física y participante. Una llave de rol nunca se
+        // atribuye a una persona concreta.
+        $ownerWorker = !empty($key['worker_id']) ? $this->workers->findById((int) $key['worker_id']) : null;
+        $ownerRole = !empty($key['role_id']) ? $this->roles->findById((int) $key['role_id']) : null;
+        $occupation = \App\Domain\RoomOccupations\RoomOccupationService::credentialSafe(
+            $room->id,
+            $credentialType === 'NFC' ? 'NFC' : 'KEY_QR',
+            $correlationId,
+            [
+                'worker_id' => $key['worker_id'] ?? null,
+                'worker_name' => $ownerWorker?->name,
+                'role_id' => $key['role_id'] ?? null,
+                'role_name' => $ownerRole?->name,
+                'access_key_id' => $key['id'] ?? null,
+                'key_label' => $key['label'] ?? null,
+            ]
+        );
+
         // F141: ENTRADA por llave. Se registra antes de abrir el cerrojo, así que
         // un fallo de apertura no pierde la evidencia. Una llave denegada nunca
         // llega aquí.
         \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
             $room->id,
             $credentialType === 'NFC' ? 'NFC' : 'KEY_QR',
-            $correlationId
+            $correlationId,
+            $occupation['occupation_id'],
+            $occupation['event_id']
         );
 
         $openResult = $gateway->open($room->id);

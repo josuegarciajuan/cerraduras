@@ -377,13 +377,24 @@ final class QrValidateService
             ['device_id' => $deviceId, 'jti' => $jti]
         );
 
+        // F143: la credencial aceptada abre (o reutiliza) la ocupación física.
+        // Se registra antes del cerrojo, igual que la evidencia de cámara.
+        $occupation = \App\Domain\RoomOccupations\RoomOccupationService::credentialSafe(
+            $tokenRoomId,
+            'RESERVATION_QR',
+            $correlationId,
+            ['stay_id' => $tokenStayId]
+        );
+
         // F141: evidencia de ENTRADA por credencial aceptada. Se registra antes
         // de abrir el cerrojo: un fallo de apertura no debe perder la evidencia
         // del escaneo válido.
         \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
             $tokenRoomId,
             'RESERVATION_QR',
-            $correlationId
+            $correlationId,
+            $occupation['occupation_id'],
+            $occupation['event_id']
         );
 
         // Open the lock

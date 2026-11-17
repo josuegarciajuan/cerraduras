@@ -54,8 +54,13 @@ final class HotelCameraRecordingService
      *
      * @param string $credentialType RESERVATION_QR|KEY_QR|NFC|MASTER_QR
      */
-    public function recordEntry(int $roomId, string $credentialType, string $correlationId): void
-    {
+    public function recordEntry(
+        int $roomId,
+        string $credentialType,
+        string $correlationId,
+        ?int $occupationId = null,
+        ?int $occupationEventId = null
+    ): void {
         if (!$this->roomIsStandard($roomId)) {
             return;
         }
@@ -73,6 +78,8 @@ final class HotelCameraRecordingService
             'credential_type' => $credentialType,
             'correlation_id' => $correlationId !== '' ? $correlationId : null,
             'cycle_key' => null,
+            'occupation_id' => $occupationId,
+            'occupation_event_id' => $occupationEventId,
             'source_key' => $sourceKey,
             'occurred_at' => $now->format('Y-m-d H:i:s.v'),
         ]);
@@ -80,13 +87,70 @@ final class HotelCameraRecordingService
             static fn(array $c): int => (int) $c['id'],
             $cameras
         ));
+        if ($occupationEventId !== null && $occupationEventId > 0) {
+            try {
+                (new \App\Domain\RoomOccupations\RoomOccupationService($this->pdo))
+                    ->linkCameraEvent($occupationEventId, $eventId);
+            } catch (\Throwable $e) {
+                error_log('[hotel-cameras] link occupation entry failed: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * F143: movimiento de puerta sin dirección demostrable.
+     */
+    public function recordMovement(
+        int $roomId,
+        string $sourceKey,
+        string $occurredAt,
+        ?int $occupationId = null,
+        ?int $occupationEventId = null
+    ): void {
+        if (!$this->roomIsStandard($roomId)) {
+            return;
+        }
+        $cameras = $this->repo->camerasForRoom($roomId, true);
+        if ($cameras === []) {
+            return;
+        }
+        [$eventId] = $this->repo->createEvent([
+            'room_id' => $roomId,
+            'event_type' => 'MOVEMENT',
+            'event_status' => 'CONFIRMED',
+            'trigger' => 'OCCUPANCY',
+            'credential_type' => null,
+            'correlation_id' => null,
+            'cycle_key' => null,
+            'occupation_id' => $occupationId,
+            'occupation_event_id' => $occupationEventId,
+            'source_key' => 'movement:' . $roomId . ':' . $sourceKey,
+            'occurred_at' => $occurredAt,
+        ]);
+        $this->repo->addTargets($eventId, array_map(
+            static fn(array $c): int => (int) $c['id'],
+            $cameras
+        ));
+        if ($occupationEventId !== null && $occupationEventId > 0) {
+            try {
+                (new \App\Domain\RoomOccupations\RoomOccupationService($this->pdo))
+                    ->linkCameraEvent($occupationEventId, $eventId);
+            } catch (\Throwable $e) {
+                error_log('[hotel-cameras] link occupation movement failed: ' . $e->getMessage());
+            }
+        }
     }
 
     /**
      * Occupancy engine entered EXIT_VERIFY for the first time in this cycle.
      */
-    public function recordExitStart(int $roomId, string $cycleKey, string $occurredAt): void
-    {
+    public function recordExitStart(
+        int $roomId,
+        string $cycleKey,
+        string $occurredAt,
+        ?int $occupationId = null,
+        ?int $occupationEventId = null
+    ): void {
         if (!$this->roomIsStandard($roomId) || $cycleKey === '') {
             return;
         }
@@ -96,6 +160,14 @@ final class HotelCameraRecordingService
         }
         $existing = $this->repo->findExitEventByCycle($cycleKey);
         if ($existing !== null) {
+            if ($occupationEventId !== null && $occupationEventId > 0) {
+                try {
+                    (new \App\Domain\RoomOccupations\RoomOccupationService($this->pdo))
+                        ->linkCameraEvent($occupationEventId, (int) $existing['id']);
+                } catch (\Throwable $e) {
+                    error_log('[hotel-cameras] link existing exit failed: ' . $e->getMessage());
+                }
+            }
             return;
         }
         [$eventId] = $this->repo->createEvent([
@@ -106,6 +178,8 @@ final class HotelCameraRecordingService
             'credential_type' => null,
             'correlation_id' => null,
             'cycle_key' => $cycleKey,
+            'occupation_id' => $occupationId,
+            'occupation_event_id' => $occupationEventId,
             'source_key' => 'exit:' . $roomId . ':' . $cycleKey,
             'occurred_at' => $occurredAt,
         ]);
@@ -113,6 +187,14 @@ final class HotelCameraRecordingService
             static fn(array $c): int => (int) $c['id'],
             $cameras
         ));
+        if ($occupationEventId !== null && $occupationEventId > 0) {
+            try {
+                (new \App\Domain\RoomOccupations\RoomOccupationService($this->pdo))
+                    ->linkCameraEvent($occupationEventId, $eventId);
+            } catch (\Throwable $e) {
+                error_log('[hotel-cameras] link occupation exit start failed: ' . $e->getMessage());
+            }
+        }
     }
 
     public function recordExitConfirmed(int $roomId, string $cycleKey): void
@@ -142,14 +224,38 @@ final class HotelCameraRecordingService
 
     // -- safe wrappers used by credential services (never throw) --------------
 
-    public static function entrySafe(int $roomId, string $credentialType, string $correlationId): void
-    {
+    public static function entrySafe(
+        int $roomId,
+        string $credentialType,
+        string $correlationId,
+        ?int $occupationId = null,
+        ?int $occupationEventId = null
+    ): void {
         try {
             $pdo = \App\Infrastructure\Db\PdoFactory::make();
             (new self($pdo, new HotelCameraRepository($pdo)))
-                ->recordEntry($roomId, $credentialType, $correlationId);
+                ->recordEntry($roomId, $credentialType, $correlationId, $occupationId, $occupationEventId);
         } catch (Throwable $e) {
             error_log('[hotel-cameras] entry failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * F143: movimiento de puerta best-effort.
+     */
+    public static function movementSafe(
+        int $roomId,
+        string $sourceKey,
+        string $occurredAt,
+        ?int $occupationId = null,
+        ?int $occupationEventId = null
+    ): void {
+        try {
+            $pdo = \App\Infrastructure\Db\PdoFactory::make();
+            (new self($pdo, new HotelCameraRepository($pdo)))
+                ->recordMovement($roomId, $sourceKey, $occurredAt, $occupationId, $occupationEventId);
+        } catch (Throwable $e) {
+            error_log('[hotel-cameras] movement failed: ' . $e->getMessage());
         }
     }
 }

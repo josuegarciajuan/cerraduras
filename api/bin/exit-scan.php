@@ -34,6 +34,7 @@ use App\Domain\Sensors\RadarDistanceReportRepository;
 use App\Domain\Sensors\RadarPresenceReportRepository;
 use App\Domain\Rooms\RoomRepository;
 use App\Domain\Rooms\RoomTypeRepository;
+use App\Domain\RoomOccupations\RoomOccupationService;
 use App\Domain\Stays\StayRepository;
 use App\Domain\Stays\StayStateMachine;
 use App\Infrastructure\Db\PdoFactory;
@@ -89,6 +90,10 @@ while ($running) {
     $exited  = 0;
 
     try {
+        // F143: cerrar ocupaciones con la ventana de entrada vencida aunque
+        // nadie tenga el panel abierto.
+        (new RoomOccupationService($pdo))->expirePending(200);
+
         // Fetch all OCCUPIED stays
         $stmt = $pdo->query(
             "SELECT s.id, s.room_id FROM stays s WHERE s.status = 'OCCUPIED'"

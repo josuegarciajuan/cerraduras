@@ -11398,6 +11398,191 @@ else
 fi
 
 # =============================================================================
+# BLOCK 110 — F143: ocupaciones físicas por habitación
+# Trazabilidad: F143
+# =============================================================================
+block "BLOCK 110 — F143: ocupaciones físicas"
+
+_F143_ROOM_CODE="F143-TEST-$$"
+$MYSQL -e "INSERT INTO rooms (code, room_type_id, status) VALUES ('$_F143_ROOM_CODE', $ROOM_TYPE_PRIMARY, 'FREE')" >/dev/null 2>&1
+_F143_ROOM=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$_F143_ROOM_CODE' LIMIT 1" 2>/dev/null)
+if [ -z "$_F143_ROOM" ]; then
+    skip "F143: no se pudo crear la sala temporal"
+else
+    # Alta de una ocupación real por credencial y confirmación por sensores.
+    _F143_JSON=$(php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+$s = new App\Domain\RoomOccupations\RoomOccupationService($pdo);
+$a = $s->recordCredentialAccepted((int) $argv[1], "RESERVATION_QR", "f143-block-" . getmypid(), ["stay_id" => 999]);
+$b = $s->recordCredentialAccepted((int) $argv[1], "KEY_QR", "f143-block-2-" . getmypid(), ["worker_id" => 5, "worker_name" => "Ana"]);
+$c = $s->recordOccupancyConfirmed((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "f143-block-pe");
+$d = $s->recordDoorMovement((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "f143-block-door", 7);
+echo json_encode(["a" => $a, "b" => $b, "c" => $c, "d" => $d]);
+' "$_F143_ROOM" 2>/dev/null)
+    _F143_OCC=$(echo "$_F143_JSON" | php -r 'echo (string)(json_decode(stream_get_contents(STDIN), true)["a"]["occupation_id"] ?? 0);')
+    if [ -n "$_F143_OCC" ] && [ "$_F143_OCC" != "0" ]; then
+        pass "F143: credencial crea ocupación"
+    else
+        fail "F143: credencial crea ocupación" "$_F143_JSON"
+    fi
+
+    _F143_SAME=$(echo "$_F143_JSON" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (($d["a"]["occupation_id"]??0)==($d["b"]["occupation_id"]??-1))?"1":"0";')
+    if [ "$_F143_SAME" = "1" ]; then
+        pass "F143: segunda credencial se agrupa en la misma ocupación"
+    else
+        fail "F143: segunda credencial se agrupa"
+    fi
+
+    http_test GET "/api/v1/rooms/$_F143_ROOM/occupations" 200 "F143: listado por habitación" --key ADMIN-CLI
+    http_test GET "/api/v1/room-occupations/$_F143_OCC" 200 "F143: detalle de ocupación" --key ADMIN-CLI
+    http_test GET "/api/v1/room-occupations/999999999" 404 "F143: detalle inexistente" --key ADMIN-CLI
+
+    _F143_EVENTS=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupation_events WHERE occupation_id=$_F143_OCC" 2>/dev/null)
+    if [ "${_F143_EVENTS:-0}" -ge 4 ]; then
+        pass "F143: entradas, presencia y movimiento auditados ($_F143_EVENTS eventos)"
+    else
+        fail "F143: eventos de la ocupación" "events=${_F143_EVENTS:-0}"
+    fi
+
+    _F143_PARTS=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupation_participants WHERE occupation_id=$_F143_OCC" 2>/dev/null)
+    if [ "${_F143_PARTS:-0}" -ge 3 ]; then
+        pass "F143: huésped, trabajador y sensores como participantes ($_F143_PARTS)"
+    else
+        fail "F143: participantes" "parts=${_F143_PARTS:-0}"
+    fi
+
+    # Cierre por vacío confirmado y reentrada: debe crear otra ocupación.
+    _F143_CLOSE=$(php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+$s = new App\Domain\RoomOccupations\RoomOccupationService($pdo);
+$s->recordVacancyConfirmed((int) $argv[1], "f143-cycle-" . getmypid(), gmdate("Y-m-d H:i:s.000"));
+$a = $s->recordCredentialAccepted((int) $argv[1], "RESERVATION_QR", "f143-reentry-" . getmypid(), ["stay_id" => 999]);
+echo json_encode($a);
+' "$_F143_ROOM" 2>/dev/null)
+    _F143_NEW=$(echo "$_F143_CLOSE" | php -r 'echo (string)(json_decode(stream_get_contents(STDIN), true)["occupation_id"] ?? 0);')
+    if [ -n "$_F143_NEW" ] && [ "$_F143_NEW" != "0" ] && [ "$_F143_NEW" != "$_F143_OCC" ]; then
+        pass "F143: tras vacío confirmado la reentrada crea otra ocupación"
+    else
+        fail "F143: reentrada crea otra ocupación" "$_F143_CLOSE"
+    fi
+
+    # La ocupación anterior queda completada y sin active_marker.
+    _F143_OLD_STATUS=$($MYSQL -sN -e "SELECT status FROM room_occupations WHERE id=$_F143_OCC" 2>/dev/null)
+    if [ "$_F143_OLD_STATUS" = "COMPLETED" ]; then
+        pass "F143: la ocupación anterior queda COMPLETED"
+    else
+        fail "F143: estado final de la ocupación" "status=$_F143_OLD_STATUS"
+    fi
+
+    # Una sola ocupación activa por sala.
+    _F143_ACTIVE=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupations WHERE room_id=$_F143_ROOM AND active_marker=1" 2>/dev/null)
+    if [ "${_F143_ACTIVE:-0}" -le 1 ]; then
+        pass "F143: como máximo una ocupación activa por sala"
+    else
+        fail "F143: ocupaciones activas" "count=${_F143_ACTIVE:-0}"
+    fi
+
+    # Vencimiento de la ventana de entrada.
+    $MYSQL -e "UPDATE room_occupations SET entry_deadline_at=DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 1 MINUTE) WHERE id=$_F143_NEW" >/dev/null 2>&1
+    php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+(new App\Domain\RoomOccupations\RoomOccupationService($pdo))->expirePending(10);
+' >/dev/null 2>&1
+    _F143_EXPIRED=$($MYSQL -sN -e "SELECT status FROM room_occupations WHERE id=$_F143_NEW" 2>/dev/null)
+    if [ "$_F143_EXPIRED" = "ENTRY_NOT_CONFIRMED" ]; then
+        pass "F143: ventana de entrada vencida cierra como ENTRY_NOT_CONFIRMED"
+    else
+        fail "F143: vencimiento de entrada" "status=$_F143_EXPIRED"
+    fi
+
+    # Limpieza total de la sala temporal (cascade de ocupaciones).
+    $MYSQL -e "DELETE FROM rooms WHERE id=$_F143_ROOM" >/dev/null 2>&1
+fi
+
+for _f143_file in \
+    migrations/0159_room_occupations.sql \
+    src/Domain/RoomOccupations/OccupationStatus.php \
+    src/Domain/RoomOccupations/OccupationEventType.php \
+    src/Domain/RoomOccupations/OccupationParticipantResolver.php \
+    src/Domain/RoomOccupations/RoomOccupationService.php \
+    src/Http/Controllers/RoomOccupationController.php \
+    tests/Unit/RoomOccupationStatusTest.php \
+    tests/Unit/OccupationParticipantResolverTest.php \
+    tests/Unit/RoomOccupationContractTest.php; do
+    if [ -f "$_f143_file" ]; then
+        pass "F143: existe $_f143_file"
+    else
+        fail "F143: falta $_f143_file"
+    fi
+done
+
+for _f143_php in \
+    src/Domain/RoomOccupations/*.php \
+    src/Http/Controllers/RoomOccupationController.php \
+    tests/Unit/RoomOccupationStatusTest.php \
+    tests/Unit/OccupationParticipantResolverTest.php \
+    tests/Unit/RoomOccupationContractTest.php; do
+    if php -l "$_f143_php" >/dev/null 2>&1; then
+        pass "F143: sintaxis $(basename "$_f143_php")"
+    else
+        fail "F143: sintaxis $(basename "$_f143_php")"
+    fi
+done
+
+for _f143_unit in RoomOccupationStatusTest OccupationParticipantResolverTest RoomOccupationContractTest; do
+    if php "tests/Unit/${_f143_unit}.php" >"/tmp/f143-${_f143_unit}.log" 2>&1; then
+        pass "F143: unit ${_f143_unit}"
+    else
+        fail "F143: unit ${_f143_unit}" "$(tail -3 "/tmp/f143-${_f143_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+for _f143_route in \
+    "/api/v1/rooms/{id}/occupations'" \
+    "/api/v1/room-occupations/{id}'"; do
+    if grep -q "$_f143_route" public/index.php; then
+        pass "F143: ruta ${_f143_route}"
+    else
+        fail "F143: ruta ${_f143_route}"
+    fi
+done
+
+if grep -q "credentialSafe" src/Domain/Qr/QrValidateService.php \
+   && grep -q "credentialSafe" src/Domain/AccessKeys/AccessKeyService.php \
+   && grep -q "credentialSafe" src/Domain/Workers/WorkerQrService.php; then
+    pass "F143: todas las credenciales aceptadas abren ocupación"
+else
+    fail "F143: credenciales abren ocupación"
+fi
+
+if grep -q "doorMovementSafe" src/Domain/Presence/IotSessionService.php \
+   && grep -q "occupationVacancyConfirmed" src/Domain/Presence/IotSessionService.php; then
+    pass "F143: motor de ocupación escribe movimientos y cierres"
+else
+    fail "F143: motor de ocupación"
+fi
+
+if grep -q "👥 Ocupaciones" public/panel/assets/panel-v2.js \
+   && grep -q "toggleOccupation" public/panel/assets/panel-v2.js \
+   && grep -q "<video controls preload=\"none\"" public/panel/assets/panel-v2.js; then
+    pass "F143: panel con botón, expansión y vídeo inline"
+else
+    fail "F143: panel"
+fi
+
+if grep -q "tuya" -i src/Domain/RoomOccupations/*.php src/Http/Controllers/RoomOccupationController.php 2>/dev/null; then
+    fail "F143: Tuya reintroducido en el módulo"
+else
+    pass "F143: sin Tuya en el módulo de ocupaciones"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

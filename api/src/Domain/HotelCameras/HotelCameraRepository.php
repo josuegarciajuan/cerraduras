@@ -187,8 +187,9 @@ final class HotelCameraRepository
         $stmt = $this->pdo->prepare(
             'INSERT INTO hotel_camera_events
                 (room_id, event_type, event_status, `trigger`, credential_type,
-                 correlation_id, cycle_key, source_key, occurred_at)
-             VALUES (:room, :type, :status, :trg, :cred, :corr, :cycle, :skey, :at)'
+                 correlation_id, cycle_key, occupation_id, occupation_event_id,
+                 source_key, occurred_at)
+             VALUES (:room, :type, :status, :trg, :cred, :corr, :cycle, :occ, :occe, :skey, :at)'
         );
         $stmt->execute([
             ':room' => $data['room_id'],
@@ -198,6 +199,8 @@ final class HotelCameraRepository
             ':cred' => $data['credential_type'] ?? null,
             ':corr' => $data['correlation_id'] ?? null,
             ':cycle' => $data['cycle_key'] ?? null,
+            ':occ' => $data['occupation_id'] ?? null,
+            ':occe' => $data['occupation_event_id'] ?? null,
             ':skey' => $data['source_key'],
             ':at' => $data['occurred_at'],
         ]);

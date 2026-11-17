@@ -212,7 +212,7 @@ final class IotSessionService
 
                     $session = $standard['session'];
                     $applied = (bool) $standard['applied'];
-                    $this->postStandardCommit($room, $session, $standard, $correlationId);
+                    $this->postStandardCommit($room, $session, $standard, $correlationId, $event, $rawEvent);
                     // No debe ejecutarse el bloque común post-commit: el motor
                     // STANDARD ya gestionó luz/salida. Evita dobles órdenes.
                     return [
@@ -1018,7 +1018,9 @@ final class IotSessionService
         Room $room,
         IotSession $session,
         array $result,
-        string $correlationId
+        string $correlationId,
+        array $event = [],
+        ?PresenceEvent $rawEvent = null
     ): void {
         $light = (string) ($result['light'] ?? StandardOccupancyEngine::LIGHT_NONE);
         if ($this->switchService !== null
@@ -1047,17 +1049,93 @@ final class IotSessionService
             }
         }
 
+        // F143: ocupación física. Primero se abre/confirma con la evidencia
+        // disponible y después se correlacionan los vídeos.
+        $cycleKey = $this->hotelExitCycleKey($session);
+        $previousOcc = (string) ($result['previous_occupancy_state'] ?? '');
+        $currentOcc = (string) ($session->occupancyState ?? '');
+        $evtUtc = $event !== [] ? $this->isoToMysqlUtc((string) ($event['occurred_at'] ?? '')) : Clock::nowUtc()->format('Y-m-d H:i:s.v');
+
+        $sensor = strtoupper((string) ($event['sensor'] ?? ''));
+        $value = strtoupper((string) ($event['value'] ?? ''));
+        if ($sensor === PresenceEvent::SENSOR_PROXIMITY && $value === PresenceEvent::VALUE_OPEN && $rawEvent !== null) {
+            $movement = \App\Domain\RoomOccupations\RoomOccupationService::doorMovementSafe(
+                $room->id,
+                $evtUtc,
+                'pe:' . $rawEvent->id,
+                $rawEvent->id
+            );
+            \App\Domain\HotelCameras\HotelCameraRecordingService::movementSafe(
+                $room->id,
+                'pe:' . $rawEvent->id,
+                $evtUtc,
+                $movement['occupation_id'],
+                $movement['event_id']
+            );
+        }
+
+        if (($result['confirmed_entry'] ?? false)
+            || ($currentOcc === StandardOccupancyPolicy::STATE_OCCUPIED
+                && $previousOcc !== StandardOccupancyPolicy::STATE_OCCUPIED)
+        ) {
+            \App\Domain\RoomOccupations\RoomOccupationService::occupancyConfirmedSafe(
+                $room->id,
+                $evtUtc,
+                'occ:' . $room->id . ':' . $evtUtc
+            );
+        }
+
         // F141: evidencia de cámara del hotel en las transiciones EXIT_VERIFY.
-        $previous = (string) ($result['previous_occupancy_state'] ?? '');
-        $current = (string) ($session->occupancyState ?? '');
-        $hotelActions = \App\Domain\HotelCameras\HotelCameraExitTransition::actionsFor($previous, $current);
+        $hotelActions = \App\Domain\HotelCameras\HotelCameraExitTransition::actionsFor($previousOcc, $currentOcc);
         if ($hotelActions !== []) {
+            $occIds = ['occupation_id' => null, 'event_id' => null];
+            if (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_START, $hotelActions, true)) {
+                $occIds = $this->occupationVacancyStart($room->id, $cycleKey, $evtUtc);
+            } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CONFIRM, $hotelActions, true)) {
+                $this->occupationVacancyConfirmed($room->id, $cycleKey, $evtUtc);
+            } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CANCEL, $hotelActions, true)) {
+                $this->occupationVacancyCancelled($room->id, $cycleKey, $evtUtc);
+            }
             \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
                 $room->id,
-                $this->hotelExitCycleKey($session),
-                \App\Support\Clock::nowUtc()->format('Y-m-d H:i:s.v'),
-                $hotelActions
+                $cycleKey,
+                Clock::nowUtc()->format('Y-m-d H:i:s.v'),
+                $hotelActions,
+                $occIds['occupation_id'],
+                $occIds['event_id']
             );
+        }
+    }
+
+    /** @return array{occupation_id:?int,event_id:?int} */
+    private function occupationVacancyStart(int $roomId, string $cycleKey, string $at): array
+    {
+        try {
+            return (new \App\Domain\RoomOccupations\RoomOccupationService())
+                ->recordVacancyVerifyStarted($roomId, $cycleKey, $at);
+        } catch (\Throwable $e) {
+            error_log('[room-occupations] vacancy start failed: ' . $e->getMessage());
+            return ['occupation_id' => null, 'event_id' => null];
+        }
+    }
+
+    private function occupationVacancyConfirmed(int $roomId, string $cycleKey, string $at): void
+    {
+        try {
+            (new \App\Domain\RoomOccupations\RoomOccupationService())
+                ->recordVacancyConfirmed($roomId, $cycleKey, $at);
+        } catch (\Throwable $e) {
+            error_log('[room-occupations] vacancy confirmed failed: ' . $e->getMessage());
+        }
+    }
+
+    private function occupationVacancyCancelled(int $roomId, string $cycleKey, string $at): void
+    {
+        try {
+            (new \App\Domain\RoomOccupations\RoomOccupationService())
+                ->recordVacancyVerifyCancelled($roomId, $cycleKey, $at);
+        } catch (\Throwable $e) {
+            error_log('[room-occupations] vacancy cancelled failed: ' . $e->getMessage());
         }
     }
 
@@ -1065,8 +1143,7 @@ final class IotSessionService
      * F141: clave estable del ciclo de salida. Prefiere el sello del cierre en
      * milisegundos para que un mismo ciclo no genere dos eventos.
      */
-    private function hotelExitCycleKey(IotSession $session): string
-    {
+    private function hotelExitCycleKey(IotSession $session): string    {
         $data = is_array($session->occupancyData) ? $session->occupancyData : [];
         $ms = $data['exit_close_ms'] ?? null;
         if (is_numeric($ms) && (int) $ms > 0) {
@@ -1246,18 +1323,30 @@ final class IotSessionService
                     }
                 }
 
-                // F141: las transiciones resueltas por exit-scan también
-                // generan o confirman la evidencia de salida del hotel.
+                // F141/F143: las transiciones resueltas por exit-scan también
+                // generan o confirman la evidencia de salida del hotel y el
+                // cierre de la ocupación física.
                 $hotelActions = \App\Domain\HotelCameras\HotelCameraExitTransition::actionsFor(
                     (string) $previousState,
                     (string) $session->occupancyState
                 );
                 if ($hotelActions !== []) {
+                    $cycleKey = $this->hotelExitCycleKey($session);
+                    $occIds = ['occupation_id' => null, 'event_id' => null];
+                    if (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_START, $hotelActions, true)) {
+                        $occIds = $this->occupationVacancyStart($roomId, $cycleKey, $now->format('Y-m-d H:i:s.v'));
+                    } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CONFIRM, $hotelActions, true)) {
+                        $this->occupationVacancyConfirmed($roomId, $cycleKey, $now->format('Y-m-d H:i:s.v'));
+                    } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CANCEL, $hotelActions, true)) {
+                        $this->occupationVacancyCancelled($roomId, $cycleKey, $now->format('Y-m-d H:i:s.v'));
+                    }
                     \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
                         $roomId,
-                        $this->hotelExitCycleKey($session),
+                        $cycleKey,
                         $now->format('Y-m-d H:i:s.v'),
-                        $hotelActions
+                        $hotelActions,
+                        $occIds['occupation_id'],
+                        $occIds['event_id']
                     );
                 }
 
@@ -2316,6 +2405,13 @@ final class IotSessionService
                 } catch (\Throwable $e) {
                     error_log('[IotSessionService] pending exit evaluation failed: ' . $e->getMessage());
                 }
+            }
+            if ($session->occupancyState === StandardOccupancyPolicy::STATE_OCCUPIED) {
+                \App\Domain\RoomOccupations\RoomOccupationService::occupancyConfirmedSafe(
+                    $roomId,
+                    Clock::nowUtc()->format('Y-m-d H:i:s.v'),
+                    'pending:' . $roomId . ':' . (string) $session->lastPresenceEventAt
+                );
             }
         }
         return ['result' => $result, 'room_id' => $roomId];

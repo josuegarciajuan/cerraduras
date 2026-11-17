@@ -12240,3 +12240,19 @@ pendientes.
 - [ ] TSK-F142-16: despliegue del conversor en el Zigbee2MQTT de oficina y
       verificación en vivo del WZ-M100.
 - [ ] TSK-F142-17: prueba física (calibración y ocupación) con el WZ-M100.
+
+## F143 — Tareas
+
+- TSK-F143-01: migración aditiva `0159_room_occupations.sql`.
+- TSK-F143-02: estados, eventos y resolución de participantes.
+- TSK-F143-03: servicio transaccional e idempotente.
+- TSK-F143-04: integración en QR de estancia, llaves/fichas y QR maestro.
+- TSK-F143-05: integración en puerta, presencia, verificación de salida y reset.
+- TSK-F143-06: correlación de cámaras y evento `MOVEMENT`.
+- TSK-F143-07: vencimiento de entradas en `exit-scan`.
+- TSK-F143-08: endpoints de listado y detalle.
+- TSK-F143-09: contadores en analítica de habitaciones.
+- TSK-F143-10: botón, drawer, filtros, expansión y vídeo inline en `/panel`.
+- TSK-F143-11: units y contrato estático.
+- TSK-F143-12: BLOCK 110 de integración y limpieza de datos temporales.
+- TSK-F143-13: documentación y regresión completa.

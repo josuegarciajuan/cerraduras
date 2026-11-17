@@ -117,16 +117,25 @@ final class RoomResetService
             }
         }
 
+        $occupationClosed = false;
+        try {
+            $occupationClosed = (new \App\Domain\RoomOccupations\RoomOccupationService($this->pdo))
+                ->closeManually($roomId, 'reset', 'system');
+        } catch (\Throwable $e) {
+            error_log('[RoomResetService] close occupation: ' . $e->getMessage());
+        }
+
         return [
             'ok'      => true,
             'room_id' => $roomId,
             'status'  => 'FREE',
             'summary' => [
-                'qr_revoked'      => $qrRevoked,
-                'stays_closed'    => $staysClosed,
-                'debts_deleted'   => $debtsDeleted,
-                'iot_cycle_reset' => true,
-                'light_off'       => $lightOff,
+                'qr_revoked'        => $qrRevoked,
+                'stays_closed'      => $staysClosed,
+                'debts_deleted'     => $debtsDeleted,
+                'iot_cycle_reset'   => true,
+                'light_off'         => $lightOff,
+                'occupation_closed' => $occupationClosed,
             ],
         ];
     }

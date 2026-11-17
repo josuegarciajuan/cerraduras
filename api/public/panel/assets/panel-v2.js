@@ -99,6 +99,14 @@
     o.hotelCameraBusy = {};
     o.roomHotelCameras = null;
     o.roomHotelEvents = null;
+    // F143 — ocupaciones físicas
+    o.roomOccupations = null;
+    o.roomOccupationRoomId = null;
+    o.roomOccupationFilters = { range: 'today', from: '', to: '', status: '', origin: '', with_video: '' };
+    o.roomOccupationExpanded = null;
+    o.roomOccupationDetail = null;
+    o.roomOccupationLoading = false;
+    o.roomOccupationCursor = null;
     o._v2Timer = null;
     o._liveClock = null;
 
@@ -276,7 +284,8 @@
       if (!page || !TITLES[page]) return;
       if (page !== this.p) this.nav(page);
       var q = h.query;
-      if (q.room) this.openRoomDrawer(parseInt(q.room, 10));
+      if (q.room && String(q.occ) === '1') this.openRoomOccupations(parseInt(q.room, 10));
+      else if (q.room) this.openRoomDrawer(parseInt(q.room, 10));
       else if (q.stay) this.openOccupationDrawer('stay', parseInt(q.stay, 10));
       else if (q.occ && String(q.occ).indexOf(':') > 0) {
         var occ = String(q.occ).split(':');
@@ -1198,6 +1207,7 @@
           + '<td><div class="row-actions">'
           + (caps.light ? '<button class="btn btn-o btn-sm" title="Encender/apagar luz" @click="toggleRoomLight(' + r.id + ')" ' + (this.roomBusy(r.id, 'light') ? 'disabled' : '') + '>💡</button> ' : '')
           + (caps.unlock ? '<button class="btn btn-o btn-sm" title="Abrir cerradura" @click="openRoomLock(' + r.id + ')" ' + (this.roomBusy(r.id, 'lock') ? 'disabled' : '') + '>🔓</button> ' : '')
+          + '<button class="btn btn-o btn-sm" title="Ver ocupaciones físicas" aria-label="Ver ocupaciones de la sala ' + F.escape(r.code) + '" @click="openRoomOccupations(' + r.id + ')">👥 Ocupaciones' + (r.occupations_today ? ' (' + r.occupations_today + ')' : '') + '</button> '
           + '<button class="btn btn-o btn-sm" title="Ver estado completo" @click="openRoomDrawer(' + r.id + ')">🧾</button> '
           + '<button class="btn btn-d btn-sm" title="Liberar/resetear" @click="resetRoomCycle(' + r.id + ')" ' + (this.roomBusy(r.id, 'reset') ? 'disabled' : '') + '>🔄</button> '
           + '<button class="btn btn-o btn-sm" title="Editar" @click="openRoomForm(' + r.id + ')">✎</button> '
@@ -1221,10 +1231,264 @@
         + this.v2Table(['Sala', 'Estado', 'Reserva', 'Dentro', 'Puerta', 'Luz', 'Anomalías', 'Acciones'], rows, 'Sin habitaciones');
     };
 
-    o.openRoomOccupations = function (roomId) {
-      this.nav('st');
-      this.occupationFilters.room_id = String(roomId);
-      this.loadOccupationsV2();
+    o.openRoomOccupations = async function (roomId) {
+      var room = (this.rooms || []).find(function (r) { return Number(r.id) === Number(roomId); });
+      this.roomOccupationRoomId = roomId;
+      this.roomOccupationFilters = { range: 'today', from: '', to: '', status: '', origin: '', with_video: '' };
+      this.roomOccupationExpanded = null;
+      this.roomOccupationDetail = null;
+      this.roomOccupationCursor = null;
+      this.roomOccupations = null;
+      this.setHash('ro', { room: roomId, occ: 1 });
+      this.drawer = {
+        show: true,
+        title: 'Ocupaciones · ' + (room ? room.code : ('sala #' + roomId)),
+        subtitle: 'Episodios físicos de la habitación',
+        content: '<div class="skeleton skeleton-card"></div>',
+        footer: '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
+      };
+      await this.loadRoomOccupations(false);
+    };
+
+    o.occupationStatusLabel = function (status) {
+      var map = {
+        ENTRY_PENDING: 'Pendiente de entrada',
+        OCCUPIED: 'Ocupada',
+        VACANCY_VERIFY: 'Verificando vacío',
+        UNCERTAIN: 'Incierta',
+        COMPLETED: 'Completada',
+        ENTRY_NOT_CONFIRMED: 'Acceso sin ocupación',
+        MANUALLY_CLOSED: 'Cerrada manualmente'
+      };
+      return map[status] || status || '—';
+    };
+
+    o.occupationOriginLabel = function (origin) {
+      return ({ CREDENTIAL: 'Credencial', SENSORS: 'Sensores', MANUAL: 'Manual' })[origin] || origin || '—';
+    };
+
+    o.occupationEventLabel = function (type) {
+      var map = {
+        CREDENTIAL_ACCEPTED: 'Credencial aceptada',
+        ENTRY_CONFIRMED: 'Entrada confirmada',
+        DOOR_MOVEMENT: 'Movimiento de puerta',
+        PRESENCE_CONFIRMED: 'Presencia confirmada',
+        VACANCY_VERIFY_STARTED: 'Verificación de vacío iniciada',
+        VACANCY_VERIFY_CANCELLED: 'Verificación cancelada',
+        VACANCY_CONFIRMED: 'Habitación completamente vacía',
+        ENTRY_TIMEOUT: 'Ventana de entrada vencida',
+        MANUAL_CLOSE: 'Cierre manual'
+      };
+      return map[type] || type || '—';
+    };
+
+    o.roomOccupationQuery = function (withCursor) {
+      var f = this.roomOccupationFilters || {};
+      var params = ['limit=50'];
+      if (f.range === '7d' || f.range === '30d') {
+        var days = f.range === '30d' ? 29 : 6;
+        var to = new Date();
+        var from = new Date();
+        from.setDate(from.getDate() - days);
+        params.push('from=' + o.localDate(from) + '&to=' + o.localDate(to));
+      } else if (f.range === 'custom') {
+        if (f.from) params.push('from=' + f.from);
+        if (f.to) params.push('to=' + f.to);
+      }
+      if (f.status) params.push('status=' + encodeURIComponent(f.status));
+      if (f.origin) params.push('origin=' + encodeURIComponent(f.origin));
+      if (f.with_video) params.push('with_video=1');
+      if (withCursor && this.roomOccupationCursor) params.push('cursor=' + encodeURIComponent(this.roomOccupationCursor));
+      return '/api/v1/rooms/' + this.roomOccupationRoomId + '/occupations?' + params.join('&');
+    };
+
+    o.localDate = function (d) {
+      var m = String(d.getMonth() + 1).padStart(2, '0');
+      var day = String(d.getDate()).padStart(2, '0');
+      return d.getFullYear() + '-' + m + '-' + day;
+    };
+
+    o.loadRoomOccupations = async function (append) {
+      if (!this.roomOccupationRoomId) return;
+      this.roomOccupationLoading = true;
+      if (!append) {
+        this.roomOccupationCursor = null;
+      }
+      this.renderRoomOccupationsDrawer();
+      try {
+        var d = await this.api(this.roomOccupationQuery(append));
+        var items = (d && d.items) || [];
+        this.roomOccupations = append ? (this.roomOccupations || []).concat(items) : items;
+        this.roomOccupationCursor = (d && d.next_cursor) || null;
+        this.roomOccupationError = null;
+        this.roomOccupationsMeta = { total: this.roomOccupations.length, next_cursor: this.roomOccupationCursor };
+      } catch (e) {
+        this.roomOccupations = [];
+        this.roomOccupationError = e.message;
+      } finally {
+        this.roomOccupationLoading = false;
+        this.renderRoomOccupationsDrawer();
+      }
+    };
+
+    o.setRoomOccupationFilter = function (key, value) {
+      this.roomOccupationFilters = Object.assign({}, this.roomOccupationFilters, { [key]: value });
+      this.loadRoomOccupations(false);
+    };
+
+    o.renderRoomOccupationsDrawer = function () {
+      if (!this.drawer.show) return;
+      var items = this.roomOccupations || [];
+      var open = items.filter(function (x) { return x.open; }).length;
+      var done = items.filter(function (x) { return x.status === 'COMPLETED'; }).length;
+      var attention = items.filter(function (x) { return (x.attention || []).length > 0; }).length;
+      var f = this.roomOccupationFilters || {};
+      var statusOpts = [
+        ['', 'Todos los estados'], ['ENTRY_PENDING', 'Pendiente de entrada'],
+        ['OCCUPIED', 'Ocupada'], ['VACANCY_VERIFY', 'Verificando vacío'],
+        ['UNCERTAIN', 'Incierta'], ['COMPLETED', 'Completada'],
+        ['ENTRY_NOT_CONFIRMED', 'Acceso sin ocupación'], ['MANUALLY_CLOSED', 'Cerrada manualmente']
+      ].map(function (opt) {
+        return '<option value="' + opt[0] + '"' + (f.status === opt[0] ? ' selected' : '') + '>' + F.escape(opt[1]) + '</option>';
+      }).join('');
+      var originOpts = [['', 'Todos los orígenes'], ['CREDENTIAL', 'Credencial'], ['SENSORS', 'Sensores'], ['MANUAL', 'Manual']]
+        .map(function (opt) {
+          return '<option value="' + opt[0] + '"' + (f.origin === opt[0] ? ' selected' : '') + '>' + F.escape(opt[1]) + '</option>';
+        }).join('');
+      var rangeOpts = [['today', 'Hoy + abiertas'], ['7d', 'Últimos 7 días'], ['30d', 'Últimos 30 días'], ['custom', 'Intervalo personalizado']]
+        .map(function (opt) {
+          return '<option value="' + opt[0] + '"' + (f.range === opt[0] ? ' selected' : '') + '>' + F.escape(opt[1]) + '</option>';
+        }).join('');
+
+      var rows = items.map(function (it) {
+        var expanded = Number(this.roomOccupationExpanded) === Number(it.id);
+        var status = F.badge(it.status, this.occupationStatusLabel(it.status));
+        var people = (it.participant_labels || []).length
+          ? it.participant_labels.map(function (x) { return F.escape(x); }).join(' · ')
+          : '<span class="muted">—</span>';
+        var video = it.video && it.video.saved > 0
+          ? '<span class="entity-chip">▶ ' + it.video.saved + ' clip' + (it.video.saved === 1 ? '' : 's') + '</span>'
+          : (it.video && it.video.state === 'PENDING'
+            ? '<span class="badge badge-soft">Grabando</span>'
+            : '<span class="muted small">Sin vídeo</span>');
+        var flags = (it.attention || []).map(function (x) {
+          var label = { entry_not_confirmed: 'Sin entrada', manual_close: 'Cierre manual', uncertain: 'Incierta', no_camera: 'Sin cámara' }[x] || x;
+          return '<span class="badge badge-soft">' + F.escape(label) + '</span>';
+        }).join(' ');
+        var detail = '';
+        if (expanded) {
+          detail = '<tr class="occupation-detail-row"><td colspan="9">' + this.renderOccupationDetail(it) + '</td></tr>';
+        }
+        return '<tr class="' + (expanded ? 'occupation-row-open' : '') + '">'
+          + '<td><button class="link-cell" @click="toggleOccupation(' + it.id + ')"><strong>' + status + '</strong></button>'
+          + (flags ? '<div class="small" style="margin-top:4px">' + flags + '</div>' : '')
+          + '<div class="small muted">' + F.escape(this.occupationOriginLabel(it.origin)) + ' · #' + it.id + '</div></td>'
+          + '<td class="small">' + F.dateTime(it.opened_at) + '</td>'
+          + '<td class="small">' + (it.closed_at ? F.dateTime(it.closed_at) : '<span class="badge badge-live"><i></i>Abierta</span>') + '</td>'
+          + '<td>' + F.seconds(it.duration_seconds) + '</td>'
+          + '<td class="small">' + people + '</td>'
+          + '<td class="small">' + (it.counts.entries || 0) + ' entradas<div class="small muted">' + (it.counts.movements || 0) + ' movimientos</div></td>'
+          + '<td>' + video + '</td>'
+          + '<td>' + (it.video && it.video.poster_url
+            ? '<img class="occ-thumb" src="' + it.video.poster_url + '" alt="Póster de la ocupación ' + it.id + '" loading="lazy">'
+            : '<span class="muted small">—</span>') + '</td>'
+          + '<td><button class="btn btn-o btn-sm" @click="toggleOccupation(' + it.id + ')" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + (expanded ? 'Contraer' : 'Ver eventos y vídeos') + '</button></td>'
+          + '</tr>' + detail;
+      }.bind(this)).join('');
+
+      var html = '<div class="fbar" style="flex-wrap:wrap;gap:6px">'
+        + '<select @change="setRoomOccupationFilter(\'range\',$event.target.value)">' + rangeOpts + '</select>'
+        + (f.range === 'custom'
+          ? '<input type="date" x-model="roomOccupationFilters.from" aria-label="Desde">'
+            + '<input type="date" x-model="roomOccupationFilters.to" aria-label="Hasta">'
+            + '<button class="btn btn-o btn-sm" @click="loadRoomOccupations(false)">Aplicar</button>'
+          : '')
+        + '<select @change="setRoomOccupationFilter(\'status\',$event.target.value)">' + statusOpts + '</select>'
+        + '<select @change="setRoomOccupationFilter(\'origin\',$event.target.value)">' + originOpts + '</select>'
+        + '<label class="small" style="display:flex;align-items:center;gap:4px"><input type="checkbox" ' + (f.with_video ? 'checked' : '') + ' @change="setRoomOccupationFilter(\'with_video\',$event.target.checked)"> Solo con vídeo</label>'
+        + '</div>'
+        + '<div class="kpi-grid" style="margin-bottom:12px">'
+        + this.v2Kpi('Ocupaciones', F.number(items.length), 'en el periodo', '#2563eb', '👥')
+        + this.v2Kpi('Abiertas', F.number(open), 'ahora', '#16a34a', '🟢')
+        + this.v2Kpi('Completadas', F.number(done), 'con salida confirmada', '#0ea5e9', '✅')
+        + this.v2Kpi('Atención', F.number(attention), 'sin entrada, inciertas o cierre manual', '#d97706', '⚠️')
+        + '</div>'
+        + (this.roomOccupationError ? '<div class="form-error" style="margin-bottom:8px">' + F.escape(this.roomOccupationError) + '</div>' : '')
+        + '<div class="card"><div class="card-head"><h3>Episodios físicos</h3><p>Abiertas primero · una estancia puede contener varias ocupaciones</p></div><div class="card-body">'
+        + this.v2Table(['Estado', 'Inicio', 'Fin', 'Duración', 'Participantes', 'Actividad', 'Vídeo', '', ''], rows,
+            this.roomOccupationLoading ? 'Cargando ocupaciones…' : 'Sin ocupaciones en el periodo')
+        + (this.roomOccupationCursor
+          ? '<div class="row-actions" style="margin-top:10px"><button class="btn btn-o btn-sm" @click="loadRoomOccupations(true)">Cargar más</button></div>'
+          : '')
+        + '</div></div>';
+      this.drawer.content = html;
+      this.drawer.title = 'Ocupaciones · ' + this.roomCodeById(this.roomOccupationRoomId);
+      this.drawer.subtitle = items.length + ' episodio(s) · ' + open + ' abierta(s)';
+    };
+
+    o.toggleOccupation = async function (id) {
+      if (Number(this.roomOccupationExpanded) === Number(id)) {
+        this.roomOccupationExpanded = null;
+        this.roomOccupationDetail = null;
+        this.renderRoomOccupationsDrawer();
+        return;
+      }
+      this.roomOccupationExpanded = id;
+      this.roomOccupationDetail = { loading: true };
+      this.renderRoomOccupationsDrawer();
+      try {
+        var d = await this.api('/api/v1/room-occupations/' + id);
+        this.roomOccupationDetail = (d && d.occupation) || { error: 'Sin datos' };
+      } catch (e) {
+        this.roomOccupationDetail = { error: e.message };
+      } finally {
+        this.renderRoomOccupationsDrawer();
+      }
+    };
+
+    o.renderOccupationDetail = function (it) {
+      if (Number(this.roomOccupationExpanded) !== Number(it.id)) return '';
+      var d = this.roomOccupationDetail;
+      if (!d || d.loading) return '<div class="skeleton skeleton-card"></div>';
+      if (d.error) return '<div class="form-error">No se pudo cargar el detalle: ' + F.escape(d.error) + '</div>';
+      var people = (d.participants || []).map(function (p) {
+        return '<span class="entity-chip">' + F.escape(p.display_label || p.participant_type) + '</span>';
+      }).join(' ') || '<span class="muted">Sensores</span>';
+      var events = (d.events || []).map(function (ev) {
+        var clips = (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
+        var dir = ev.direction === 'ENTRY' ? 'Entrada' : (ev.direction === 'EXIT' ? 'Salida' : 'Dirección desconocida');
+        return '<li class="occ-event"><div class="occ-event-head"><strong>' + F.escape(this.occupationEventLabel(ev.event_type)) + '</strong>'
+          + '<small>' + F.dateTime(ev.occurred_at) + ' · ' + F.escape(dir) + ' · ' + F.escape(ev.confidence || '') + '</small></div>'
+          + (clips ? '<div class="occ-clips">' + clips + '</div>' : '<div class="small muted">Sin vídeo asociado</div>')
+          + '</li>';
+      }.bind(this)).join('');
+      var legacy = (d.legacy_events || []).map(function (ev) {
+        var clips = (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
+        return '<li class="occ-event"><div class="occ-event-head"><strong>' + F.escape(ev.event_type === 'ENTRY' ? 'Entrada antigua' : (ev.event_type === 'EXIT' ? 'Salida antigua' : 'Movimiento antiguo')) + '</strong>'
+          + '<small>' + F.dateTime(ev.occurred_at) + ' · sin agrupar</small></div>'
+          + (clips ? '<div class="occ-clips">' + clips + '</div>' : '') + '</li>';
+      }).join('');
+      return '<div class="occ-detail">'
+        + '<div class="row-actions" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + people + '</div>'
+        + '<div class="small muted" style="margin-bottom:8px">'
+        + 'Duración: ' + F.seconds(d.duration_seconds) + ' · Origen: ' + F.escape(this.occupationOriginLabel(d.origin))
+        + (d.confirmed_at ? ' · Confirmada: ' + F.dateTime(d.confirmed_at) : '')
+        + (d.close_reason ? ' · Motivo: ' + F.escape(d.close_reason) : '')
+        + '</div>'
+        + '<ol class="occ-timeline">' + (events || '<li class="muted small">Sin eventos.</li>') + '</ol>'
+        + (legacy ? '<details class="occ-legacy"><summary>Eventos anteriores sin agrupar (' + (d.legacy_events || []).length + ')</summary><ol class="occ-timeline">' + legacy + '</ol></details>' : '')
+        + '</div>';
+    };
+
+    o.occupationClipHtml = function (cl) {
+      if (cl.video_url) {
+        return '<div class="occ-clip"><video controls preload="none" poster="' + (cl.poster_url || '') + '" src="' + cl.video_url + '"></video>'
+          + '<div class="small muted">' + F.escape(cl.camera_label || ('Cámara #' + cl.camera_id))
+          + (cl.duration_s != null ? ' · ' + cl.duration_s + ' s' : '')
+          + '</div><a class="btn btn-o btn-xs" href="' + cl.video_url + '" download>Descargar</a></div>';
+      }
+      return '<div class="occ-clip occ-clip-missing"><span class="badge badge-soft">' + F.escape(cl.status || 'SIN VÍDEO') + '</span>'
+        + '<div class="small muted">' + F.escape(cl.camera_label || ('Cámara #' + cl.camera_id)) + (cl.error ? ' · ' + F.escape(cl.error) : '') + '</div></div>';
     };
 
     o.openRoomAnomalies = function (roomId) {
@@ -1567,6 +1831,12 @@
       var stays = (d.stays || []).slice(0, 15).map(function (s) {
         return '<tr><td>#' + s.id + '</td><td>' + F.badge(s.status) + '</td><td>' + F.duration(s.duracion_minutos) + '</td><td class="small">' + F.dateTime(s.reserved_at) + '</td><td class="small">' + (s.closed_at ? F.dateTime(s.closed_at) : '—') + '</td></tr>';
       });
+      var occupations = (d.occupations || []).slice(0, 10).map(function (x) {
+        return '<tr><td>' + F.badge(x.status, this.occupationStatusLabel(x.status)) + '</td>'
+          + '<td class="small">' + F.dateTime(x.opened_at) + '</td>'
+          + '<td class="small">' + (x.closed_at ? F.dateTime(x.closed_at) : '<span class="badge badge-live"><i></i>Abierta</span>') + '</td>'
+          + '<td>' + (x.participants || 0) + ' pers.</td><td>' + (x.entries || 0) + ' entradas</td></tr>';
+      }.bind(this));
       var visits = (d.visits || []).slice(0, 15).map(function (v) {
         return '<tr><td>#' + v.id + '</td><td>' + F.escape(v.entry_trigger) + '</td><td>' + F.badge(v.outcome) + '</td><td class="small">' + F.dateTime(v.created_at) + '</td></tr>';
       });
@@ -1596,6 +1866,9 @@
         + this.v2Table(['Trabajador', 'Entrada', 'Salida', 'Duración'], sessions, 'Sin sesiones') + '</div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Accesos</h3></div><div class="card-body">'
         + this.v2Table(['Fecha', 'Tipo', 'Resultado', 'Motivo'], accesses, 'Sin accesos') + '</div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Ocupaciones físicas</h3><p>Episodios de uso de la sala</p></div><div class="card-body">'
+        + this.v2Table(['Estado', 'Inicio', 'Fin', 'Participantes', 'Entradas'], occupations, 'Sin ocupaciones en el periodo')
+        + '<div class="row-actions" style="margin-top:8px"><button class="btn btn-o btn-sm" @click="openRoomOccupations(' + r.id + ')">Ver todas con vídeos</button></div></div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Estancias</h3></div><div class="card-body">'
         + this.v2Table(['ID', 'Estado', 'Duración', 'Reservada', 'Cerrada'], stays, 'Sin estancias') + '</div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Visitas de almacén</h3></div><div class="card-body">'
