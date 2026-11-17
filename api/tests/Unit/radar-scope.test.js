@@ -443,6 +443,63 @@ const insideBanner = RadarScope.detectionModel({
 });
 check('F142.3 dentro de zona sigue verde', insideBanner.tone === 'ok' && insideBanner.title === 'TE DETECTA');
 
+// F142.4: invariante del banner. La mediana histórica no puede volver verde
+// una distancia actual que el propio banner muestra por encima del máximo.
+const currentOutsideMedianInside = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true, last_distance: 2.39, last_distance_age_s: 0 },
+  settings: { maximum_range: 2.10 },
+  radar: { zone: 'outside' },
+  buffer: {
+    consistency: {
+      authority: 'absent',
+      median_distance_m: 1.95,
+      median_outside: false,
+    },
+  },
+});
+check('F142.4 distancia visible exterior nunca muestra TE DETECTA',
+  currentOutsideMedianInside.title === 'DETECTA FUERA DE ZONA'
+  && currentOutsideMedianInside.tone === 'warn'
+  && currentOutsideMedianInside.subtitle.indexOf('2.39 m') >= 0);
+
+const borderIsOutside = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true },
+  settings: { maximum_range: 2.10 },
+  radar: { zone: 'border' },
+});
+check('F142.4 zona border sin distancia visible tampoco queda verde',
+  borderIsOutside.title === 'DETECTA FUERA DE ZONA' && borderIsOutside.tone === 'warn');
+
+const medianOutsideNoCurrent = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true },
+  settings: { maximum_range: 2.10 },
+  buffer: {
+    consistency: {
+      authority: 'absent',
+      median_distance_m: 2.42,
+      median_outside: true,
+    },
+  },
+});
+check('F142.4 mediana exterior protege el banner si falta distancia actual',
+  medianOutsideNoCurrent.title === 'DETECTA FUERA DE ZONA'
+  && medianOutsideNoCurrent.subtitle.indexOf('mediana fuera') >= 0);
+
+const outsideSvgWithoutGate = RadarScope.buildSvg({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true, last_distance: 2.39, last_distance_age_s: 0 },
+  settings: { maximum_range: 2.10, minimum_range: 0.6, radar_sensitivity: 6 },
+  axes: { max_m: 6 },
+  radar: { zone: 'outside' },
+  series: [],
+});
+check('F142.4 croquis sin range_evaluation tampoco pinta halo verde',
+  outsideSvgWithoutGate.indexOf('scope-range-blocked') >= 0
+  && outsideSvgWithoutGate.indexOf('scope-presence') < 0);
+
 check('consistency: motivo de contradicción traducido en el buffer', RadarScope.bufferReasonText('distance_contradiction').indexOf('señal desconocida') >= 0);
 
 console.log('\nTotal: ' + passed + ' passed, ' + failed + ' failed');

@@ -74,7 +74,7 @@ final class RadarTraits
      * en el resultado de la identificación) a la configuración de consistencia.
      *
      * @param array<string,mixed>|null $traits
-     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int,authority:string,median_samples:int}
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int,authority:string,median_samples:int,median_max_age_s:int}
      */
     public static function consistencyFromArray(?array $traits): array
     {
