@@ -1274,7 +1274,9 @@
       this.roomOccupationCursor = null;
       document.body.classList.remove('occ-open');
       if (this.parseHash().query.occ) {
-        this.setHash('ro', { room: this.roomOccupationRoomId });
+        // Volver al listado, sin abrir la ficha de la sala: cerrar ocupaciones
+        // no debe encadenar otra capa.
+        this.setHash('ro', {});
       }
     };
 
