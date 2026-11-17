@@ -154,7 +154,9 @@ final class RadarStateStore
                 $incomingConfig,
                 $currentConfig,
                 isset($state['markers']['presence']) ? (string) $state['markers']['presence'] : null,
-                isset($state['markers']['distance']) ? (string) $state['markers']['distance'] : null
+                isset($state['markers']['distance']) ? (string) $state['markers']['distance'] : null,
+                isset($state['last_presence_value']) ? (string) $state['last_presence_value'] : null,
+                isset($state['last_distance_m']) ? (float) $state['last_distance_m'] : null
             );
             $duplicate = !$material
                 && $eventAtMs === $lastEventAt
@@ -188,6 +190,14 @@ final class RadarStateStore
                 'presence' => $presenceMarker ?? ($state['markers']['presence'] ?? null),
                 'distance' => $distanceMarker ?? ($state['markers']['distance'] ?? null),
             ];
+            $state['last_presence_value'] = strtoupper($value);
+            $distanceValue = is_array($meta['distance_report'] ?? null)
+                && is_numeric($meta['distance_report']['distance_m'] ?? null)
+                ? (float) $meta['distance_report']['distance_m'] : null;
+            if ($distanceValue !== null && $distanceValue > 0) {
+                $state['last_distance_m'] = $distanceValue;
+                $state['last_distance_at_ms'] = $eventAtMs;
+            }
             $state['profile'] = $profile->toArray();
             $state['buffer'] = $buffer->toArray();
             if ($material && $eventAtMs > 0) {
@@ -317,23 +327,48 @@ final class RadarStateStore
         ?string $incomingConfig,
         ?string $currentConfig,
         ?string $lastPresenceMarker = null,
-        ?string $lastDistanceMarker = null
+        ?string $lastDistanceMarker = null,
+        ?string $lastPresenceValue = null,
+        ?float $lastDistanceM = null
     ): bool {
-        $presenceNew = ($meta['presence_report']['is_new'] ?? null) === true;
-        $distanceNew = is_array($meta['distance_report'] ?? null)
-            && ($meta['distance_report']['is_new'] ?? null) === true;
-        // Un marcador nuevo es, por definición, un reporte real aunque el
-        // repositorio no haya podido confirmarlo (reintento del spool).
-        $presenceMarkerNew = $presenceMarker !== null && $presenceMarker !== ($lastPresenceMarker ?? null);
-        $distanceMarkerNew = $distanceMarker !== null && $distanceMarker !== ($lastDistanceMarker ?? null);
-        if ($presenceNew || $distanceNew || $presenceMarkerNew || $distanceMarkerNew) {
-            return true;
-        }
+        // Un cambio de configuración es material siempre: la evidencia de
+        // distancia cambia de significado.
         if ($incomingConfig !== null && $incomingConfig !== $currentConfig) {
             return true;
         }
+
+        // DP1: el radar reenvía su estado con un contador nuevo cada ~1,6 s.
+        // Solo es material si el VALOR cambia (PRESENT↔ABSENT); si no, es un
+        // latido y no debe escribir en BD ni mover la revisión.
+        $presenceMarkerNew = $presenceMarker !== null && $presenceMarker !== ($lastPresenceMarker ?? null);
+        $presenceValue = strtoupper(trim($value));
+        if ($presenceMarkerNew && $presenceValue !== ($lastPresenceValue ?? '')) {
+            return true;
+        }
+        if (($meta['presence_report']['is_new'] ?? null) === true
+            && $presenceValue !== ($lastPresenceValue ?? '')
+        ) {
+            return true;
+        }
+
+        // DP9: el radar publica 0.000 con contador nuevo en cada latido. Una
+        // distancia 0 no es una medición (F110) y no debe considerarse hecho.
+        $distanceReport = is_array($meta['distance_report'] ?? null) ? $meta['distance_report'] : null;
+        $distanceValue = $distanceReport !== null && is_numeric($distanceReport['distance_m'] ?? null)
+            ? (float) $distanceReport['distance_m'] : null;
+        if ($distanceValue !== null && $distanceValue > 0) {
+            $distanceMarkerNew = $distanceMarker !== null && $distanceMarker !== ($lastDistanceMarker ?? null);
+            $distanceNew = ($distanceReport['is_new'] ?? null) === true;
+            if ($distanceMarkerNew || $distanceNew) {
+                // Solo cuenta si aporta una medición distinta (>=5 cm).
+                if ($lastDistanceM === null || abs($distanceValue - $lastDistanceM) >= 0.05) {
+                    return true;
+                }
+            }
+        }
+
         // Primera trama conocida: siempre es material.
-        return $presenceMarker === null && $distanceMarker === null && $value !== '';
+        return $lastPresenceMarker === null && $lastDistanceMarker === null && $presenceMarker === null && $distanceMarker === null;
     }
 
     /**
