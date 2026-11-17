@@ -2102,8 +2102,15 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Sin migración, sin Tuya y sin pollers nuevos.**
 - **Verificación**: `php tests/Unit/RadarDp9AuthorityTest.php` (39),
   `node tests/Unit/radar-scope.test.js` (105) y el bloque F142.3 del runner.
-  Pendiente la prueba física: persona a < 1,5 m durante 60 s y a 2–4 m
-  durante 60 s, con la puerta cerrada.
+  Regresión completa: **1814 passed, 4 failed, 15 skipped**; los 4 fallos son
+  los ambientales ya conocidos (A2 trigger ×2 y F42 consolidación ×2).
+- **Despliegue**: los workers `cerraduras-zigbee-spool{,-dev}` guardan el
+  catálogo en memoria; tras cambiar `radar-models.json` hay que
+  `systemctl restart cerraduras-zigbee-spool cerraduras-zigbee-spool-dev`.
+  Verificado en la sala 201: `authority: absent`, `level: none`,
+  `effective_signal: ABSENT` con mediana 4,77 m fuera de la zona de 1,50 m.
+- **Pendiente**: prueba física (persona a < 1,5 m durante 60 s y a 2–4 m
+  durante 60 s, con la puerta cerrada).
 
 ### F144 — Pack grabado en el firmware del ESP (RF-525…RF-530)
 
