@@ -77,6 +77,8 @@ final class RadarBufferView
             'episodes' => $buffer->completedEpisodes($nowMs, $windowMs),
             'last_frame_ms' => $lastFrameAt,
             'stale_ms' => $staleMs,
+            'first_evidence_ms' => $buffer->earliestEvidenceAt(),
+            'intervals' => $buffer->presenceIntervals(),
             'segments' => $buffer->windowTimeline($nowMs, $windowMs, $lastFrameAt, $staleMs),
             'history_segments' => $buffer->windowTimeline($nowMs, $historyMs, $lastFrameAt, $staleMs),
             'distances' => $buffer->distanceSamplesInWindow($nowMs, $windowMs, $configKey),

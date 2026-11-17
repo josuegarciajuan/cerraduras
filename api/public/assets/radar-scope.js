@@ -379,7 +379,9 @@
   }
 
   function timelineModel(buffer, nowMs, rawSegments, windowS) {
-    if (!buffer || !Array.isArray(rawSegments) || rawSegments.length === 0) return null;
+    if (!buffer) return null;
+    var hasIntervals = Array.isArray(buffer.intervals);
+    if (!hasIntervals && (!Array.isArray(rawSegments) || rawSegments.length === 0)) return null;
     var winS = clamp(num(windowS, 5), 1, 600);
     var windowMs = winS * 1000;
     var now = num(nowMs, num(buffer.now && buffer.now.at_ms, Date.now()));
@@ -391,8 +393,9 @@
     // la frescura, nunca en el reloj del cliente.
     var staleUntil = lastFrame === null ? from : Math.min(now, lastFrame + staleMs);
 
+    var source = hasIntervals ? segmentsFromIntervals(buffer, from, now, staleUntil) : rawSegments;
     var pieces = [];
-    rawSegments.forEach(function (seg) {
+    source.forEach(function (seg) {
       var s = Math.max(from, num(seg.from_ms, from));
       var rawTo = seg.to_ms == null ? now : num(seg.to_ms, now);
       var e = Math.min(now, rawTo);
@@ -453,6 +456,51 @@
       distances: distancesInWindow(buffer.distances, from, now),
       out_of_range: outOfRangeModel(buffer, now)
     };
+  }
+
+  /**
+   * F140: construye los tramos de una ventana a partir de los intervalos
+   * crudos del servidor. Mismas reglas que `RadarEvidenceBuffer`: la frescura
+   * manda y lo anterior a la primera evidencia es «sin datos».
+   */
+  function segmentsFromIntervals(buffer, from, to, staleUntil) {
+    var intervals = (buffer.intervals || []).map(function (i) {
+      return { from: num(i.from_ms, from), to: i.to_ms == null ? null : num(i.to_ms, to) };
+    });
+    var firstEvidence = buffer.first_evidence_ms == null
+      ? (buffer.last_frame_ms == null ? null : num(buffer.last_frame_ms, from))
+      : num(buffer.first_evidence_ms, from);
+    var points = [from, to];
+    intervals.forEach(function (i) {
+      var s = Math.max(from, i.from);
+      var e = Math.min(to, i.to == null ? to : i.to);
+      if (e > s) { points.push(s); points.push(e); }
+    });
+    if (firstEvidence != null && firstEvidence > from && firstEvidence < to) points.push(firstEvidence);
+    if (staleUntil > from && staleUntil < to) points.push(Math.min(to, staleUntil));
+    points = points.filter(function (v, i, arr) { return arr.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
+
+    var out = [];
+    for (var i = 0; i + 1 < points.length; i++) {
+      var start = points[i];
+      var end = points[i + 1];
+      if (!(end > start)) continue;
+      var mid = (start + end) / 2;
+      var state = 'absent';
+      if (firstEvidence == null || mid < firstEvidence || mid > staleUntil) {
+        state = 'nodata';
+      } else {
+        var present = intervals.some(function (iv) {
+          return mid >= iv.from && mid < (iv.to == null ? Infinity : iv.to);
+        });
+        state = present ? 'present' : 'absent';
+      }
+      pushPiece(out, start, end, state);
+    }
+    out.forEach(function (p, idx) {
+      if (idx === out.length - 1 && p.to_ms === to) p.to_ms = null;
+    });
+    return out;
   }
 
   function pushPiece(pieces, fromMs, toMs, state) {

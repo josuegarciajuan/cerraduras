@@ -1862,5 +1862,5 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   algunos firmwares no emiten DP9 y con objetivo presente el MCU 1.0.3 puede
   dejar de publicar DP1/DP9.
 - **Verificación**: `RadarEvidenceBufferTimelineTest` (27),
-  `RadarBufferViewTest` (46), `radar-scope.test.js` (69) y BLOCK 108. Sin
+  `RadarBufferViewTest` (56), `radar-scope.test.js` (75) y BLOCK 108. Sin
   migración, sin endpoint nuevo, sin Tuya y sin pollers.

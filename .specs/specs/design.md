@@ -27763,6 +27763,12 @@ assessor que el motor; `RadarLiveService` lo expone como `buffer` y
 `RadarEventStreamController` excluye `buffer.now` y `out_of_range.age_s` del
 hash SSE.
 
+**Tramos en el cliente.** El servidor envía los intervalos DP1 crudos
+(`intervals`) y la primera evidencia; `radar-scope.js` los recorta a la ventana
+y aplica la frescura. Así la tira se desliza sin que el servidor reemita nada:
+`segments`/`history_segments` quedan como vista derivada y no entran en el hash
+SSE.
+
 **Cliente.** `radar-scope.js` añade `bufferModel`, `bufferHistoryModel`,
 `outOfRangeModel` y `bufferReasonText` (puros y testables con Node).
 `radar-studio.js` pinta la tarjeta (`renderBuffer`) y la recalcula cada 250 ms

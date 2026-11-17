@@ -210,6 +210,28 @@ final class RadarEvidenceBuffer
     }
 
     /**
+     * F140: intervalos de presencia en bruto, en marcas absolutas. El cliente
+     * construye con ellos la tira para cualquier ventana sin que el servidor
+     * tenga que recortar (un recorte dependiente de `now` cambiaría el hash
+     * SSE cada segundo).
+     *
+     * @return list<array{from_ms:int,to_ms:?int}>
+     */
+    public function presenceIntervals(): array
+    {
+        $out = [];
+        foreach ($this->intervals as $interval) {
+            $from = (int) $interval['from'];
+            $to = $interval['to'] === null ? null : (int) $interval['to'];
+            if ($to !== null && $to <= $from) {
+                continue;
+            }
+            $out[] = ['from_ms' => $from, 'to_ms' => $to];
+        }
+        return $out;
+    }
+
+    /**
      * F140: evidencia más antigua que se conserva. Sirve para no pintar como
      * "ausencia" el tiempo anterior a la primera trama conocida.
      */
