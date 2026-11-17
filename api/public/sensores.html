@@ -206,11 +206,40 @@
   .calibration-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
   .calibration-actions button{min-height:42px;width:auto;padding:8px 14px}
   @keyframes detectPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.06);opacity:.82}}
+  /* F140 · Buffer de detección */
+  .buffer-box{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0;background:var(--surface2)}
+  .buffer-box.ok{border-color:var(--pass)}
+  .buffer-box.warn{border-color:var(--warn)}
+  .buffer-box.bad{border-color:var(--fail)}
+  .buffer-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .buffer-head h2{margin:0;font-size:14px}
+  .buffer-pct{font-family:var(--mono);font-size:26px;font-weight:800;line-height:1}
+  .buffer-pct.ok{color:var(--pass)} .buffer-pct.warn{color:var(--warn)}
+  .buffer-pct.bad{color:var(--fail)} .buffer-pct.dim{color:var(--text-mid)}
+  .buffer-level{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-mid)}
+  .buffer-strip{position:relative;height:34px;margin:10px 0 6px;border-radius:8px;border:1px solid var(--line);background:var(--well);overflow:hidden}
+  .buffer-seg{position:absolute;top:0;bottom:0}
+  .buffer-echo{position:absolute;bottom:2px;width:2px;height:12px;border-radius:1px;transform:translateX(-1px)}
+  .buffer-echo.ok{background:var(--pass)} .buffer-echo.warn{background:var(--warn)} .buffer-echo.out{background:#b388ff}
+  .buffer-now{position:absolute;top:0;bottom:0;right:0;width:2px;background:#e0e0e8;opacity:.8}
+  .buffer-scale{display:flex;justify-content:space-between;font-size:10px;color:var(--text-mid);font-family:var(--mono)}
+  .buffer-gauge{position:relative;height:10px;margin:10px 0 4px;border-radius:6px;background:var(--well);border:1px solid var(--line);overflow:hidden}
+  .buffer-gauge-fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:var(--pass);transition:width .2s linear}
+  .buffer-gauge-fill.warn{background:var(--warn)} .buffer-gauge-fill.bad{background:var(--fail)} .buffer-gauge-fill.dim{background:#3a3a4a}
+  .buffer-mark{position:absolute;top:-2px;bottom:-2px;width:2px;background:#e0e0e8;opacity:.55}
+  .buffer-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--text-mid);margin-top:2px}
+  .buffer-legend .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+  .buffer-reasons{font-size:12px;color:var(--text-mid);margin-top:6px}
+  .out-of-range{display:flex;align-items:center;gap:8px;border:1px solid #b388ff;border-radius:10px;
+    padding:8px 12px;margin:8px 0 0;background:rgba(179,136,255,.10);font-size:12px;color:#d4c2ff}
+  .buffer-history{margin-top:8px;font-size:12px;color:var(--text-mid)}
+  .buffer-history summary{cursor:pointer;color:var(--text-mid)}
   @media (max-width:520px){
     .detect-icon{width:44px;height:44px;font-size:22px}
     .detect-title{font-size:18px}
     .detect-sub{font-size:12px}
     .detect-age{display:none}
+    .buffer-pct{font-size:22px}
   }
 </style>
 </head>
@@ -272,6 +301,30 @@
         <div class="detect-age" id="detectAge">—</div>
       </div>
       <div id="detectPolicy" class="detect-policy dim" role="status" aria-live="polite"></div>
+      <div id="bufferBox" class="buffer-box hidden" role="status" aria-live="off">
+        <div class="buffer-head">
+          <h2>Buffer de detección · <span id="bufferWindow">5</span> s</h2>
+          <div>
+            <span id="bufferPct" class="buffer-pct dim">—</span>
+            <span class="buffer-level" id="bufferLevel">SIN DATOS</span>
+          </div>
+        </div>
+        <div class="buffer-strip" id="bufferStrip" aria-hidden="true"></div>
+        <div class="buffer-scale"><span id="bufferFrom">−5 s</span><span>ahora</span></div>
+        <div class="buffer-gauge" id="bufferGauge" aria-hidden="true"><div class="buffer-gauge-fill dim" id="bufferFill" style="width:0%"></div></div>
+        <div class="buffer-legend">
+          <span><span class="sw" style="background:#00e676"></span>detectado</span>
+          <span><span class="sw" style="background:#ff5252"></span>sin detección</span>
+          <span><span class="sw" style="background:#3a3a4a"></span>sin datos</span>
+          <span><span class="sw" style="background:#b388ff"></span>eco fuera de alcance</span>
+        </div>
+        <div class="buffer-reasons" id="bufferReasons"></div>
+        <div id="outOfRange" class="out-of-range hidden"></div>
+        <details class="buffer-history">
+          <summary>Últimos <span id="bufferHistoryWindow">60</span> s</summary>
+          <div class="buffer-strip" id="bufferHistoryStrip" aria-hidden="true"></div>
+        </details>
+      </div>
       <div id="calibrationBox" class="calibration-box hidden" role="status" aria-live="polite">
         <div class="calibration-head">
           <span id="calibrationTitle">Calibración del radar</span>

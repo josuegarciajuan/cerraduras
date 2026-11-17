@@ -195,5 +195,76 @@ check('outcomeOf reconoce el resultado final',
 check('reasonText explica no_context',
   RadarScope.reasonText('no_context').indexOf('política') >= 0);
 
+// ─── F140 · Buffer de detección y eco fuera de alcance ──────────────────
+const bufferPayload = {
+  window_s: 5,
+  history_s: 60,
+  maximum_range_m: 2.5,
+  thresholds: { probable_pct: 35, strong_pct: 90, door_cycle_pct: 5 },
+  level: 'probable',
+  reasons: ['probable_activity', 'distance_inside'],
+  transitions: 1,
+  episodes: 0,
+  last_frame_ms: 100000,
+  stale_ms: 30000,
+  segments: [
+    { from_ms: 95000, to_ms: 96000, state: 'absent' },
+    { from_ms: 96000, to_ms: null, state: 'present' },
+  ],
+  history_segments: [
+    { from_ms: 40000, to_ms: 70000, state: 'absent' },
+    { from_ms: 70000, to_ms: null, state: 'present' },
+  ],
+  distances: [
+    { at_ms: 96500, distance_m: 1.8, zone: 'inside' },
+    { at_ms: 97000, distance_m: 3.4, zone: 'outside' },
+  ],
+  out_of_range: { distance_m: 3.4, beyond_m: 0.9, zone: 'outside', at_ms: 97000, age_s: 3, same_config: true },
+  now: { at_ms: 100000, presence_pct: 80, current_episode_s: 4.0 },
+};
+
+const bufModel = RadarScope.bufferModel(bufferPayload, 100000);
+check('bufferModel existe', !!bufModel);
+check('bufferModel presencia 80 %', bufModel.presence_pct === 80);
+check('bufferModel tono ok con probable 35', bufModel.tone === 'ok');
+check('bufferModel nivel legible', bufModel.levelLabel === 'PROBABLE');
+check('bufferModel tramos con color', bufModel.segments[0].color === '#ff5252' && bufModel.segments[1].color === '#00e676');
+check('bufferModel anchos suman 100', Math.abs(bufModel.segments.reduce((a, s) => a + s.width_pct, 0) - 100) < 0.01);
+check('bufferModel motivos legibles', bufModel.reasons[0].indexOf('actividad') >= 0);
+
+const closedPayload = Object.assign({}, bufferPayload, {
+  segments: [
+    { from_ms: 95000, to_ms: 98000, state: 'present' },
+    { from_ms: 98000, to_ms: null, state: 'absent' },
+  ],
+});
+check('tramo cerrado: 60 % a los 100 s', RadarScope.bufferModel(closedPayload, 100000).presence_pct === 60);
+check('al deslizar 2 s el % baja', RadarScope.bufferModel(closedPayload, 102000).presence_pct === 20);
+const bufSlide = RadarScope.bufferModel(bufferPayload, 102000);
+check('al deslizar el tramo present sigue abierto', bufSlide.segments[bufSlide.segments.length - 1].state === 'present');
+
+const bufGrey = RadarScope.bufferModel(Object.assign({}, bufferPayload, { last_frame_ms: 1000 }), 100000);
+check('buffer viejo se pinta en gris', bufGrey.hasData === false && bufGrey.tone === 'dim');
+check('buffer viejo sin % falso', bufGrey.presence_pct === 0);
+
+check('bufferModel sin buffer → null', RadarScope.bufferModel(null, 1) === null);
+check('bufferModel sin tramos → null', RadarScope.bufferModel({ segments: [] }, 1) === null);
+
+const oorModel = RadarScope.outOfRangeModel(bufferPayload, 102000);
+check('eco fuera de alcance con edad', oorModel && oorModel.age_s === 5);
+check('eco fuera de alcance con exceso', oorModel && oorModel.beyond_m === 0.9);
+check('eco fuera de alcance con texto', oorModel.label.indexOf('3.40 m') >= 0 && oorModel.label.indexOf('alcance 2.50 m') >= 0);
+check('sin eco fuera → null', RadarScope.outOfRangeModel({ out_of_range: null }, 1) === null);
+
+const histModel = RadarScope.bufferHistoryModel(bufferPayload, 100000);
+check('histórico usa history_s', histModel.window_s === 60);
+check('histórico con tramos', histModel.segments.length >= 2);
+
+const svgBuffer = RadarScope.buildSvg(Object.assign({}, baseScope, {
+  out_of_range: bufferPayload.out_of_range,
+}));
+check('SVG pinta eco fuera de alcance', svgBuffer.indexOf('scope-out-of-range') >= 0);
+check('SVG etiqueta la distancia del eco', svgBuffer.indexOf('eco fuera 3.40 m') >= 0);
+
 console.log('\nTotal: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

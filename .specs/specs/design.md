@@ -27739,3 +27739,39 @@ SSE y `/radar/live`. El fingerprint SSE incluye `radar.revision`,
 **Flags.** `F139_RADAR_AUTHORITY_ENABLED`, `F139_RADAR_AUTHORITY_ROOMS=201`,
 `F139_RADAR_AUTHORITY_MODE=off|shadow|enforce`. `shadow` calcula y audita sin
 gobernar. Sin Tuya, sin polling y sin migración nueva prevista.
+
+## F140 — Buffer de detección visible
+
+**Origen de datos.** `RadarEvidenceBuffer` ya guarda intervalos de presencia,
+muestras DP9 y la marca de la primera evidencia (`first_event_at`). Se añaden
+tres lecturas puras: `windowTimeline()` (tramos `present`/`absent`/`nodata` en
+marcas absolutas), `distanceSamplesInWindow()` (DP9 positivas de la ventana,
+con zona y sin ceros) y `latestOutOfRange()` (último eco `border`/`outside`
+dentro de la edad máxima y de la configuración vigente).
+
+**Reglas de la tira.** La frescura manda sobre el episodio abierto: un `PRESENT`
+sin tramas nuevas no se pinta como presencia más allá de
+`last_frame + RADAR_FRAME_STALE_SECONDS`, se pinta gris (`nodata`). El tiempo
+anterior a la primera evidencia también es `nodata`. El último tramo viaja con
+`to_ms = null` para que el cliente lo extienda con su reloj y la ventana se
+deslice sin tráfico extra.
+
+**Vista.** `RadarBufferView::build()` compone el bloque con los umbrales de
+`RadarConfig` (probable, fuerte y el 5 % de puerta) y la fracción recalculada en
+el instante de lectura. `RadarStateStore::bufferView()` reutiliza el mismo
+assessor que el motor; `RadarLiveService` lo expone como `buffer` y
+`RadarEventStreamController` excluye `buffer.now` y `out_of_range.age_s` del
+hash SSE.
+
+**Cliente.** `radar-scope.js` añade `bufferModel`, `bufferHistoryModel`,
+`outOfRangeModel` y `bufferReasonText` (puros y testables con Node).
+`radar-studio.js` pinta la tarjeta (`renderBuffer`) y la recalcula cada 250 ms
+con `Date.now() - skew`, donde `skew` sale de `server_ts`. El croquis recibe
+`out_of_range` y dibuja un anillo discontinuo fuera del alcance configurado.
+
+**Limitación física.** Solo se puede mostrar lo que el radar publica. Más allá
+del alcance, algunos firmwares (MCU 1.0.3) no emiten DP9 y, con objetivo
+presente, el radar puede dejar de publicar DP1/DP9. En ese caso el aviso no
+aparece y eso no significa que no haya nadie.
+
+**Sin costes nuevos.** Sin migración, sin endpoint nuevo, sin MQTT y sin Tuya.

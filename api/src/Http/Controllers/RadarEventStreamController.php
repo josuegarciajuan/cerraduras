@@ -83,6 +83,14 @@ final class RadarEventStreamController
 
                 $hashData = $payload;
                 unset($hashData['server_ts']);
+                // F140: la parte del buffer que depende del reloj no debe
+                // disparar un evento cada 500 ms; el cliente la recalcula.
+                if (is_array($hashData['buffer'] ?? null)) {
+                    unset($hashData['buffer']['now']);
+                }
+                if (is_array($hashData['buffer']['out_of_range'] ?? null)) {
+                    unset($hashData['buffer']['out_of_range']['age_s']);
+                }
                 $hash = md5((string) json_encode($hashData));
                 if ($hash !== $lastHash) {
                     $lastHash = $hash;

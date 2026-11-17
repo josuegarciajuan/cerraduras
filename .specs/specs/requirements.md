@@ -14656,3 +14656,49 @@ solos. F139.1 fija una autoridad única y cierra esos huecos **solo** para la sa
 `RadarModuleTest`/`StandardOccupancyV2Test`, replay con cadena real, BLOCK 107
 ampliado y regresión completa con 0 fallos. Prueba física en oficina antes de
 ampliar a más salas.
+
+## F140 — Retroalimentación del buffer de detección en Radar Studio
+
+**RF-463 (tira del buffer).** Radar Studio muestra los últimos
+`RADAR_WINDOW_SECONDS` (5 s por defecto) del buffer real del algoritmo:
+verde mientras el radar estaba en `PRESENT`, rojo cuando estaba en `ABSENT` y
+gris cuando no hay datos (antes de la primera evidencia o tras superar
+`RADAR_FRAME_STALE_SECONDS`). La tira se desliza en el cliente con su propio
+reloj corregido por `server_ts`; no requiere peticiones nuevas.
+
+**RF-464 (% de presencia).** Se muestra el porcentaje de tiempo de la ventana
+en que el radar detectó presencia, calculado con la misma fracción que usa
+`RadarPresenceAssessor` (`presenceFraction`). La barra marca los umbrales de
+`RADAR_PROBABLE_FRACTION`, `RADAR_STRONG_FRACTION` y el 5 % del ciclo de
+puerta. El valor no puede contradecir la decisión del motor: los umbrales se
+leen de `RadarConfig` en el servidor y viajan en el contrato.
+
+**RF-465 (nivel y motivos).** Junto al porcentaje se muestra el nivel
+(`confirmed`, `probable`, `weak`, `none`, `unknown`) y los motivos del
+assessor traducidos a texto legible. Los motivos son los mismos códigos que
+produce el dominio; el cliente solo los presenta.
+
+**RF-466 (ecos fuera del alcance).** Si el buffer tiene una DP9 positiva de la
+configuración vigente, con antigüedad menor o igual a
+`RADAR_DISTANCE_MAX_AGE_SECONDS`, cuya zona es `border` u `outside`, Radar
+Studio muestra la distancia, cuántos metros excede el alcance y su antigüedad,
+y dibuja un anillo discontinuo en el croquis. Un eco fuera de alcance es
+diagnóstico: no crea presencia ni ausencia.
+
+**RF-467 (coherencia y solo lectura).** El bloque `buffer` es aditivo, se
+calcula desde `RadarStateStore`/`RadarEvidenceBuffer` sin escribir BD, estado
+ni MQTT, y sus segmentos viajan en marcas de tiempo absolutas. La parte
+dependiente del reloj (`buffer.now`, la edad del eco) queda fuera del
+fingerprint SSE para no emitir un evento cada 500 ms. Las DP9 de `0.000` son
+latidos y nunca se muestran (F110).
+
+**RF-468 (despliegue acotado, sin Tuya).** Sin migración, sin endpoint nuevo
+y sin polling adicional. La vista es solo lectura del estado local Zigbee:
+cero llamadas a Tuya. Un estado ausente o ilegible oculta la tarjeta sin
+romper el resto de Radar Studio.
+
+**Criterios de aceptación.** `RadarEvidenceBufferTimelineTest`,
+`RadarBufferViewTest`, ampliaciones de `radar-scope.test.js`, BLOCK 108 y la
+regresión completa con 0 fallos. Validación visual en `/sensores`: la tira se
+pone verde al detectar y roja al salir, el porcentaje baja al deslizarse la
+ventana y el aviso aparece al situarse más allá del alcance.

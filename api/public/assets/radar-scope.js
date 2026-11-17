@@ -362,6 +362,173 @@
     };
   }
 
+  /**
+   * F140: modelo de la tira del buffer de detección.
+   *
+   * Recibe el bloque `buffer` del servidor y un `nowMs` del cliente (corregido
+   * con `server_ts`). Devuelve tramos ya recortados a la ventana con su ancho
+   * en %, el % de presencia recalculado y el tono. Es puro: no lee el DOM.
+   */
+  function bufferModel(buffer, nowMs) {
+    return timelineModel(buffer, nowMs, buffer && buffer.segments, num(buffer && buffer.window_s, 5));
+  }
+
+  /** F140: la misma tira pero sobre los últimos `history_s` (por defecto 60). */
+  function bufferHistoryModel(buffer, nowMs) {
+    return timelineModel(buffer, nowMs, buffer && buffer.history_segments, num(buffer && buffer.history_s, 60));
+  }
+
+  function timelineModel(buffer, nowMs, rawSegments, windowS) {
+    if (!buffer || !Array.isArray(rawSegments) || rawSegments.length === 0) return null;
+    var winS = clamp(num(windowS, 5), 1, 600);
+    var windowMs = winS * 1000;
+    var now = num(nowMs, num(buffer.now && buffer.now.at_ms, Date.now()));
+    var from = now - windowMs;
+    var lastFrame = buffer.last_frame_ms == null ? null : Number(buffer.last_frame_ms);
+    if (!isFinite(lastFrame)) lastFrame = null;
+    var staleMs = num(buffer.stale_ms, 30000);
+    // Sin tramas no hay evidencia: todo gris. Con tramas, la validez acaba en
+    // la frescura, nunca en el reloj del cliente.
+    var staleUntil = lastFrame === null ? from : Math.min(now, lastFrame + staleMs);
+
+    var pieces = [];
+    rawSegments.forEach(function (seg) {
+      var s = Math.max(from, num(seg.from_ms, from));
+      var rawTo = seg.to_ms == null ? now : num(seg.to_ms, now);
+      var e = Math.min(now, rawTo);
+      if (!(e > s)) return;
+      var state = String(seg.state || 'nodata');
+      if (e > staleUntil) {
+        var validEnd = Math.max(s, Math.min(e, staleUntil));
+        if (validEnd > s) pushPiece(pieces, s, validEnd, state);
+        var tailStart = Math.max(s, staleUntil);
+        if (e > tailStart) pushPiece(pieces, tailStart, e, 'nodata');
+      } else {
+        pushPiece(pieces, s, e, state);
+      }
+    });
+
+    var presentMs = 0;
+    var knownMs = 0;
+    pieces = pieces.map(function (p) {
+      var width = (p.to_ms - p.from_ms) / windowMs * 100;
+      if (p.state === 'present') { presentMs += p.to_ms - p.from_ms; knownMs += p.to_ms - p.from_ms; }
+      if (p.state === 'absent') knownMs += p.to_ms - p.from_ms;
+      return {
+        state: p.state,
+        from_ms: p.from_ms,
+        to_ms: p.to_ms,
+        left_pct: clamp((p.from_ms - from) / windowMs * 100, 0, 100),
+        width_pct: clamp(width, 0, 100),
+        color: p.state === 'present' ? '#00e676' : p.state === 'absent' ? '#ff5252' : '#3a3a4a'
+      };
+    });
+
+    var hasData = knownMs > 0;
+    var pct = hasData ? Math.round(presentMs / windowMs * 100) : 0;
+    var thresholds = buffer.thresholds || {};
+    var probable = num(thresholds.probable_pct, 35);
+    var level = String(buffer.level || 'unknown');
+    var tone = !hasData ? 'dim' : pct >= probable ? 'ok' : pct > 0 ? 'warn' : 'bad';
+
+    return {
+      window_s: winS,
+      from_ms: from,
+      to_ms: now,
+      segments: pieces,
+      hasData: hasData,
+      presence_pct: pct,
+      thresholds: {
+        probable_pct: probable,
+        strong_pct: num(thresholds.strong_pct, 90),
+        door_cycle_pct: num(thresholds.door_cycle_pct, 5)
+      },
+      level: level,
+      levelLabel: bufferLevelLabel(level),
+      tone: tone,
+      reasons: (buffer.reasons || []).map(bufferReasonText),
+      transitions: num(buffer.transitions, 0),
+      episodes: num(buffer.episodes, 0),
+      current_episode_s: num(buffer.now && buffer.now.current_episode_s, 0),
+      distances: distancesInWindow(buffer.distances, from, now),
+      out_of_range: outOfRangeModel(buffer, now)
+    };
+  }
+
+  function pushPiece(pieces, fromMs, toMs, state) {
+    if (!(toMs > fromMs)) return;
+    var last = pieces[pieces.length - 1];
+    if (last && last.state === state && last.to_ms === fromMs) {
+      last.to_ms = toMs;
+      return;
+    }
+    pieces.push({ state: state, from_ms: fromMs, to_ms: toMs });
+  }
+
+  function distancesInWindow(distances, fromMs, toMs) {
+    var span = Math.max(1, toMs - fromMs);
+    return (distances || []).map(function (d) {
+      var at = num(d.at_ms, 0);
+      return {
+        at_ms: at,
+        distance_m: num(d.distance_m, 0),
+        zone: String(d.zone || 'unknown'),
+        left_pct: clamp((at - fromMs) / span * 100, 0, 100),
+        tone: d.zone === 'inside' ? 'ok' : d.zone === 'border' ? 'warn' : 'out'
+      };
+    }).filter(function (d) { return d.distance_m > 0; });
+  }
+
+  function bufferLevelLabel(level) {
+    var l = String(level || '').toLowerCase();
+    if (l === 'confirmed') return 'CONFIRMADO';
+    if (l === 'probable') return 'PROBABLE';
+    if (l === 'weak') return 'ESPORÁDICO';
+    if (l === 'none') return 'SIN PRESENCIA';
+    return 'SIN DATOS';
+  }
+
+  /** F140: motivos del assessor en castellano (el servidor manda códigos). */
+  function bufferReasonText(code) {
+    var map = {
+      sustained: 'presencia sostenida en la ventana',
+      probable_activity: 'actividad buena parte de la ventana',
+      sporadic: 'presencia esporádica',
+      ongoing_presence: 'presencia en curso ahora mismo',
+      distance_inside: 'distancia dentro del alcance',
+      distance_outside: 'distancia fuera del alcance (no cuenta como ausencia)',
+      distance_unknown: 'sin distancia válida',
+      no_frames: 'sin tramas del radar'
+    };
+    return map[String(code)] || String(code || '');
+  }
+
+  /**
+   * F140: último eco fuera del alcance configurado. Es diagnóstico: no crea
+   * presencia ni ausencia. Devuelve null si no hay eco reciente.
+   */
+  function outOfRangeModel(buffer, nowMs) {
+    var oor = buffer && buffer.out_of_range;
+    if (!oor || oor.distance_m == null) return null;
+    var now = num(nowMs, num(buffer.now && buffer.now.at_ms, Date.now()));
+    var at = num(oor.at_ms, now);
+    var age = Math.max(0, Math.round((now - at) / 1000));
+    var maxRange = buffer.maximum_range_m == null ? null : Number(buffer.maximum_range_m);
+    var beyond = num(oor.beyond_m, 0);
+    var zone = String(oor.zone || 'outside');
+    var head = zone === 'border' ? 'Eco en el borde del alcance a ' : 'Eco fuera de alcance a ';
+    return {
+      distance_m: num(oor.distance_m, 0),
+      beyond_m: beyond,
+      zone: zone,
+      age_s: age,
+      maximum_range_m: maxRange,
+      label: head + formatM(num(oor.distance_m, 0))
+        + (maxRange != null ? ' (alcance ' + formatM(maxRange) + ', +' + Math.abs(beyond).toFixed(2) + ' m)' : '')
+        + ' · hace ' + age + ' s'
+    };
+  }
+
   function histogram(series, binM) {
     var bins = {};
     var max = 0;
@@ -452,6 +619,17 @@
       parts.push('<text x="' + (lx + 6).toFixed(1) + '" y="216" fill="' + lastColor + '" font-size="10">eco ' + formatM(ld) + (lastOutside ? ' · fuera' : '') + '</text>');
     }
 
+    // F140: eco fuera del alcance (diagnóstico, no presencia operativa).
+    var oor = scope.out_of_range;
+    if (oor && num(oor.distance_m, 0) > 0) {
+      var od = num(oor.distance_m, 0);
+      var orr = Math.min(RADIUS + 24, od * ppm);
+      parts.push('<circle class="scope-out-of-range" cx="200" cy="200" r="' + orr.toFixed(2)
+        + '" fill="none" stroke="#b388ff" stroke-width="2" stroke-dasharray="3 6" opacity="0.9"/>');
+      parts.push('<text x="' + (CENTER + orr + 4).toFixed(1) + '" y="' + (CENTER + 16)
+        + '" fill="#b388ff" font-size="10">eco fuera ' + formatM(od) + '</text>');
+    }
+
     // Presencia: verde solo si DP 1 es PRESENT y el alcance la acredita.
     var gateBlocks = gate && (String(gate.status) === 'out_of_range' || String(gate.status) === 'unverified');
     if (visual.state === 'PRESENT' && gateBlocks) {
@@ -507,6 +685,11 @@
     operationalModel: operationalModel,
     outcomeOf: outcomeOf,
     reasonText: reasonText,
+    bufferModel: bufferModel,
+    bufferHistoryModel: bufferHistoryModel,
+    bufferLevelLabel: bufferLevelLabel,
+    bufferReasonText: bufferReasonText,
+    outOfRangeModel: outOfRangeModel,
     histogram: histogram,
     buildSvg: buildSvg
   };
