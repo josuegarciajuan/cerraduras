@@ -299,7 +299,7 @@
     if (visual.state === 'PRESENT') {
       return {
         state: 'PRESENT', tone: 'ok', icon: '✓', title: 'TE DETECTA',
-        subtitle: 'Presencia detectada · ' + distanceText,
+        subtitle: (zone === 'outside' ? 'El radar ve un objetivo · ' : 'Presencia detectada · ') + distanceText,
         ageSeconds: age, lastDistance: lastDistance
       };
     }
