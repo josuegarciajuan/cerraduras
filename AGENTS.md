@@ -271,6 +271,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
 | **F142.2 Barrera de alcance en STANDARD** | **`RadarOperationalRangeDecisionTest`/`StandardOccupancyEngineTest` + units radar F142.1** | **Implementado: la barrera F130 se aplica también en habitaciones `STANDARD`; `PRESENT` fuera de alcance ⇒ `ABSENT` operativo y Radar Studio lo publica; sala 201 con consistencia en `enforce`; prueba física pendiente** |
 | **F142.1 Huella canónica y consistencia DP1/DP9** | **`RadarConfigurationFingerprintTest`/`RadarStateMigrationTest`/`RadarDistanceConsistencyPolicyTest`/`RadarDistanceConsistencyControlTest`/`RadarDistanceConsistencyContractTest` + bloque F142.1** | **Implementado y desplegado en `shadow`: huella SHA-256 única, snapshot v3 con migración SHA-1, `settings` antes de `distance`, política `off/shadow/enforce` acotada a allowlist; contradicción ⇒ `UNKNOWN`, nunca `ABSENT`; regresión 1796/6/15 (6 fallos ambientales por timing de workers) y prueba física pendientes** |
+| **F142.3 Autoridad de la DP9 sobre el buffer DP1** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: el WZ-M100 declara `authority: absent`; contradicción sostenida con mediana de ecos fuera ⇒ presencia = `ABSENT` operativo; el resto de modelos conserva `UNKNOWN`; banner «DETECTA FUERA DE ZONA»; sin migración ni Tuya** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -2067,3 +2068,38 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   `ABSENT` (`presence_state=ABSENT`) con la puerta abierta y `range_gate`
   publicado en `/radar/live`; falta repetir con la puerta cerrada y con una
   persona dentro a menos de 1,50 m.
+
+### F142.3 — Autoridad de la DP9 sobre el buffer DP1 (RF-517…RF-524)
+
+- **Motivo**: en la sala 201 el radar WZ-M100 publicaba un eco cada 1–3 s
+  (media 3,6 s, 97 % de intervalos ≤ 5 s) mientras Radar Studio seguía
+  mostrando «TE DETECTA» en verde con la distancia a 4,5 m y el alcance en
+  1,5 m. La capa operativa ya convertía ese `PRESENT` en `ABSENT` (F142.2 y
+  F142.1), pero el buffer —y por tanto la pantalla— no.
+- **Diseño**: el algoritmo sigue siendo el del buffer DP1. La DP9 solo manda
+  cuando el **modelo** declara que su distancia es fiable y frecuente
+  (`distance.consistency.authority = "absent"`). Hoy solo el `wz-m100`.
+  El `zy-m100` y el `generic-dp1` conservan `unknown` (F142.1).
+- **Regla**: con salud `ok`, DP1 presente, ≥ 80 % de ecos fuera de
+  `maximum_range + tolerance`, sin lectura interior en `inside_grace_s` y con
+  la **mediana** de los últimos `median_samples` (def. 5) ecos también fuera,
+  la señal operativa pasa a `ABSENT` (`reasons`: `median_outside`,
+  `authority_absent`). Si la mediana está dentro, se queda en `UNKNOWN`
+  (`median_guard`): un pico aislado no vacía una habitación.
+- **Assessor**: el nivel pasa a `none` conservando `zone` y el eco bruto, con
+  los motivos `distance_outside_authoritative` y `radar_detects_outside_zone`.
+- **Señal**: `RadarOccupancySignal` sustituye DP1 por la señal de la política
+  (`UNKNOWN` o `ABSENT`) en `fromAssessment()` y en `fromArray()`. El motor
+  STANDARD trata esa ausencia sin ciclo de salida como incertidumbre y mantiene
+  la luz protegida (F138).
+- **UI**: el banner de Radar Studio muestra **«DETECTA FUERA DE ZONA»** en
+  ámbar en lugar de «TE DETECTA» en verde; la tarjeta de consistencia añade la
+  mediana, la autoridad y el texto «la presencia cuenta como AUSENCIA».
+- **Catálogo**: `authority` validado (`unknown|absent`; una errata cae en
+  `unknown`) y `median_samples` acotado a 3–9.
+- **Rollback**: quitar `authority` del catálogo o `RADAR_DISTANCE_CONSISTENCY_MODE=shadow`.
+- **Sin migración, sin Tuya y sin pollers nuevos.**
+- **Verificación**: `php tests/Unit/RadarDp9AuthorityTest.php` (39),
+  `node tests/Unit/radar-scope.test.js` (105) y el bloque F142.3 del runner.
+  Pendiente la prueba física: persona a < 1,5 m durante 60 s y a 2–4 m
+  durante 60 s, con la puerta cerrada.

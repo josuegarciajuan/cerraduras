@@ -426,7 +426,13 @@
           ? ' · ' + cons.outside_count + '/' + cons.sample_count + ' ecos fuera (' + cons.outside_pct + ' %)'
             + (cons.span_s > 0 ? ' en ' + cons.span_s.toFixed(1) + ' s' : '')
           : '';
-        consistencyEl.textContent = '🧭 ' + cons.label + detail + '. ' + cons.text;
+        var median = cons.median_distance_m != null
+          ? ' · mediana ' + cons.median_distance_m.toFixed(2) + ' m'
+          : '';
+        var authority = cons.authority === 'absent'
+          ? ' · autoridad: ' + cons.authority_label
+          : '';
+        consistencyEl.textContent = '🧭 ' + cons.label + detail + median + authority + '. ' + cons.text;
         consistencyEl.className = 'out-of-range consistency ' + cons.tone;
         consistencyEl.classList.remove('hidden');
       } else {

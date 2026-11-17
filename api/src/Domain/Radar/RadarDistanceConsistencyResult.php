@@ -24,6 +24,16 @@ final class RadarDistanceConsistencyResult
 
     public const SIGNAL_UNKNOWN = 'UNKNOWN';
     public const SIGNAL_PRESENT = 'PRESENT';
+    public const SIGNAL_ABSENT = 'ABSENT';
+
+    /**
+     * F142.3: qué hace la contradicción con la señal operativa.
+     *  - `unknown`: degrada a desconocido (F142.1, comportamiento por defecto).
+     *  - `absent`: la DP9 manda y la presencia se considera ausente. Solo lo
+     *    declaran los modelos cuya distancia es fiable y frecuente.
+     */
+    public const AUTHORITY_UNKNOWN = 'unknown';
+    public const AUTHORITY_ABSENT = 'absent';
 
     /**
      * @param list<string> $reasons
@@ -48,7 +58,10 @@ final class RadarDistanceConsistencyResult
         public readonly int $windowSeconds,
         public readonly ?int $firstSampleMs = null,
         public readonly ?int $lastSampleMs = null,
-        public readonly ?int $lastInsideMs = null
+        public readonly ?int $lastInsideMs = null,
+        public readonly string $authority = self::AUTHORITY_UNKNOWN,
+        public readonly ?float $medianDistance = null,
+        public readonly bool $medianOutside = false
     ) {
     }
 
@@ -64,10 +77,18 @@ final class RadarDistanceConsistencyResult
             && $this->effectiveMode === self::MODE_ENFORCE;
     }
 
-    /** ¿Debe el motor usar `UNKNOWN` en lugar de la señal DP1? */
+    /** ¿Debe el motor usar la señal de la política en lugar de la de DP1? */
     public function overridesSignal(): bool
     {
-        return $this->appliesToOccupancy() && $this->effectiveSignal === self::SIGNAL_UNKNOWN;
+        return $this->appliesToOccupancy()
+            && ($this->effectiveSignal === self::SIGNAL_UNKNOWN
+                || $this->effectiveSignal === self::SIGNAL_ABSENT);
+    }
+
+    /** F142.3: la contradicción aplicada convierte la presencia en ausencia. */
+    public function enforcesAbsence(): bool
+    {
+        return $this->appliesToOccupancy() && $this->effectiveSignal === self::SIGNAL_ABSENT;
     }
 
     /** @return array<string,mixed> */
@@ -91,6 +112,10 @@ final class RadarDistanceConsistencyResult
             'effective_mode' => $this->effectiveMode,
             'would_signal' => $this->wouldSignal,
             'effective_signal' => $this->effectiveSignal,
+            // F142.3: autoridad declarada por el modelo y mediana de ecos.
+            'authority' => $this->authority,
+            'median_distance_m' => $this->medianDistance === null ? null : round($this->medianDistance, 2),
+            'median_outside' => $this->medianOutside,
             'first_sample_ms' => $this->firstSampleMs,
             'last_sample_ms' => $this->lastSampleMs,
             'last_inside_ms' => $this->lastInsideMs,

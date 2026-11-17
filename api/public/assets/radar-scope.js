@@ -297,9 +297,15 @@
       };
     }
     if (visual.state === 'PRESENT') {
+      // F142.3: si la distancia está fuera de la zona configurada no se pinta
+      // como detección válida. El sensor detecta algo, pero no dentro del área.
+      var outside = zone === 'outside' && lastDistance != null;
       return {
-        state: 'PRESENT', tone: 'ok', icon: '✓', title: 'TE DETECTA',
-        subtitle: (zone === 'outside' ? 'El radar ve un objetivo · ' : 'Presencia detectada · ') + distanceText,
+        state: 'PRESENT',
+        tone: outside ? 'warn' : 'ok',
+        icon: outside ? '⊘' : '✓',
+        title: outside ? 'DETECTA FUERA DE ZONA' : 'TE DETECTA',
+        subtitle: (outside ? 'El radar ve un objetivo · ' : (zone === 'outside' ? 'El radar ve un objetivo · ' : 'Presencia detectada · ')) + distanceText,
         ageSeconds: age, lastDistance: lastDistance
       };
     }
@@ -527,8 +533,13 @@
       unavailable: 'dim'
     };
     var enforces = mode === 'enforce' && status === 'contradicted';
+    var effective = String(consistency.effective_signal || '').toUpperCase();
+    var authoritativeAbsent = enforces && effective === 'ABSENT';
+    var authority = String(consistency.authority || 'unknown');
     var text;
-    if (enforces) {
+    if (authoritativeAbsent) {
+      text = 'La distancia manda: al estar fuera de zona, la presencia cuenta como AUSENCIA (sin ocupar ni encender).';
+    } else if (enforces) {
       text = 'La señal operativa es DESCONOCIDA: no crea ocupación ni confirma salida.';
     } else if (status === 'contradicted') {
       text = 'La política habría degradado la señal a DESCONOCIDA; todavía no gobierna la ocupación.';
@@ -545,11 +556,17 @@
     return {
       status: status,
       label: labels[status] || String(status).toUpperCase(),
-      tone: tones[status] || 'dim',
+      tone: authoritativeAbsent ? 'bad' : (tones[status] || 'dim'),
       mode: mode,
       requested_mode: requested,
       observing: mode === 'shadow' && status === 'contradicted',
       enforces: enforces,
+      authoritative_absent: authoritativeAbsent,
+      authority: authority,
+      authority_label: authority === 'absent' ? 'la distancia manda' : 'la distancia no decide',
+      median_distance_m: consistency.median_distance_m == null
+        ? null : Number(consistency.median_distance_m),
+      median_outside: consistency.median_outside === true,
       sample_count: samples,
       inside_count: num(consistency.inside_count, 0),
       outside_count: outside,
@@ -580,7 +597,10 @@
       sustained_outside: 'mayoría de lecturas fuera de alcance',
       dp1_present: 'DP1 presente',
       shadow_only: 'solo observación',
-      enforced: 'aplicada a la ocupación'
+      enforced: 'aplicada a la ocupación',
+      median_outside: 'mediana de ecos fuera de zona',
+      median_guard: 'mediana de ecos dentro de la zona',
+      authority_absent: 'este radar deja mandar a la distancia'
     };
     return map[String(code)] || String(code || '');
   }

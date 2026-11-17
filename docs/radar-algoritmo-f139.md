@@ -60,6 +60,9 @@ sensor → Zigbee2MQTT → ingress (spool duradero) → spool worker
     o varios episodios).
   Con ciclo de puerta abierto el umbral baja: perder una entrada cuesta más que
   un falso positivo puntual.
+  Tras fijar el nivel se evalúa la consistencia DP1/DP9: con autoridad
+  `absent` (F142.3) una contradicción sostenida baja el nivel a `none` y la
+  señal operativa a `ABSENT`, conservando la zona y el eco bruto.
 - **`RadarStateStore`**: estado por dispositivo (buffer + perfil + marcadores +
   evaluación) en un fichero con `flock` y escritura atómica. Un único escritor.
   Se actualiza con **cada** trama (también las cacheadas, que prueban que el
@@ -121,6 +124,13 @@ cierre de puerta, se usa la hora candidata del cierre, nunca se inventa.
 - Persona perfectamente inmóvil durante toda la calma: el radar puede no verla.
 - Paredes finas: el radar puede ver al vecino; el alcance no lo separa.
 - Distancia imprecisa: DP9 no es una valla; se usa como evidencia ponderada.
+  **Excepción F142.3**: un modelo cuya DP9 es fiable y llega con frecuencia
+  (hoy el WZ-M100, ~1 eco cada 1–3 s con objetivo) declara
+  `consistency.authority = "absent"`. En ese caso una contradicción sostenida
+  —≥ 80 % de ecos fuera de alcance, sin lectura interior reciente y con la
+  **mediana** de los últimos ecos también fuera— convierte la presencia en
+  ausencia operativa. El buffer DP1 sigue mandando en el resto de modelos y en
+  todo lo que no sea esa contradicción explícita.
 - El firmware **no aplica `maximum_range` a la detección**: puede publicar
   `PRESENT` con DP9 muy por encima del alcance configurado. La valla es del
   sistema, no del sensor. En `STANDARD`, F142.2 convierte ese `PRESENT` en
@@ -139,6 +149,8 @@ cierre de puerta, se usa la hora candidata del cierre, nunca se inventa.
 | `RADAR_STRONG_FRACTION` | 0.90 | fracción para `confirmed` |
 | `RADAR_PROBABLE_FRACTION` | 0.35 | fracción para `probable` |
 | `RADAR_DISTANCE_MAX_AGE_SECONDS` | 30 | edad máxima de una DP9 |
+| `consistency.authority` | `unknown` | `absent` = la mediana DP9 fuera de zona convierte la presencia en ausencia (por modelo) |
+| `consistency.median_samples` | 5 | ecos que entran en la mediana (3–9) |
 | `RADAR_FRAME_STALE_SECONDS` | 30 | sin tramas ⇒ unknown |
 | `RADAR_ZONE_TOLERANCE_M` | 0.20 | borde del alcance |
 | `STANDARD_V2_EXIT_GRACE_SECONDS` | 3 | margen del que sale |

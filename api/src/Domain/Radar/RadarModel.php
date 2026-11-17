@@ -312,7 +312,7 @@ final class RadarModel
      * F142.1: política de consistencia DP1/DP9 declarada por el modelo. Es
      * configuración, no código: un modelo nuevo no necesita tocar el dominio.
      *
-     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int}
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int,authority:string,median_samples:int}
      */
     public function distanceConsistency(): array
     {

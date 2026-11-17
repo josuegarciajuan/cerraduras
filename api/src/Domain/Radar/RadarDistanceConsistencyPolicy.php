@@ -11,10 +11,15 @@ namespace App\Domain\Radar;
  * mayoritariamente fuera del alcance configurado (observado en un modelo
  * Wenzhi con alcance 1,5 m y ecos de 2,3–4,9 m).
  *
- * Regla irrenunciable: una contradicción NO crea ausencia. En `enforce`
- * degrada la señal a `UNKNOWN`, que protege las dos direcciones:
+ * Regla irrenunciable: una contradicción NO crea ausencia por defecto. En
+ * `enforce` degrada la señal a `UNKNOWN`, que protege las dos direcciones:
  *   - no crea ocupación en una sala vacía;
  *   - no confirma salida ni apaga la luz en una sala ocupada.
+ *
+ * F142.3: un modelo puede declarar `authority: absent` cuando su DP9 es fiable
+ * y llega con frecuencia. En ese caso, y solo si la MEDIANA de los últimos
+ * ecos también está fuera de alcance, la presencia se convierte en ausencia.
+ * La mediana evita decidir con un único eco ruidoso.
  *
  * Clase pura: sin I/O, sin configuración global y sin nombres de modelo.
  */
@@ -28,6 +33,8 @@ final class RadarDistanceConsistencyPolicy
         'min_samples' => 5,
         'outside_fraction' => 0.80,
         'inside_grace_s' => 3,
+        'authority' => RadarDistanceConsistencyResult::AUTHORITY_UNKNOWN,
+        'median_samples' => 5,
     ];
 
     /**
@@ -35,7 +42,7 @@ final class RadarDistanceConsistencyPolicy
      * desactiva la política entera: nunca se aplican umbrales a medias.
      *
      * @param array<string,mixed>|null $raw
-     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int}
+     * @return array{enabled:bool,window_s:int,min_span_s:int,min_samples:int,outside_fraction:float,inside_grace_s:int,authority:string,median_samples:int}
      */
     public static function normalizeConfig(?array $raw): array
     {
@@ -68,6 +75,8 @@ final class RadarDistanceConsistencyPolicy
         $minSamples = $int($raw['min_samples'] ?? null, 2, 100, (int) $cfg['min_samples']);
         $outside = $float($raw['outside_fraction'] ?? null, 0.5, 1.0, (float) $cfg['outside_fraction']);
         $grace = $int($raw['inside_grace_s'] ?? null, 0, 30, (int) $cfg['inside_grace_s']);
+        $authority = self::normalizeAuthority($raw['authority'] ?? null);
+        $medianSamples = $int($raw['median_samples'] ?? null, 3, 9, (int) $cfg['median_samples']);
 
         return [
             'enabled' => $enabled,
@@ -76,7 +85,22 @@ final class RadarDistanceConsistencyPolicy
             'min_samples' => $minSamples,
             'outside_fraction' => $outside,
             'inside_grace_s' => $grace,
+            'authority' => $authority,
+            'median_samples' => $medianSamples,
         ];
+    }
+
+    /**
+     * F142.3: solo `unknown` (defecto) o `absent`. Cualquier otro valor cae en
+     * el defecto seguro: una errata no puede vaciar habitaciones.
+     */
+    public static function normalizeAuthority($value): string
+    {
+        $authority = is_string($value) ? strtolower(trim($value)) : '';
+
+        return $authority === RadarDistanceConsistencyResult::AUTHORITY_ABSENT
+            ? RadarDistanceConsistencyResult::AUTHORITY_ABSENT
+            : RadarDistanceConsistencyResult::AUTHORITY_UNKNOWN;
     }
 
     /**
@@ -118,8 +142,10 @@ final class RadarDistanceConsistencyPolicy
             ?string $effectiveSignal,
             ?int $firstMs = null,
             ?int $lastMs = null,
-            ?int $lastInsideMs = null
-        ) use ($profile, $configKey, $scheme, $requestedMode, $effectiveMode): RadarDistanceConsistencyResult {
+            ?int $lastInsideMs = null,
+            ?float $medianDistance = null,
+            bool $medianOutside = false
+        ) use ($profile, $configKey, $scheme, $requestedMode, $effectiveMode, $cfg): RadarDistanceConsistencyResult {
             return new RadarDistanceConsistencyResult(
                 $status,
                 $reasons,
@@ -140,7 +166,10 @@ final class RadarDistanceConsistencyPolicy
                 (int) $metrics['windowSeconds'],
                 $firstMs,
                 $lastMs,
-                $lastInsideMs
+                $lastInsideMs,
+                $cfg['authority'],
+                $medianDistance,
+                $medianOutside
             );
         };
 
@@ -203,6 +232,14 @@ final class RadarDistanceConsistencyPolicy
             'windowSeconds' => $cfg['window_s'],
         ];
 
+        // F142.3: mediana de los últimos ecos. Un pico aislado no cambia la
+        // decisión; solo una mayoría de lecturas fuera la sostiene.
+        [$medianDistance, $medianOutside] = self::medianOutside(
+            $samples,
+            (int) $cfg['median_samples'],
+            $profile
+        );
+
         if ($count < $cfg['min_samples'] || $span < (float) $cfg['min_span_s']) {
             $reasons = ['insufficient_samples'];
             if ($count < $cfg['min_samples']) {
@@ -257,15 +294,43 @@ final class RadarDistanceConsistencyPolicy
 
         $reasons = ['sustained_outside', 'dp1_present'];
         if ($effectiveMode === RadarDistanceConsistencyResult::MODE_ENFORCE) {
+            // F142.3: con autoridad `absent` la señal operativa es AUSENTE, pero
+            // solo si la mediana de los ecos también está fuera de alcance.
+            $authoritative = $cfg['authority'] === RadarDistanceConsistencyResult::AUTHORITY_ABSENT;
+            if ($authoritative && !$medianOutside) {
+                $reasons[] = 'median_guard';
+
+                return $make(
+                    RadarDistanceConsistencyResult::STATUS_CONTRADICTED,
+                    array_merge($reasons, ['enforced']),
+                    $metrics,
+                    RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
+                    RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
+                    $firstMs,
+                    $lastMs,
+                    $lastInsideMs,
+                    $medianDistance,
+                    $medianOutside
+                );
+            }
+            if ($authoritative) {
+                $reasons[] = 'median_outside';
+                $reasons[] = 'authority_absent';
+            }
+
             return $make(
                 RadarDistanceConsistencyResult::STATUS_CONTRADICTED,
                 array_merge($reasons, ['enforced']),
                 $metrics,
                 RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
-                RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
+                $authoritative
+                    ? RadarDistanceConsistencyResult::SIGNAL_ABSENT
+                    : RadarDistanceConsistencyResult::SIGNAL_UNKNOWN,
                 $firstMs,
                 $lastMs,
-                $lastInsideMs
+                $lastInsideMs,
+                $medianDistance,
+                $medianOutside
             );
         }
 
@@ -280,6 +345,36 @@ final class RadarDistanceConsistencyPolicy
             $lastMs,
             $lastInsideMs
         );
+    }
+
+    /**
+     * F142.3: mediana de los últimos `$take` ecos (de los ya filtrados por
+     * configuración). Devuelve [distancia, fueraDeAlcance]. Fuera de alcance
+     * significa estrictamente por encima de `maximum_range + tolerance`; el
+     * borde no cuenta como exterior.
+     *
+     * @param list<array{at_ms:int,distance_m:float,zone:string}> $samples
+     * @return array{0:?float,1:bool}
+     */
+    private static function medianOutside(array $samples, int $take, RadarProfile $profile): array
+    {
+        if ($samples === [] || $take <= 0) {
+            return [null, false];
+        }
+        $distances = array_map(
+            static fn (array $s): float => (float) $s['distance_m'],
+            array_slice($samples, -$take)
+        );
+        sort($distances, SORT_NUMERIC);
+        $count = count($distances);
+        $middle = intdiv($count, 2);
+        $median = $count % 2 === 0
+            ? ($distances[$middle - 1] + $distances[$middle]) / 2
+            : $distances[$middle];
+
+        $limit = $profile->maximumRange + $profile->tolerance;
+
+        return [round($median, 3), $median > $limit];
     }
 
     public static function normalizeMode(string $mode): string
