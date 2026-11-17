@@ -133,13 +133,16 @@ final class RadarEvidenceCorrelation
         if ($maxAgeMs > 0 && $ageMs > $maxAgeMs) {
             return self::result(self::STATUS_STALE, self::REASON_STALE, $distance, $maximum, false, false, $marker, $reportKey, $reportSession);
         }
+        // F142.3: primero se juzga la distancia. Un marcador ya usado no
+        // puede blindar una presencia que el máximo vigente ya no admite
+        // (p. ej. tras recalibrar el alcance a la baja).
+        if (self::toCm($distance) > self::toCm($maximum)) {
+            return self::result(self::STATUS_OUT_OF_RANGE, self::REASON_OUT_OF_RANGE, $distance, $maximum, false, true, $marker, $reportKey, $reportSession, $ageMs);
+        }
         if ($usedDistanceMarker !== null && $usedDistanceMarker !== ''
             && $usedDistanceMarker === $marker
         ) {
             return self::result(self::STATUS_CACHED, self::REASON_CACHED, $distance, $maximum, false, false, $marker, $reportKey, $reportSession, $ageMs);
-        }
-        if (self::toCm($distance) > self::toCm($maximum)) {
-            return self::result(self::STATUS_OUT_OF_RANGE, self::REASON_OUT_OF_RANGE, $distance, $maximum, false, true, $marker, $reportKey, $reportSession, $ageMs);
         }
 
         return self::result(

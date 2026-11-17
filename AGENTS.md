@@ -2109,6 +2109,13 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   `systemctl restart cerraduras-zigbee-spool cerraduras-zigbee-spool-dev`.
   Verificado en la sala 201: `authority: absent`, `level: none`,
   `effective_signal: ABSENT` con mediana 4,77 m fuera de la zona de 1,50 m.
+- **Corrección (F142.3.1)**: una presencia ya efectiva se quedaba congelada si
+  el marcador DP9 repetido coincidía con el del episodio: se devolvía
+  `presence_already_effective` sin mirar la distancia. Ahora la DP9 de la trama
+  se juzga primero y un eco fuera del máximo vigente convierte la presencia en
+  ausencia aunque el marcador ya se hubiera usado (p. ej. tras recalibrar el
+  alcance a la baja). Índice `idx_radar_distance_room_marker` (migración
+  `0162`) para la consulta por marcador.
 - **Pendiente**: prueba física (persona a < 1,5 m durante 60 s y a 2–4 m
   durante 60 s, con la puerta cerrada).
 

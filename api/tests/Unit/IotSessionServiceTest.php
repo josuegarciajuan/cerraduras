@@ -1066,5 +1066,108 @@ if ($f137n !== null && $f137n->lightOffAt === null) {
 
 Clock::unfreeze();
 
+// ============================================================================
+// F142.3: la DP9 fuera de alcance manda sobre una presencia ya efectiva.
+// Sala STANDARD con motor y barrera de alcance (F142.2).
+// ============================================================================
+$rtStd = new RoomType(3, 'STANDARD', 'Standard', 5, 5, 10, 30);
+$rtRepo->byId[3] = $rtStd;
+$roomRepo->byId[3] = new Room(3, 'DEV', 3, null, Room::STATUS_OCCUPIED, true, null);
+$iotRepo->sessions[3] = new IotSession(
+    0, 3, null,
+    IotSession::DOOR_CLOSED, IotSession::PRESENCE_ABSENT,
+    null, null, null, null, ''
+);
+
+$settings = [
+    'radar_sensitivity' => 6,
+    'target_distance' => 1.90,
+    'maximum_range' => 2.10,
+    'minimum_range' => 0.60,
+    'detection_delay' => 0.1,
+    'fading_time' => 15,
+];
+$configKey = \App\Domain\Sensors\RadarDistanceReport::configKey($settings);
+
+function makeRadarPresence(int $roomId, string $at, string $presenceMarker, int $counter, float $distance, array $settings, string $key): array
+{
+    return [
+        'room_id' => $roomId,
+        'sensor' => 'PRESENCE',
+        'value' => 'PRESENT',
+        'provider' => 'ZIGBEE2MQTT',
+        'occurred_at' => $at,
+        'source_event_id' => null,
+        'meta' => [
+            'source' => 'zigbee2mqtt',
+            'settings' => array_merge($settings, ['target_distance' => $distance]),
+            'presence_report' => [
+                'marker' => $presenceMarker,
+                'session_id' => 'sess1',
+                'value' => 'PRESENT',
+                'received_at' => $at,
+                'config_key' => $key,
+                'is_new' => true,
+            ],
+            'distance_report' => [
+                'marker' => 'v1|sess1|' . $counter . '|' . number_format($distance, 3, '.', '') . '|push',
+                'session_id' => 'sess1',
+                'report_counter' => $counter,
+                'distance_m' => $distance,
+                'origin' => 'push',
+                'received_at' => $at,
+                'config_key' => $key,
+                'is_new' => true,
+            ],
+        ],
+    ];
+}
+
+Clock::freeze(new DateTimeImmutable('2026-11-17T12:00:01Z', new DateTimeZone('UTC')));
+$svc->processEvent(
+    makeRadarPresence(3, '2026-11-17T12:00:00Z', 'p1|sess1|1|PRESENT|push', 1, 1.90, $settings, $configKey),
+    'corr-f1423-a'
+);
+$s3 = $iotRepo->sessions[3];
+(($s3->presenceState ?? '') === IotSession::PRESENCE_PRESENT)
+    ? ok('F142.3: DP9 dentro de alcance acredita presencia')
+    : bad('F142.3: debería acreditar presencia', var_export($s3->presenceState ?? null, true));
+
+Clock::freeze(new DateTimeImmutable('2026-11-17T12:00:03Z', new DateTimeZone('UTC')));
+$svc->processEvent(
+    makeRadarPresence(3, '2026-11-17T12:00:03Z', 'p1|sess1|2|PRESENT|push', 2, 2.49, $settings, $configKey),
+    'corr-f1423-b'
+);
+$s3 = $iotRepo->sessions[3];
+(($s3->presenceState ?? '') === IotSession::PRESENCE_ABSENT)
+    ? ok('F142.3: DP9 real fuera de alcance convierte la presencia en ausencia')
+    : bad('F142.3: debería convertir a ausencia', 'presence=' . var_export($s3->presenceState ?? null, true)
+        . ' gate=' . var_export($s3->occupancyData['range_status'] ?? null, true)
+        . ' sensor=' . var_export($s3->occupancyData['sensor_presence'] ?? null, true));
+
+// F142.3: el marcador del episodio no puede blindar la presencia. Si el máximo
+// se recalibró a la baja, el mismo DP9 que antes estaba dentro pasa a fuera.
+Clock::freeze(new DateTimeImmutable('2026-11-17T12:00:06Z', new DateTimeZone('UTC')));
+$eventIn = makeRadarPresence(3, '2026-11-17T12:00:06Z', 'p1|sess1|3|PRESENT|push', 9, 1.95, $settings, $configKey);
+// El marcador usado se fija al del episodio, como haría la correlación.
+$svc->processEvent($eventIn, 'corr-f1423-c');
+$s3 = $iotRepo->sessions[3];
+$s3->presenceEpisodeDistanceMarker = 'v1|sess1|9|1.950|push';
+
+Clock::freeze(new DateTimeImmutable('2026-11-17T12:00:08Z', new DateTimeZone('UTC')));
+$eventOut = makeRadarPresence(3, '2026-11-17T12:00:08Z', 'p1|sess1|4|PRESENT|push', 10, 2.49, $settings, $configKey);
+// Se reutiliza el mismo marcador DP9: antes se daba por bueno sin mirar la
+// distancia y la presencia quedaba congelada.
+$eventOut['meta']['distance_report']['marker'] = 'v1|sess1|9|1.950|push';
+$svc->processEvent($eventOut, 'corr-f1423-d');
+$s3 = $iotRepo->sessions[3];
+(($s3->presenceState ?? '') === IotSession::PRESENCE_ABSENT)
+    ? ok('F142.3: un marcador ya usado fuera de alcance también convierte a ausencia')
+    : bad('F142.3: marcador usado no debe blindar la presencia', 'presence=' . var_export($s3->presenceState ?? null, true)
+        . ' gate=' . var_export($s3->occupancyData['range_status'] ?? null, true));
+
+
+Clock::unfreeze();
+
 echo "\nTotal: {$PASS} passed, {$FAIL} failed\n";
 exit($FAIL === 0 ? 0 : 1);
