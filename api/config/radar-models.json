@@ -109,7 +109,9 @@
           "min_span_s": 8,
           "min_samples": 5,
           "outside_fraction": 0.8,
-          "inside_grace_s": 3
+          "inside_grace_s": 3,
+          "authority": "absent",
+          "median_samples": 5
         }
       },
       "cadence_ms": 1700,

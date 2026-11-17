@@ -10,8 +10,11 @@ namespace App\Domain\Radar;
  * puede usar. Es una función pura: la misma evaluación produce la misma señal
  * en el motor, el replay y los tests.
  *
- * Regla irrenunciable: DP9 nunca crea ausencia. Si la salud no es fiable,
- * `unknown` protege; jamás vacía.
+ * Regla irrenunciable: DP9 nunca crea ausencia por sí sola. Si la salud no es
+ * fiable, `unknown` protege; jamás vacía. Excepción F142.3: un modelo con
+ * `authority: absent` puede convertir la contradicción en `ABSENT` (ausencia),
+ * siempre con salud `ok`, DP1 presente, mediana de ecos fuera de zona y sin
+ * lectura interior reciente.
  */
 final class RadarOccupancySignal
 {
@@ -41,17 +44,18 @@ final class RadarOccupancySignal
             default => RadarOccupancySignalResult::SIGNAL_UNKNOWN,
         };
 
-        // F142.1: una contradicción DP1/DP9 aplicada (enforce) degrada la señal
-        // a UNKNOWN. Nunca crea ABSENT: no vacía una sala ocupada ni autoriza
-        // apagar la luz; tampoco ocupa una sala vacía.
-        if (self::consistencyOverrides($assessment->distanceConsistency)) {
+        // F142.1/F142.3: una contradicción DP1/DP9 aplicada (enforce) sustituye
+        // la señal DP1. Por defecto es UNKNOWN (ni ocupa ni vacía); un modelo
+        // con autoridad `absent` la convierte en AUSENTE.
+        $override = self::consistencyOverride($assessment->distanceConsistency);
+        if ($override !== null) {
             return new RadarOccupancySignalResult(
-                RadarOccupancySignalResult::SIGNAL_UNKNOWN,
+                $override,
                 $health,
                 $level,
                 $assessment->zone,
                 (int) ($assessment->revision ?? 0),
-                false,
+                $override === RadarOccupancySignalResult::SIGNAL_PRESENT,
                 array_values(array_unique(array_merge($reasons, ['distance_contradiction'])))
             );
         }
@@ -99,16 +103,17 @@ final class RadarOccupancySignal
             default => RadarOccupancySignalResult::SIGNAL_UNKNOWN,
         };
 
-        if (self::consistencyOverrides(
+        $override = self::consistencyOverride(
             is_array($assessment['distance_consistency'] ?? null) ? $assessment['distance_consistency'] : null
-        )) {
+        );
+        if ($override !== null) {
             return new RadarOccupancySignalResult(
-                RadarOccupancySignalResult::SIGNAL_UNKNOWN,
+                $override,
                 $health,
                 $level,
                 (string) ($assessment['zone'] ?? RadarProfile::ZONE_UNKNOWN),
                 (int) ($assessment['revision'] ?? 0),
-                false,
+                $override === RadarOccupancySignalResult::SIGNAL_PRESENT,
                 array_values(array_unique(array_merge($reasons, ['distance_contradiction'])))
             );
         }
@@ -125,20 +130,30 @@ final class RadarOccupancySignal
     }
 
     /**
-     * F142.1: la política solo gobierna cuando está en `enforce` y su señal
-     * efectiva es UNKNOWN. En `shadow` se publica el diagnóstico pero la señal
-     * operativa no cambia.
+     * F142.1/F142.3: la política solo gobierna cuando está en `enforce` y su
+     * señal efectiva sustituye a la DP1. En `shadow` se publica el diagnóstico
+     * pero la señal operativa no cambia.
      *
      * @param array<string,mixed>|null $consistency
+     * @return string|null señal a usar, o null si DP1 manda
      */
-    private static function consistencyOverrides(?array $consistency): bool
+    private static function consistencyOverride(?array $consistency): ?string
     {
         if ($consistency === null) {
-            return false;
+            return null;
+        }
+        if (($consistency['status'] ?? '') !== RadarDistanceConsistencyResult::STATUS_CONTRADICTED
+            || ($consistency['effective_mode'] ?? '') !== RadarDistanceConsistencyResult::MODE_ENFORCE
+        ) {
+            return null;
         }
 
-        return ($consistency['status'] ?? '') === RadarDistanceConsistencyResult::STATUS_CONTRADICTED
-            && ($consistency['effective_mode'] ?? '') === RadarDistanceConsistencyResult::MODE_ENFORCE
-            && ($consistency['effective_signal'] ?? '') === RadarDistanceConsistencyResult::SIGNAL_UNKNOWN;
+        $signal = (string) ($consistency['effective_signal'] ?? '');
+
+        return match ($signal) {
+            RadarDistanceConsistencyResult::SIGNAL_ABSENT => RadarOccupancySignalResult::SIGNAL_ABSENT,
+            RadarDistanceConsistencyResult::SIGNAL_UNKNOWN => RadarOccupancySignalResult::SIGNAL_UNKNOWN,
+            default => null,
+        };
     }
 }

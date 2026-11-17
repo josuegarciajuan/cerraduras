@@ -383,6 +383,66 @@ check('consistency: desactivada no alarma', disabledModel.consistency.tone === '
 const noConsistency = RadarScope.bufferModel(Object.assign({}, bufferPayload, { consistency: null }), 100000);
 check('consistency: ausente no rompe el modelo', noConsistency.consistency === null);
 
+// ─── F142.3: la DP9 manda en el modelo con distancia fiable ──────────────
+const authoritativeModel = RadarScope.bufferModel(Object.assign({}, bufferPayload, {
+  consistency: {
+    status: 'contradicted',
+    effective_mode: 'enforce',
+    effective_signal: 'ABSENT',
+    authority: 'absent',
+    median_distance_m: 3.55,
+    median_outside: true,
+    sample_count: 8,
+    outside_count: 8,
+    outside_fraction: 1,
+    span_s: 14,
+    reasons: ['sustained_outside', 'dp1_present', 'enforced', 'median_outside', 'authority_absent'],
+  },
+}), 100000);
+check('F142.3 contradicción aplicada como ausencia', authoritativeModel.consistency.authoritative_absent === true);
+check('F142.3 tono de fallo, no de aviso', authoritativeModel.consistency.tone === 'bad');
+check('F142.3 explica que la distancia manda', /AUSENCIA/.test(authoritativeModel.consistency.text));
+check('F142.3 muestra la mediana', authoritativeModel.consistency.median_distance_m === 3.55);
+check('F142.3 expone la autoridad', authoritativeModel.consistency.authority === 'absent');
+
+const unknownModel = RadarScope.bufferModel(Object.assign({}, bufferPayload, {
+  consistency: {
+    status: 'contradicted',
+    effective_mode: 'enforce',
+    effective_signal: 'UNKNOWN',
+    authority: 'unknown',
+    sample_count: 8,
+    outside_count: 8,
+    outside_fraction: 1,
+  },
+}), 100000);
+check('F142.3 sin autoridad sigue siendo DESCONOCIDA', unknownModel.consistency.authoritative_absent === false);
+check('F142.3 sin autoridad no es tono de fallo', unknownModel.consistency.tone === 'bad');
+
+check('F142.3 motivos nuevos traducidos',
+  RadarScope.consistencyReasonText('authority_absent').indexOf('distancia') >= 0
+  && RadarScope.consistencyReasonText('median_guard').length > 0);
+
+// ─── F142.3: banner de detección fuera de zona ──────────────────────────
+const outsideBanner = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true, last_distance: 4.54, last_distance_age_s: 1 },
+  settings: { maximum_range: 1.5 },
+  assessment: { zone: 'outside' },
+});
+check('F142.3 banner no pinta fuera de zona como verde',
+  outsideBanner.tone === 'warn' && outsideBanner.title === 'DETECTA FUERA DE ZONA');
+check('F142.3 banner conserva la distancia y la zona',
+  outsideBanner.subtitle.indexOf('4.54 m') >= 0 && outsideBanner.subtitle.indexOf('zona 1.50 m') >= 0);
+
+const insideBanner = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 1 },
+  stats: { motion_recent: true, last_distance: 1.1, last_distance_age_s: 1 },
+  settings: { maximum_range: 1.5 },
+  assessment: { zone: 'inside' },
+});
+check('F142.3 dentro de zona sigue verde', insideBanner.tone === 'ok' && insideBanner.title === 'TE DETECTA');
+
 check('consistency: motivo de contradicción traducido en el buffer', RadarScope.bufferReasonText('distance_contradiction').indexOf('señal desconocida') >= 0);
 
 console.log('\nTotal: ' + passed + ' passed, ' + failed + ' failed');
