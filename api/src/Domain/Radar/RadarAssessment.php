@@ -21,6 +21,7 @@ final class RadarAssessment
     /**
      * @param list<string> $reasons
      * @param array<string,mixed> $profile
+     * @param array<string,mixed>|null $distanceConsistency F142.1
      */
     public function __construct(
         public readonly string $level,
@@ -36,7 +37,8 @@ final class RadarAssessment
         public readonly int $assessedAtMs,
         public readonly array $reasons = [],
         public readonly array $profile = [],
-        public readonly int $revision = 0
+        public readonly int $revision = 0,
+        public readonly ?array $distanceConsistency = null
     ) {
     }
 
@@ -57,7 +59,8 @@ final class RadarAssessment
             $assessedAtMs,
             $this->reasons,
             $this->profile,
-            $revision
+            $revision,
+            $this->distanceConsistency
         );
     }
 
@@ -102,6 +105,8 @@ final class RadarAssessment
             'assessed_at' => gmdate('Y-m-d\TH:i:s\Z', intdiv($this->assessedAtMs, 1000)),
             'reasons' => $this->reasons,
             'profile' => $this->profile,
+            // F142.1: bloque aditivo. Null cuando la política no se evaluó.
+            'distance_consistency' => $this->distanceConsistency,
         ];
     }
 }

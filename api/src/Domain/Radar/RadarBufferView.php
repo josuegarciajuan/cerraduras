@@ -33,7 +33,11 @@ final class RadarBufferView
         $historyMs = max($windowMs, $historySeconds * 1000);
 
         $lastFrameAt = $assessment?->lastFrameAtMs ?? $buffer->lastEventAt();
-        $configKey = $profile->configKey !== '' ? $profile->configKey : null;
+        // F142.1: solo una huella canónica puede filtrar evidencia. Una clave
+        // legada (SHA-1) o desconocida no identifica ninguna configuración
+        // válida y dejaría pasar muestras de otro perfil.
+        $configKey = RadarConfigurationFingerprint::isCanonical($profile->configKey)
+            ? $profile->configKey : null;
         $fraction = $buffer->presenceFraction($nowMs, $windowMs);
 
         $probable = RadarConfig::probableFraction();
@@ -83,6 +87,8 @@ final class RadarBufferView
             'history_segments' => $buffer->windowTimeline($nowMs, $historyMs, $lastFrameAt, $staleMs),
             'distances' => $buffer->distanceSamplesInWindow($nowMs, $windowMs, $configKey),
             'out_of_range' => $outOfRange,
+            // F142.1: misma evaluación de contradicción que ve el motor.
+            'consistency' => $assessment?->distanceConsistency,
             'now' => [
                 'at_ms' => $nowMs,
                 'presence_pct' => (int) round($fraction * 100),

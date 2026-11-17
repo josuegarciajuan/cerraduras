@@ -222,6 +222,9 @@ final class HealthController
                 'rooms' => $rooms,
                 'store_dir' => \App\Domain\Radar\RadarStateStore::defaultDir(),
                 'store_readable' => is_dir(\App\Domain\Radar\RadarStateStore::defaultDir()),
+                // F142.1: modo solicitado vs aplicado. `enforce` sin allowlist
+                // degrada a shadow; el health debe decirlo explícitamente.
+                'distance_consistency' => \App\Domain\Radar\RadarDistanceConsistencyControl::healthBlock(),
                 'snapshots' => [],
             ];
             if ($mode === \App\Domain\Radar\RadarAuthority::MODE_OFF) {
@@ -237,6 +240,9 @@ final class HealthController
                         'level' => $snapshot['level'] ?? null,
                         'health' => $snapshot['health'] ?? null,
                         'last_frame_age_seconds' => $snapshot['last_frame_age_seconds'] ?? null,
+                        'distance_consistency' => is_array($snapshot['distance_consistency'] ?? null)
+                            ? ($snapshot['distance_consistency']['status'] ?? null) : null,
+                        'mode' => \App\Domain\Radar\RadarDistanceConsistencyControl::effectiveMode($roomId),
                     ];
                 }
             } catch (\Throwable $e) {
