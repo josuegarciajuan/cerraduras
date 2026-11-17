@@ -1006,6 +1006,11 @@ final class IotSessionService
             $rangeGate = RadarOperationalRangeDecision::evaluate($presenceValue, $meta);
         }
 
+        error_log('[F142.2] gate room=' . $room->id . ' raw=' . $presenceValue
+            . ' status=' . ($rangeGate['status'] ?? '-')
+            . ' reason=' . ($rangeGate['reason'] ?? '-')
+            . ' dist=' . ($rangeGate['distance_m'] ?? '-')
+            . ' max=' . ($rangeGate['maximum_range_m'] ?? '-'));
         $event['meta'] = $meta;
         $event['meta']['range_gate'] = $rangeGate;
 
