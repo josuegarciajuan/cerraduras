@@ -12147,39 +12147,39 @@ pendientes.
 
 ### F139.1 — Radar autoritativo y ocupación autónoma
 
-- [ ] TSK-F139.1-01: requisitos RF-449…RF-462 en `requirements.md`.
-- [ ] TSK-F139.1-02: diseño, autoridades, snapshot v2 y state machine en `design.md`.
-- [ ] TSK-F139.1-03: contratos de store, señal, HTTP/SSE y flags en `contracts.md`.
-- [ ] TSK-F139.1-04: matriz de tareas y trazabilidad en `tasks.md`.
-- [ ] TSK-F139.1-05: tests rojos de store (antiguo, duplicado, concurrente, v1).
-- [ ] TSK-F139.1-06: `RadarStateUpdate` + snapshot v2 + migración de lectura.
-- [ ] TSK-F139.1-07: lock RMW estable por dispositivo.
-- [ ] TSK-F139.1-08: separación `event_at_ms`/`received_at_ms` y rechazo de antiguos.
-- [ ] TSK-F139.1-09: cambio de perfil conserva DP1 y salud.
-- [ ] TSK-F139.1-10: tests rojos de DP9 exterior y cableado motor.
-- [ ] TSK-F139.1-11: `RadarOccupancySignal` + `RadarOccupancySignalResult`.
-- [ ] TSK-F139.1-12: processor entrega evaluación + revisión al motor.
-- [ ] TSK-F139.1-13: motor F139.1 usa la señal del adaptador.
-- [ ] TSK-F139.1-14: desactivar DP9→ABSENT en salas F139.1.
-- [ ] TSK-F139.1-15: tests rojos de salud unificada.
-- [ ] TSK-F139.1-16: salud del store en engine, deadlines, PresenceView y RadarLive.
-- [ ] TSK-F139.1-17: eliminar `devices.last_seen_at` por trama cacheada.
-- [ ] TSK-F139.1-18: test rojo de acceso pendiente inmediato y expiración.
-- [ ] TSK-F139.1-19: `AccessContextRecorderInterface` + servicio transaccional.
-- [ ] TSK-F139.1-20: inyección en QR, llaves y QR maestro.
-- [ ] TSK-F139.1-21: `exit-scan` selecciona `ACCESS_PENDING` vencido.
-- [ ] TSK-F139.1-22: `CLOSED` corriente como origen de deadlines.
-- [ ] TSK-F139.1-23: recuperación `OCCUPIED/unconfirmed + ABSENT`.
-- [ ] TSK-F139.1-24: revisión autónoma de puerta abierta.
-- [ ] TSK-F139.1-25: eliminar warnings y variables v1 sin definir.
-- [ ] TSK-F139.1-26: `RadarSnapshotProjector` para HTTP/SSE/Studio.
-- [ ] TSK-F139.1-27: fingerprint SSE por revisión del radar.
-- [ ] TSK-F139.1-28: replay con la cadena real; corpus dorados.
-- [ ] TSK-F139.1-29: BLOCK 107 ampliado (cableado, salud, acceso, M, long-open).
-- [ ] TSK-F139.1-30: observabilidad y `health/deep`.
-- [ ] TSK-F139.1-31: `bin/f139-room-state.php` (report/reset transitorio).
-- [ ] TSK-F139.1-32: shadow en room 201.
-- [ ] TSK-F139.1-33: prueba física en oficina.
-- [ ] TSK-F139.1-34: enforce en room 201.
-- [ ] TSK-F139.1-35: regresión completa con 0 fallos.
-- [ ] TSK-F139.1-36: documentación operativa y estado final.
+- [x] TSK-F139.1-01: requisitos RF-449…RF-462 en `requirements.md`.
+- [x] TSK-F139.1-02: diseño, autoridades, snapshot v2 y state machine en `design.md`.
+- [x] TSK-F139.1-03: contratos de store, señal, HTTP/SSE y flags en `contracts.md`.
+- [x] TSK-F139.1-04: matriz de tareas y trazabilidad en `tasks.md`.
+- [x] TSK-F139.1-05: tests rojos de store (antiguo, duplicado, concurrente, v1).
+- [x] TSK-F139.1-06: `RadarStateUpdate` + snapshot v2 + migración de lectura.
+- [x] TSK-F139.1-07: lock RMW estable por dispositivo.
+- [x] TSK-F139.1-08: separación `event_at_ms`/`received_at_ms` y rechazo de antiguos.
+- [x] TSK-F139.1-09: cambio de perfil conserva DP1 y salud.
+- [x] TSK-F139.1-10: tests rojos de DP9 exterior y cableado motor.
+- [x] TSK-F139.1-11: `RadarOccupancySignal` + `RadarOccupancySignalResult`.
+- [x] TSK-F139.1-12: processor entrega evaluación + revisión al motor.
+- [x] TSK-F139.1-13: motor F139.1 usa la señal del adaptador.
+- [x] TSK-F139.1-14: desactivar DP9→ABSENT en salas F139.1.
+- [x] TSK-F139.1-15: tests rojos de salud unificada.
+- [x] TSK-F139.1-16: salud del store en engine, deadlines, PresenceView y RadarLive.
+- [x] TSK-F139.1-17: eliminar `devices.last_seen_at` por trama cacheada.
+- [x] TSK-F139.1-18: test rojo de acceso pendiente inmediato y expiración.
+- [x] TSK-F139.1-19: `AccessContextRecorderInterface` + servicio transaccional.
+- [x] TSK-F139.1-20: inyección en QR, llaves y QR maestro.
+- [x] TSK-F139.1-21: `exit-scan` selecciona `ACCESS_PENDING` vencido.
+- [x] TSK-F139.1-22: `CLOSED` corriente como origen de deadlines.
+- [x] TSK-F139.1-23: recuperación `OCCUPIED/unconfirmed + ABSENT`.
+- [x] TSK-F139.1-24: revisión autónoma de puerta abierta.
+- [x] TSK-F139.1-25: eliminar warnings y variables v1 sin definir.
+- [x] TSK-F139.1-26: `RadarSnapshotProjector` para HTTP/SSE/Studio.
+- [x] TSK-F139.1-27: fingerprint SSE por revisión del radar.
+- [x] TSK-F139.1-28: replay con la cadena real; corpus dorados.
+- [x] TSK-F139.1-29: BLOCK 107 ampliado (cableado, salud, acceso, M, long-open).
+- [x] TSK-F139.1-30: observabilidad y `health/deep`.
+- [x] TSK-F139.1-31: `bin/f139-room-state.php` (report/reset transitorio).
+- [x] TSK-F139.1-32: shadow en room 201.
+- [x] TSK-F139.1-33: prueba física en oficina.
+- [x] TSK-F139.1-34: enforce en room 201.
+- [x] TSK-F139.1-35: regresión completa con 0 fallos.
+- [x] TSK-F139.1-36: documentación operativa y estado final.
