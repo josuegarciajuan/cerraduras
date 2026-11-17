@@ -172,3 +172,56 @@ RADAR_DISTANCE_CONSISTENCY_MODE=off
 
 No se borran snapshots ni se toca la BD: el estado es reconstruible y conserva
 el diagnóstico.
+
+## Barrera de alcance en habitaciones STANDARD (F142.2)
+
+**Qué resuelve.** El radar **no aplica `maximum_range` en su firmware**: con el
+alcance en 1,50 m puede seguir publicando `PRESENT` con DP9 de 2,4–5,1 m. Ese
+comportamiento ya estaba documentado para el ZY-M100
+(`docs/radar-algoritmo-f139.md` §1.4) y también aparece en el WZ-M100.
+
+Para las salas `STANDARD`, la barrera F130/F133 se evalúa **antes** del motor de
+ocupación:
+
+| Evidencia del episodio DP1 | Valor efectivo |
+|---|---|
+| DP9 nueva y correlacionada, `<= maximum_range` | `PRESENT` |
+| DP9 nueva y correlacionada, `> maximum_range` | `ABSENT` operativo |
+| Sin DP9 usable en el episodio | `UNVERIFIED` (no acredita, no vacía) |
+
+La evidencia puede llegar en una trama distinta de la del DP1, pero siempre del
+mismo episodio, del mismo dispositivo y de la misma `config_key`. El eco bruto se
+conserva en la auditoría y en el panel.
+
+### Cómo leerlo en Radar Studio
+
+- **Banner** (señal del sensor): `TE DETECTA · FUERA DE LA ZONA · 3,21 m
+  (zona 1,50 m)`. Es cierto: el radar detecta, pero fuera de la zona.
+- **Badge operativo**: `FUERA DE ALCANCE` — el eco no cuenta como presencia
+  interior; una sala vacía no se ocupa y la luz no se enciende.
+- **Buffer**: la línea de consistencia explica si la política solo observa o
+  gobierna.
+
+### Configuración de la sala 201
+
+```bash
+F139_RADAR_AUTHORITY_ENABLED=true
+F139_RADAR_AUTHORITY_ROOMS=201
+F139_RADAR_AUTHORITY_MODE=enforce
+RADAR_DISTANCE_CONSISTENCY_MODE=enforce
+```
+
+La barrera de alcance **no depende** de `RADAR_DISTANCE_CONSISTENCY_MODE`: se
+aplica siempre en `STANDARD` porque es el mismo criterio operativo que ya regía
+en las salas especiales. La consistencia DP1/DP9 añade la degradación a
+`UNKNOWN` cuando la evidencia de episodio no es utilizable.
+
+### Rollback
+
+```bash
+RADAR_DISTANCE_CONSISTENCY_MODE=shadow   # deja de gobernar la consistencia
+```
+
+La barrera de alcance se desactiva fijando `maximum_range` en el valor real de
+la estancia (o retirando el radar de la sala). No hay migración ni Borrado de
+datos.

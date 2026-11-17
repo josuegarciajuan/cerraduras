@@ -269,6 +269,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F141 Cámaras del hotel (inventario, asignación, entrada/salida y clips)** | **BLOCK 109 + `HotelCameraConnectionUrlTest`/`HotelCameraCipherTest`/`HotelCameraExitTransitionTest`/`HotelCameraContractTest`** | **Implementado: 2 cámaras realmonitor en PROTO2 (ONLINE); grabación real verificada a 15 s (H.264 720p, sin audio en la fuente); regresión en curso** |
 | **F142 Varios modelos de radar con un algoritmo único** | **`RadarModelCatalogTest`/`RadarModelMapperTest`/`RadarModelAgnosticDomainTest`/`radar-converters-parity.test.js` + BLOCK F142** | **Implementado: catálogo `zy-m100`/`wz-m100`/`generic-dp1`, identificación automática en la primera conexión, conversor del WZ y calibración por perfil; WZ-M100 de oficina identificado y aplicando ajustes por push** |
 | **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
+| **F142.2 Barrera de alcance en STANDARD** | **`RadarOperationalRangeDecisionTest`/`StandardOccupancyEngineTest` + units radar F142.1** | **Implementado: la barrera F130 se aplica también en habitaciones `STANDARD`; `PRESENT` fuera de alcance ⇒ `ABSENT` operativo y Radar Studio lo publica; sala 201 con consistencia en `enforce`; prueba física pendiente** |
 | **F142.1 Huella canónica y consistencia DP1/DP9** | **`RadarConfigurationFingerprintTest`/`RadarStateMigrationTest`/`RadarDistanceConsistencyPolicyTest`/`RadarDistanceConsistencyControlTest`/`RadarDistanceConsistencyContractTest` + bloque F142.1** | **Implementado y desplegado en `shadow`: huella SHA-256 única, snapshot v3 con migración SHA-1, `settings` antes de `distance`, política `off/shadow/enforce` acotada a allowlist; contradicción ⇒ `UNKNOWN`, nunca `ABSENT`; regresión 1796/6/15 (6 fallos ambientales por timing de workers) y prueba física pendientes** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2020,3 +2021,36 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Pendiente**: regresión completa, despliegue en `shadow`, batería física con
   la puerta cerrada y activación `enforce` de la sala 201 con rollback probado.
 - **Operación**: `docs/ops-radar-modelos.md` §«Consistencia DP1/DP9 (F142.1)».
+
+### F142.2 — Barrera de alcance en habitaciones STANDARD (RF-511…RF-516)
+
+- **Motivo**: en DEVELOPMENTROOM (sala 201, `STANDARD`, WZ-M100) con
+  `maximum_range=1.5 m` el radar publicaba `PRESENT` con DP9 de 2,4–5,1 m y el
+  sistema lo acreditaba como presencia. El radar **no aplica el límite de
+  alcance en su firmware**: sigue detectando más allá (mismo comportamiento
+  documentado del ZY-M100 en `docs/radar-algoritmo-f139.md` §1.4).
+- **Causa raíz**: la barrera de alcance F130/F133 (que convierte un `PRESENT`
+  fuera de alcance en `ABSENT`) solo se ejecutaba en el flujo de salas
+  especiales. El motor F138 de las habitaciones `STANDARD` salía antes y la
+  saltaba; `presence_decision.range_gate` llegaba `null` y la única protección
+  era F142.1 en `shadow` (no gobernaba).
+- **Corrección**: `IotSessionService::applyStandardRangeGate()` evalúa la misma
+  evidencia de episodio (DP9 de esta trama o de otra del mismo episodio, misma
+  configuración) antes de `StandardOccupancyEngine::apply()`. Un `PRESENT`
+  fuera de alcance se procesa como `ABSENT` y queda auditado en
+  `meta.range_gate`; el motor lo respeta aunque F139.1 esté en `enforce`.
+- **Valor efectivo único**: `RadarOperationalRangeDecision::effectivePresence()`
+  es la función pura compartida por ambos motores.
+- **Panel**: el banner de Radar Studio sigue mostrando la señal cruda del sensor
+  (es verdad que detecta) y dice **«FUERA DE LA ZONA · 3,21 m (zona 1,50 m)»**;
+  el badge operativo muestra **FUERA DE ALCANCE** con el eco bruto conservado.
+  `presence_decision` publica `range_gate`, `range_status` y `converted_from`.
+- **Configuración**: `RADAR_DISTANCE_CONSISTENCY_MODE=enforce` en la sala 201
+  (requiere `F139_RADAR_AUTHORITY_*` con la sala en la allowlist). Rollback:
+  `shadow` u `off` no revierten la barrera F130, que ya era el comportamiento
+  de las salas especiales.
+- **Sin migración, sin Tuya y sin pollers nuevos.**
+- **Verificación**: `RadarOperationalRangeDecisionTest` (43),
+  `StandardOccupancyEngineTest` (27), `RadarDistanceConsistencyPolicyTest`,
+  `RadarOccupancySignalTest`, `StandardOccupancyV2Test` y
+  `node tests/Unit/radar-scope.test.js` (91).

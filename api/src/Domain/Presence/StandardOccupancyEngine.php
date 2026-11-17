@@ -41,6 +41,17 @@ final class StandardOccupancyEngine
             $meta['radar'] = $event['radar'];
         }
 
+        // F142.2: la barrera de alcance F130/F133 ya decidió, con DP9 de este
+        // episodio, si el eco está dentro de `maximum_range`. Cuando dice
+        // `out_of_range`, el valor del sensor no puede volver a convertirse en
+        // presencia: se procesa como ausencia operativa.
+        $rangeGate = is_array($meta['range_gate'] ?? null) ? $meta['range_gate'] : null;
+        $rangeStatus = strtolower(trim((string) ($rangeGate['status'] ?? '')));
+        $outOfRange = $rangeStatus === RadarOperationalRangeDecision::STATUS_OUT_OF_RANGE;
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE && $outOfRange) {
+            $value = PresenceEvent::VALUE_ABSENT;
+        }
+
         // F139.1/RF-449/450: en una sala con autoridad F139.1, la señal la dicta
         // el estado único del radar. `event.value` queda como auditoría. Un
         // assessment `unknown` no cambia la presencia: solo degrada la salud,
@@ -52,7 +63,10 @@ final class StandardOccupancyEngine
         ) {
             $radarSignal = RadarOccupancySignal::fromArray($event['radar']);
             $meta['radar']['authority'] = true;
-            if (!$radarSignal->isUnknown()) {
+            if ($outOfRange) {
+                // La barrera de alcance manda sobre la señal agregada del radar.
+                $value = PresenceEvent::VALUE_ABSENT;
+            } elseif (!$radarSignal->isUnknown()) {
                 $value = $radarSignal->signal;
             } else {
                 $current = strtoupper((string) $session->presenceState);
@@ -148,7 +162,7 @@ final class StandardOccupancyEngine
         if ($sensor === PresenceEvent::SENSOR_PRESENCE) {
             $radarLevel = is_array($event['radar'] ?? null) ? (string) ($event['radar']['level'] ?? '') : '';
             $activity = $value === PresenceEvent::VALUE_PRESENT
-                || in_array($radarLevel, ['probable', 'confirmed'], true);
+                || (!$outOfRange && in_array($radarLevel, ['probable', 'confirmed'], true));
             if ($activity) {
                 $session->lastActivityAt = $evtUtc;
             }
@@ -309,6 +323,15 @@ final class StandardOccupancyEngine
             'decided_at' => $now->format('Y-m-d\TH:i:s.v\Z'),
             'event_at' => $evtUtc,
             'source' => 'standard_occupancy',
+            // F142.2: barrera de alcance aplicada a este evento. El panel la
+            // publica sin reinterpretarla.
+            'range_gate' => $rangeGate,
+            'range_status' => $rangeStatus !== '' ? $rangeStatus : null,
+            'converted_from' => $rangeGate !== null
+                && $outOfRange
+                && $sensor === PresenceEvent::SENSOR_PRESENCE
+                ? PresenceEvent::VALUE_PRESENT
+                : null,
         ];
 
         $stateChanged = $previousState !== $session->occupancyState

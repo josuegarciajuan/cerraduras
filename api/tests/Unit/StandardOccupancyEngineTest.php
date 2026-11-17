@@ -150,5 +150,82 @@ $r = StandardOccupancyEngine::apply(
 check('evento demasiado antiguo → too_old', ($r['reason'] ?? '') === 'too_old');
 check('evento demasiado antiguo no cambia estado', $s4->occupancyState === null);
 
+// ─── F142.2: barrera de alcance en el motor STANDARD ─────────────────────
+$gateOut = [
+    'status' => 'out_of_range',
+    'reason' => 'distance_above_maximum_range',
+    'allow_present' => false,
+    'convert_to_absent' => true,
+    'discard_reason' => 'range_exceeded',
+    'distance_m' => 3.21,
+    'maximum_range_m' => 1.5,
+    'distance_marker' => 'v1|dev|7|3.210|push',
+];
+
+$s5 = session();
+$s5->presenceState = IotSession::PRESENCE_PRESENT;
+$s5->lastPresenceEventAt = '2026-11-13 16:14:59.000';
+$outEvent = event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_PRESENT, '2026-11-13T16:15:00Z');
+$outEvent['meta'] = [
+    'presence_report' => ['value' => 'PRESENT', 'marker' => 'p1|dev|9|PRESENT|push'],
+    'range_gate' => $gateOut,
+];
+$r = StandardOccupancyEngine::apply(
+    $s5,
+    $outEvent,
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-13T16:15:01Z', new DateTimeZone('UTC'))
+);
+check('F142.2 PRESENT fuera de alcance → presencia ausente', $s5->presenceState === IotSession::PRESENCE_ABSENT);
+check('F142.2 no se confirma ocupación', $s5->occupancyState === StandardOccupancyPolicy::STATE_OCCUPANCY_UNCERTAIN);
+check('F142.2 el resultado publica la barrera', ($s5->presenceOutcome['range_status'] ?? null) === 'out_of_range');
+check('F142.2 conserva el eco bruto', ($s5->presenceOutcome['range_gate']['distance_m'] ?? null) === 3.21);
+check('F142.2 marca la conversión', ($s5->presenceOutcome['converted_from'] ?? null) === PresenceEvent::VALUE_PRESENT);
+
+// Sala vacía: un eco exterior no la ocupa ni enciende la luz.
+$s7 = session();
+$s7->lastPresenceEventAt = '2026-11-13 16:18:59.000';
+$emptyEvent = event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_PRESENT, '2026-11-13T16:19:00Z');
+$emptyEvent['meta'] = [
+    'presence_report' => ['value' => 'PRESENT', 'marker' => 'p1|dev|11|PRESENT|push'],
+    'range_gate' => $gateOut,
+];
+$r = StandardOccupancyEngine::apply(
+    $s7,
+    $emptyEvent,
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-13T16:19:01Z', new DateTimeZone('UTC'))
+);
+check('F142.2 sala vacía sigue vacía con eco exterior', $s7->occupancyState === StandardOccupancyPolicy::STATE_VACANT_CONFIRMED);
+check('F142.2 sala vacía no se ocupa', $s7->presenceState === IotSession::PRESENCE_ABSENT);
+check('F142.2 sala vacía no enciende la luz', ($r['light'] ?? null) !== StandardOccupancyEngine::LIGHT_ON);
+
+$s6 = session();
+$s6->presenceState = IotSession::PRESENCE_PRESENT;
+$s6->lastPresenceEventAt = '2026-11-13 16:16:59.000';
+$inEvent = event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_PRESENT, '2026-11-13T16:17:00Z');
+$inEvent['meta'] = [
+    'presence_report' => ['value' => 'PRESENT', 'marker' => 'p1|dev|10|PRESENT|push'],
+    'range_gate' => array_merge($gateOut, [
+        'status' => 'in_range',
+        'reason' => 'within_configured_range',
+        'allow_present' => true,
+        'convert_to_absent' => false,
+        'discard_reason' => null,
+        'distance_m' => 1.10,
+    ]),
+];
+$r = StandardOccupancyEngine::apply(
+    $s6,
+    $inEvent,
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-13T16:17:01Z', new DateTimeZone('UTC'))
+);
+check('F142.2 PRESENT dentro de alcance se mantiene', $s6->presenceState === IotSession::PRESENCE_PRESENT);
+check('F142.2 dentro de alcance sin conversión', ($s6->presenceOutcome['converted_from'] ?? null) === null);
+
 echo "\nTotal: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

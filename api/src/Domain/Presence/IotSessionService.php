@@ -200,6 +200,12 @@ final class IotSessionService
                         $this->iotSessions->commit();
                         return ['accepted' => false, 'derived_state' => []];
                     }
+                    // F142.2: el motor STANDARD también aplica la barrera de
+                    // alcance F130/F133. Antes se resolvía solo en el flujo de
+                    // salas especiales, así que un radar que detecta más allá de
+                    // `maximum_range` seguía acreditando presencia en cualquier
+                    // habitación STANDARD.
+                    $event = $this->applyStandardRangeGate($event, $session, $room, $roomType, $now, $evtUtc, $radarMode);
                     $standard = $this->applyStandardEvent(
                         $room,
                         $session,
@@ -954,6 +960,64 @@ final class IotSessionService
      * @param array<string,mixed> $event
      * @return array<string,mixed>
      */
+    /**
+     * F142.2 — barrera de alcance en salas STANDARD.
+     *
+     * Reutiliza la misma evidencia de episodio que F130/F133 (DP9 de esta trama
+     * o de otra del mismo episodio, misma configuración). Si el eco supera
+     * `maximum_range`, el PRESENT se procesa como ABSENT y el resultado queda
+     * auditado en `meta.range_gate` para el motor y Radar Studio.
+     *
+     * @param array<string,mixed> $event
+     * @return array<string,mixed>
+     */
+    private function applyStandardRangeGate(
+        array $event,
+        IotSession $session,
+        Room $room,
+        RoomType $roomType,
+        \DateTimeImmutable $now,
+        string $evtUtc,
+        ?string $radarMode
+    ): array {
+        if ((string) ($event['provider'] ?? '') !== PresenceEvent::PROVIDER_ZIGBEE2MQTT
+            || (string) ($event['sensor'] ?? '') !== PresenceEvent::SENSOR_PRESENCE
+        ) {
+            return $event;
+        }
+
+        $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
+        $presenceValue = $this->framePresenceValue($event, $meta);
+
+        if ($presenceValue === PresenceEvent::VALUE_PRESENT) {
+            $this->syncPresenceEpisode($session, $meta, $evtUtc);
+            $rangeGate = $this->evaluateEpisodeEvidence(
+                $room,
+                $session,
+                $meta,
+                $now,
+                $evtUtc,
+                $radarMode,
+                $this->radarDoorCorroborated($roomType, $session, $now)
+            );
+        } else {
+            // Un ABSENT auténtico cierra el episodio DP1.
+            $this->clearPresenceEpisode($session);
+            $rangeGate = RadarOperationalRangeDecision::evaluate($presenceValue, $meta);
+        }
+
+        $event['meta'] = $meta;
+        $event['meta']['range_gate'] = $rangeGate;
+
+        $effective = RadarOperationalRangeDecision::effectivePresence($presenceValue, $rangeGate);
+        if ($effective !== $presenceValue) {
+            $event['value'] = $effective;
+            $event['meta']['range_gate_converted_from'] = $presenceValue;
+        }
+
+        return $event;
+    }
+
     private function applyStandardEvent(
         Room $room,
         IotSession $session,
