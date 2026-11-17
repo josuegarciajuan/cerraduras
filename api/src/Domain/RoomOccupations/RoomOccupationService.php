@@ -750,7 +750,7 @@ final class RoomOccupationService
             }
         }
         return [
-            'state' => $saved > 0 ? 'SAVED' : 'PENDING',
+            'state' => $saved > 0 ? 'SAVED' : ((($byStatus['RECORDING'] ?? 0) + ($byStatus['PENDING'] ?? 0)) > 0 ? 'PENDING' : 'FAILED'),
             'clips' => $total,
             'saved' => $saved,
             'poster_url' => $poster,

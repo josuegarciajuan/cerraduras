@@ -20,6 +20,8 @@ echo str_repeat('=', 60) . "\n\n";
 
 $migration = src('migrations/0159_room_occupations.sql');
 c($migration !== '', 'migración 0159 presente');
+$indexMigration = src('migrations/0160_room_occupation_expiry_index.sql');
+c(str_contains($indexMigration, 'idx_ro_status_deadline'), 'índice de vencimiento de entradas');
 foreach (['room_occupations', 'room_occupation_participants', 'room_occupation_events'] as $table) {
     c(str_contains($migration, 'CREATE TABLE IF NOT EXISTS `' . $table . '`'), "tabla {$table}");
 }
