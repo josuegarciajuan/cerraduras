@@ -64,16 +64,17 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
                 $this->pdo->commit();
                 return [$claimed, false];
             }
+            $declaredAt = $declaredPack !== null ? gmdate('Y-m-d H:i:s.v') : null;
             $stmt = $this->pdo->prepare("INSERT INTO factory_devices (chip_id,enrollment_key_hash,status,first_announced_at,last_announced_at,
                     declared_pack_code,declared_variant,declared_firmware_version,declared_at)
                 VALUES (:chip,:hash,'PENDING',CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3),
-                    :dp,:dv,:df,CASE WHEN :dp IS NULL THEN NULL ELSE CURRENT_TIMESTAMP(3) END)
+                    :dp,:dv,:df,:dat)
                 ON DUPLICATE KEY UPDATE last_announced_at=CURRENT_TIMESTAMP(3), updated_at=CURRENT_TIMESTAMP(3),
                     declared_pack_code=COALESCE(VALUES(declared_pack_code), declared_pack_code),
                     declared_variant=COALESCE(VALUES(declared_variant), declared_variant),
                     declared_firmware_version=COALESCE(VALUES(declared_firmware_version), declared_firmware_version),
                     declared_at=CASE WHEN VALUES(declared_pack_code) IS NULL THEN declared_at ELSE CURRENT_TIMESTAMP(3) END");
-            $stmt->execute([':chip'=>$chipId, ':hash'=>$enrollmentHash, ':dp'=>$declaredPack, ':dv'=>$declaredVariant, ':df'=>$declaredVersion]);
+            $stmt->execute([':chip'=>$chipId, ':hash'=>$enrollmentHash, ':dp'=>$declaredPack, ':dv'=>$declaredVariant, ':df'=>$declaredVersion, ':dat'=>$declaredAt]);
             $device = $this->findByChipId($chipId);
             $created = $stmt->rowCount() === 1;
             $this->pdo->commit(); return [$device, $created];
