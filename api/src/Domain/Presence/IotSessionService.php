@@ -214,13 +214,6 @@ final class IotSessionService
                         $now,
                         $correlationId
                     );
-                    if ((string) ($event['sensor'] ?? '') === PresenceEvent::SENSOR_PRESENCE) {
-                        error_log('[F142.2] std room=' . $room->id
-                            . ' in=' . (string) ($event['value'] ?? '-')
-                            . ' out=' . $session->presenceState . '/' . $session->occupancyState
-                            . ' reason=' . (string) ($standard['reason'] ?? '-')
-                            . ' applied=' . ((bool) ($standard['applied'] ?? false) ? '1' : '0'));
-                    }
                     $this->iotSessions->commit();
 
                     $session = $standard['session'];
@@ -1013,11 +1006,6 @@ final class IotSessionService
             $rangeGate = RadarOperationalRangeDecision::evaluate($presenceValue, $meta);
         }
 
-        error_log('[F142.2] gate room=' . $room->id . ' raw=' . $presenceValue
-            . ' status=' . ($rangeGate['status'] ?? '-')
-            . ' reason=' . ($rangeGate['reason'] ?? '-')
-            . ' dist=' . ($rangeGate['distance_m'] ?? '-')
-            . ' max=' . ($rangeGate['maximum_range_m'] ?? '-'));
         $event['meta'] = $meta;
         $event['meta']['range_gate'] = $rangeGate;
 
@@ -1302,11 +1290,6 @@ final class IotSessionService
                         $radarHealth = StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
                     }
                 }
-                error_log('[F142.2] resolve room=' . $roomId
-                    . ' sessionPresence=' . (string) $session->presenceState
-                    . ' presenceForPolicy=' . (string) $presenceForPolicy
-                    . ' radarHealth=' . (string) $radarHealth
-                    . ' signal=' . (isset($radarSignal) ? (string) $radarSignal->signal : '-'));
                 $decision = StandardOccupancyPolicy::resolve([
                     'state' => $session->occupancyState ?? StandardOccupancyPolicy::STATE_VACANT_CONFIRMED,
                     'presence' => $presenceForPolicy,
@@ -1399,6 +1382,12 @@ final class IotSessionService
                     'radar_health' => $session->radarHealth,
                     'decided_at' => $now->format('Y-m-d\TH:i:s.v\Z'),
                     'source' => 'standard_occupancy_deadline',
+                    // F142.2: el resolutor no vuelve a evaluar el alcance; conserva
+                    // la última barrera aplicada por el motor para que el panel y
+                    // Radar Studio no pierdan el diagnóstico 3 s después.
+                    'range_gate' => is_array($occData['range_gate'] ?? null) ? $occData['range_gate'] : null,
+                    'range_status' => $occData['range_status'] ?? null,
+                    'converted_from' => $occData['range_gate_converted_from'] ?? null,
                 ];
                 $this->iotSessions->updateState($session);
                 $this->iotSessions->commit();
