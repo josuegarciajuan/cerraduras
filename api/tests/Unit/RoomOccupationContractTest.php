@@ -45,6 +45,7 @@ c(str_contains($service, 'credentialSafe') && str_contains($service, 'doorMoveme
 c(str_contains($service, 'DIRECTION_UNKNOWN'), 'movimiento sin dirección explícita');
 c(str_contains($service, 'entry_timeout'), 'vencimiento de entrada');
 c(str_contains($service, 'legacyEvents'), 'histórico sin agrupar');
+c(str_contains($service, 'ROOM_OCCUPATIONS_ENABLED'), 'interruptor operativo de escrituras');
 c(!str_contains($service, 'Tuya') && !str_contains($service, 'tuya'), 'sin Tuya en el dominio');
 
 $status = src('src/Domain/RoomOccupations/OccupationStatus.php');

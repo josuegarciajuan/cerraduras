@@ -536,3 +536,23 @@ POST /api/v1/rooms/by-code/{code}/reset
 
 Usan los mismos scopes, cuerpos, respuestas e `Idempotency-Key` que las rutas
 por `{id}`. El controlador resuelve la sala con un único `resolveRoomId()`.
+
+## F143 — Ocupaciones físicas por habitación
+
+- **Lectura**: `/panel → Habitaciones → 👥 Ocupaciones`. El drawer lista las
+  ocupaciones abiertas y las cerradas del día; los filtros permiten 7 días,
+  30 días o un intervalo personalizado.
+- **API**: `GET /api/v1/rooms/{id}/occupations` y
+  `GET /api/v1/room-occupations/{id}`. Requieren `rooms:read`; los vídeos
+  conservan `audit:read` de F141.
+- **Escritura**: automática desde credenciales aceptadas, sensores y reset.
+  No hay pollers ni procesos nuevos.
+- **Interruptor**: `ROOM_OCCUPATIONS_ENABLED=false` detiene las escrituras sin
+  borrar datos ni afectar a accesos, sensores o cámaras. La lectura sigue
+  funcionando.
+- **Vencimiento**: `cerraduras-worker@exit-scan.service` cierra las entradas
+  pendientes cada segundo según `room_types.presence_entry_window_seconds`.
+- **Histórico**: los eventos de cámara anteriores a F143 tienen
+  `occupation_id NULL` y aparecen como “eventos anteriores sin agrupar”.
+- **Rollback**: desactivar el interruptor y ocultar el botón si fuese necesario;
+  las tablas son aditivas y no se deben borrar durante una incidencia.
