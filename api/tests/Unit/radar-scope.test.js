@@ -297,5 +297,73 @@ const svgBuffer = RadarScope.buildSvg(Object.assign({}, baseScope, {
 check('SVG pinta eco fuera de alcance', svgBuffer.indexOf('scope-out-of-range') >= 0);
 check('SVG etiqueta la distancia del eco', svgBuffer.indexOf('eco fuera 3.40 m') >= 0);
 
+// ── F142.1: política DP1/DP9 en el buffer ────────────────────────────────
+const shadowBuffer = Object.assign({}, bufferPayload, {
+  consistency: {
+    status: 'contradicted',
+    effective_mode: 'shadow',
+    requested_mode: 'shadow',
+    sample_count: 9,
+    inside_count: 0,
+    border_count: 1,
+    outside_count: 8,
+    outside_fraction: 0.889,
+    span_s: 11.5,
+    window_s: 15,
+    maximum_range_m: 1.5,
+    would_signal: 'UNKNOWN',
+    effective_signal: 'PRESENT',
+    reasons: ['sustained_outside', 'dp1_present', 'shadow_only'],
+  },
+});
+const shadowModel = RadarScope.bufferModel(shadowBuffer, 100000);
+check('consistency: existe en el modelo', !!shadowModel.consistency);
+check('consistency: etiqueta de contradicción', shadowModel.consistency.label === 'CONTRADICCIÓN SOSTENIDA');
+check('consistency: shadow observa', shadowModel.consistency.observing === true);
+check('consistency: shadow no aplica', shadowModel.consistency.enforces === false);
+check('consistency: porcentaje exterior', shadowModel.consistency.outside_pct === 89);
+check('consistency: texto distingue shadow', /todavía no gobierna/.test(shadowModel.consistency.text));
+check('consistency: motivos traducidos', shadowModel.consistency.reasons.indexOf('mayoría de lecturas fuera de alcance') >= 0);
+
+const enforcedBuffer = Object.assign({}, bufferPayload, {
+  consistency: {
+    status: 'contradicted',
+    effective_mode: 'enforce',
+    requested_mode: 'enforce',
+    sample_count: 9,
+    inside_count: 0,
+    border_count: 0,
+    outside_count: 9,
+    outside_fraction: 1,
+    span_s: 12,
+    window_s: 15,
+    maximum_range_m: 1.5,
+    would_signal: 'UNKNOWN',
+    effective_signal: 'UNKNOWN',
+    reasons: ['sustained_outside', 'dp1_present', 'enforced'],
+  },
+});
+const enforcedModel = RadarScope.bufferModel(enforcedBuffer, 100000);
+check('consistency: enforce aplica', enforcedModel.consistency.enforces === true);
+check('consistency: tono de alarma', enforcedModel.consistency.tone === 'bad');
+check('consistency: texto de señal desconocida', /DESCONOCIDA/.test(enforcedModel.consistency.text));
+
+const insufficientModel = RadarScope.bufferModel(Object.assign({}, bufferPayload, {
+  consistency: { status: 'insufficient', effective_mode: 'shadow', sample_count: 2, outside_fraction: 0.5 },
+}), 100000);
+check('consistency: insuficiente se explica', /muestras suficientes/.test(insufficientModel.consistency.text));
+check('consistency: insuficiente avisa', insufficientModel.consistency.tone === 'warn');
+
+const disabledModel = RadarScope.bufferModel(Object.assign({}, bufferPayload, {
+  consistency: { status: 'disabled', effective_mode: 'off', sample_count: 0 },
+}), 100000);
+check('consistency: desactivada se etiqueta', disabledModel.consistency.label === 'SIN POLÍTICA');
+check('consistency: desactivada no alarma', disabledModel.consistency.tone === 'dim');
+
+const noConsistency = RadarScope.bufferModel(Object.assign({}, bufferPayload, { consistency: null }), 100000);
+check('consistency: ausente no rompe el modelo', noConsistency.consistency === null);
+
+check('consistency: motivo de contradicción traducido en el buffer', RadarScope.bufferReasonText('distance_contradiction').indexOf('señal desconocida') >= 0);
+
 console.log('\nTotal: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

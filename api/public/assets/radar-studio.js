@@ -417,6 +417,22 @@
         extra.classList.add('hidden');
       }
     }
+    // F142.1: política DP1/DP9 (observación en shadow, aplicación en enforce).
+    var consistencyEl = $('consistencyBox');
+    if (consistencyEl) {
+      var cons = model.consistency;
+      if (cons && cons.status !== 'disabled') {
+        var detail = cons.sample_count > 0
+          ? ' · ' + cons.outside_count + '/' + cons.sample_count + ' ecos fuera (' + cons.outside_pct + ' %)'
+            + (cons.span_s > 0 ? ' en ' + cons.span_s.toFixed(1) + ' s' : '')
+          : '';
+        consistencyEl.textContent = '🧭 ' + cons.label + detail + '. ' + cons.text;
+        consistencyEl.className = 'out-of-range consistency ' + cons.tone;
+        consistencyEl.classList.remove('hidden');
+      } else {
+        consistencyEl.classList.add('hidden');
+      }
+    }
     if (history) {
       var histModel = window.RadarScope.bufferHistoryModel(buf, now);
       history.innerHTML = histModel ? stripHtml(histModel) : '';
