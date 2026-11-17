@@ -417,6 +417,11 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
                 return $out;
             }
+            // Sin plazo todavía: se programa desde la apertura para que
+            // `exit-scan` no vuelva a seleccionar la sala en cada tick.
+            if ($lastOpenMs !== null) {
+                $out['vacancy_deadline_ms'] = $lastOpenMs + $doorSuspectMs;
+            }
             $out['light'] = self::LIGHT_ON;
             return $out;
         }
