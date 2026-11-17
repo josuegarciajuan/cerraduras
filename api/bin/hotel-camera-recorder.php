@@ -267,8 +267,7 @@ function startClip(
 
     $procs[$clipId] = $proc;
     $repo->markClipRecording($clipId, $pid, relativeToApi($tmp), null);
-    $repo->extendClipFromStart($clipId, max(3, min(120, Config::getInt('HOTEL_CAMERA_CLIP_SECONDS', 15) ?? 15))
-        + max(0, min(10, Config::getInt('HOTEL_CAMERA_START_MARGIN_SECONDS', 3) ?? 3)));
+    $repo->extendClipFromStart($clipId, max(3, min(120, Config::getInt('HOTEL_CAMERA_CLIP_SECONDS', 15) ?? 15)));
     $log("clip {$clipId}: recording (camera={$cameraId}, pid={$pid})");
     return true;
 }
@@ -338,7 +337,7 @@ function finishClip(
     }
 
     $audio = hasAudio($ffprobe, $finalAbs);
-    $duration = durationSeconds($pdo, $clipId);
+    $duration = mediaDurationSeconds($ffprobe, $finalAbs) ?? durationSeconds($pdo, $clipId);
 
     $repo->markClipSaved($clipId, [
         'duration_s' => $duration,
@@ -432,6 +431,32 @@ function durationSeconds(\PDO $pdo, int $clipId): int
     );
     $stmt->execute([':id' => $clipId]);
     return (int) ($stmt->fetchColumn() ?: 0);
+}
+
+/** Duración real del MP4 (segundos redondeados) o null si ffprobe falla. */
+function mediaDurationSeconds(string $ffprobe, string $file): ?int
+{
+    $proc = @proc_open([
+        $ffprobe, '-v', 'error', '-show_entries', 'format=duration',
+        '-of', 'default=nw=1:nk=1', $file,
+    ], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+    if (!is_resource($proc)) {
+        return null;
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) {
+        fclose($pipes[0]);
+    }
+    $out = '';
+    if (isset($pipes[1]) && is_resource($pipes[1])) {
+        $out = (string) stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+    }
+    proc_close($proc);
+    $raw = trim($out);
+    if ($raw === '' || !is_numeric($raw)) {
+        return null;
+    }
+    return max(0, (int) round((float) $raw));
 }
 
 function terminateProcess($proc): void
