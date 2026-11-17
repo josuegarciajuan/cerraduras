@@ -2954,7 +2954,7 @@
           return '<span class="badge badge-soft">' + F.escape(cl.camera_label || ('#' + cl.camera_id)) + ': ' + F.escape(cl.status) + '</span>';
         }).join(' ') || '<span class="muted small">sin clips</span>';
         evRows.push('<tr><td class="small">' + F.dateTime(e.occurred_at) + '</td>'
-          + '<td>' + (e.event_type === 'ENTRY' ? 'Entrada' : 'Salida') + '</td>'
+          + '<td>' + (e.event_type === 'ENTRY' ? 'Entrada' : (e.event_type === 'MOVEMENT' ? 'Movimiento' : 'Salida')) + '</td>'
           + '<td>' + F.badge(e.event_status) + '</td>'
           + '<td>' + F.escape(e.credential_type || '—') + '</td>'
           + '<td>' + clips + '</td></tr>');
