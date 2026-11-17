@@ -417,11 +417,6 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
                 return $out;
             }
-            // Sin plazo todavía: se programa desde la apertura para que
-            // `exit-scan` no vuelva a seleccionar la sala en cada tick.
-            if ($lastOpenMs !== null) {
-                $out['vacancy_deadline_ms'] = $lastOpenMs + $doorSuspectMs;
-            }
             $out['light'] = self::LIGHT_ON;
             return $out;
         }
@@ -1034,6 +1029,14 @@ final class StandardOccupancyPolicy
                 $out['uncertain_since_ms'] = $uncertainSince ?? $now;
                 $out['light'] = self::LIGHT_ON;
                 $out['reason'] = self::REASON_DEGRADED_DOOR;
+                return $out;
+            }
+            if ($door === IotSession::DOOR_OPEN
+                && $vacancyDue === null
+                && $lastOpenMs !== null) {
+                // Programa la revisión pendiente una sola vez.
+                $out['vacancy_deadline_ms'] = $lastOpenMs + $doorSuspectMs;
+                $out['light'] = self::LIGHT_ON;
                 return $out;
             }
             if ($door === IotSession::DOOR_CLOSED) {

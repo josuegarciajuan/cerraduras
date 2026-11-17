@@ -357,5 +357,11 @@ check('puerta abierta vencida → incertidumbre', $r['state'] === P::STATE_OCCUP
 check('puerta abierta vencida protege la luz', $r['light'] === P::LIGHT_ON);
 check('motivo de puerta no fiable', $r['reason'] === P::REASON_DEGRADED_DOOR);
 
+
+// Puerta abierta sin plazo: se programa la revisión una sola vez.
+$r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_OPEN, 'vacancy_deadline_ms' => null, 'last_open_ms' => NOW - 60_000, 'door_open_suspect_ms' => 10_800_000]);
+check('puerta abierta sin plazo fija revisión', ($r['vacancy_deadline_ms'] ?? 0) === NOW - 60_000 + 10_800_000);
+check('la revisión mantiene la luz', $r['light'] === P::LIGHT_ON);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
