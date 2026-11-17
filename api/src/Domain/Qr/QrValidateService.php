@@ -405,6 +405,14 @@ final class QrValidateService
             ['device_id' => $deviceId, 'jti' => $jti]
         );
 
+        // F141: evidencia de ENTRADA por credencial aceptada. Se registra aunque
+        // el cerrojo haya fallado: el escaneo válido es el hecho a documentar.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $tokenRoomId,
+            'RESERVATION_QR',
+            $correlationId
+        );
+
         // Note: IoT session door_state is no longer faked here (F28).
         // Only real sensor events (Tuya/ESP32) update door_state.
         if (false && $this->iotSessions !== null) {

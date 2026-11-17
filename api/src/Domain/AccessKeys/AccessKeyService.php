@@ -766,6 +766,14 @@ final class AccessKeyService
             'worker_session_id' => $workerSessionId,
         ]);
 
+        // F141: ENTRADA por llave. Se graba aunque el cerrojo falle; una llave
+        // denegada nunca llega aquí.
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $room->id,
+            $credentialType === 'NFC' ? 'NFC' : 'KEY_QR',
+            $correlationId
+        );
+
         $meta = [
             'device_id' => $deviceId,
             'key_id'    => (int) $key['id'],

@@ -209,6 +209,7 @@ tr:hover td{background:rgba(108,142,224,.05)}
     <div class="nav-group">
       <div class="nav-group-title">Sistema</div>
       <a :class="{active:p==='dv'}" role="button" tabindex="0" @click="nav('dv')" @keydown.enter="nav('dv')" @keydown.space.prevent="nav('dv')"><span class="ic">🔌</span>Dispositivos</a>
+      <a :class="{active:p==='hc'}" role="button" tabindex="0" @click="nav('hc')" @keydown.enter="nav('hc')" @keydown.space.prevent="nav('hc')"><span class="ic">🎥</span>Cámaras del hotel</a>
       <a :class="{active:p==='fd'}" role="button" tabindex="0" @click="nav('fd')" @keydown.enter="nav('fd')" @keydown.space.prevent="nav('fd')"><span class="ic">🏭</span>Fábrica</a>
       <a :class="{active:p==='mon'}" role="button" tabindex="0" @click="nav('mon')" @keydown.enter="nav('mon')" @keydown.space.prevent="nav('mon')"><span class="ic">📋</span>Monitor</a>
       <a :class="{active:p==='us'}" role="button" tabindex="0" @click="nav('us')" @keydown.enter="nav('us')" @keydown.space.prevent="nav('us')"><span class="ic">👥</span>Usuarios</a>

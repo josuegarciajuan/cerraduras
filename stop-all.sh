@@ -126,6 +126,8 @@ systemctl stop cerraduras-switch-evidence-retention.timer 2>/dev/null || true
 systemctl stop cerraduras-camera-motion 2>/dev/null || true
 # F70/RF-80: servidor MJPEG de cámaras (directo del almacén).
 systemctl stop cerraduras-cameras-live 2>/dev/null || true
+# F141: grabador de cámaras del hotel (finaliza clips en curso al parar).
+systemctl stop cerraduras-hotel-camera-recorder 2>/dev/null || true
 # F91: ingress y consumidor del spool Zigbee (opt-in). El túnel SSH inverso
 # vive en el servidor del hotel y no se gestiona desde este host.
 systemctl stop cerraduras-zigbee-ingress 2>/dev/null || true

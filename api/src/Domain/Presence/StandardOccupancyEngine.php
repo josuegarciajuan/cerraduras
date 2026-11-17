@@ -317,6 +317,7 @@ final class StandardOccupancyEngine
         return [
             'applied' => $stateChanged || $sensor === PresenceEvent::SENSOR_PROXIMITY,
             'state_changed' => $stateChanged,
+            'previous_occupancy_state' => $previousState,
             'occupancy_state' => $session->occupancyState,
             'presence_state' => $session->presenceState,
             'light' => $light,

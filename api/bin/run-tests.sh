@@ -11164,6 +11164,134 @@ else
 fi
 
 # =============================================================================
+# BLOCK 109 — F141: cámaras del hotel
+# Trazabilidad: requirements/design/contracts F141
+# =============================================================================
+block "BLOCK 109 — F141: cámaras del hotel"
+
+for _f141_file in \
+    migrations/0158_hotel_cameras.sql \
+    src/Domain/HotelCameras/CameraConnectionUrl.php \
+    src/Domain/HotelCameras/CameraConnectionCipher.php \
+    src/Domain/HotelCameras/HotelCameraRepository.php \
+    src/Domain/HotelCameras/HotelCameraAssignmentService.php \
+    src/Domain/HotelCameras/HotelCameraRecordingService.php \
+    src/Domain/HotelCameras/HotelCameraExitTransition.php \
+    src/Domain/HotelCameras/HotelCameraProbe.php \
+    src/Domain/HotelCameras/HotelCameraStreamRegistry.php \
+    src/Http/Controllers/HotelCameraController.php \
+    src/Http/Controllers/HotelCameraRecordingController.php \
+    bin/hotel-camera-recorder.php \
+    bin/hotel-camera-sync.php \
+    bin/hotel-camera-provision.php \
+    bin/hotel-camera-key-init.php; do
+    if [ -f "$_f141_file" ]; then
+        pass "F141: existe $_f141_file"
+    else
+        fail "F141: falta $_f141_file"
+    fi
+done
+
+for _f141_php in \
+    src/Domain/HotelCameras/*.php \
+    src/Http/Controllers/HotelCameraController.php \
+    src/Http/Controllers/HotelCameraRecordingController.php \
+    bin/hotel-camera-recorder.php \
+    bin/hotel-camera-sync.php \
+    bin/hotel-camera-provision.php \
+    bin/hotel-camera-key-init.php \
+    tests/Unit/HotelCameraConnectionUrlTest.php \
+    tests/Unit/HotelCameraCipherTest.php \
+    tests/Unit/HotelCameraExitTransitionTest.php \
+    tests/Unit/HotelCameraContractTest.php; do
+    if php -l "$_f141_php" >/dev/null 2>&1; then
+        pass "F141: sintaxis $(basename "$_f141_php")"
+    else
+        fail "F141: sintaxis $(basename "$_f141_php")"
+    fi
+done
+
+for _f141_unit in \
+    HotelCameraConnectionUrlTest \
+    HotelCameraCipherTest \
+    HotelCameraExitTransitionTest \
+    HotelCameraContractTest; do
+    if php "tests/Unit/${_f141_unit}.php" >"/tmp/f141-${_f141_unit}.log" 2>&1; then
+        pass "F141: unit ${_f141_unit}"
+    else
+        fail "F141: unit ${_f141_unit}" "$(tail -3 "/tmp/f141-${_f141_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+for _f141_schema in \
+    hotel_cameras hotel_camera_rooms hotel_camera_events \
+    hotel_camera_clips hotel_camera_event_targets; do
+    if grep -q "\`${_f141_schema}\`" migrations/0158_hotel_cameras.sql; then
+        pass "F141: tabla ${_f141_schema}"
+    else
+        fail "F141: tabla ${_f141_schema}"
+    fi
+done
+
+if grep -q "connection_ciphertext" migrations/0158_hotel_cameras.sql; then
+    pass "F141: la conexión se guarda cifrada"
+else
+    fail "F141: la conexión se guarda cifrada"
+fi
+
+# Credenciales reales: no deben aparecer en el repositorio (ni en tests).
+# Se construye el patrón por partes para que el propio guardia no lo contenga.
+_f141_secret_a="Dl0w"
+_f141_secret_b="saj9"
+if grep -rIl "${_f141_secret_a}${_f141_secret_b}" --exclude-dir=.git . >/dev/null 2>&1; then
+    fail "F141: credenciales de cámara en el repositorio"
+else
+    pass "F141: sin credenciales de cámara en el código"
+fi
+
+# Rutas y scopes.
+for _f141_route in \
+    "/api/v1/hotel-cameras'" \
+    "/api/v1/hotel-cameras/{id}/probe'" \
+    "/api/v1/rooms/{id}/hotel-cameras'" \
+    "/api/v1/rooms/{id}/hotel-camera-events'" \
+    "/api/v1/hotel-camera-clips/{id}/video'"; do
+    if grep -q "$_f141_route" public/index.php; then
+        pass "F141: ruta ${_f141_route}"
+    else
+        fail "F141: ruta ${_f141_route}"
+    fi
+done
+
+if grep -q "HotelCameraRecordingService::entrySafe" src/Domain/Qr/QrValidateService.php \
+   && grep -q "HotelCameraRecordingService::entrySafe" src/Domain/AccessKeys/AccessKeyService.php \
+   && grep -q "HotelCameraRecordingService::entrySafe" src/Domain/Workers/WorkerQrService.php; then
+    pass "F141: credenciales aceptadas registran ENTRADA"
+else
+    fail "F141: credenciales aceptadas registran ENTRADA"
+fi
+
+if grep -q "HotelCameraExitTransition::actionsFor" src/Domain/Presence/IotSessionService.php; then
+    pass "F141: EXIT_VERIFY registra intento/confirmación de salida"
+else
+    fail "F141: EXIT_VERIFY registra intento/confirmación de salida"
+fi
+
+if grep -q "cerraduras-hotel-camera-recorder" ../start-all.sh \
+   && grep -q "cerraduras-hotel-camera-recorder" ../stop-all.sh; then
+    pass "F141: arranque y parada del recorder"
+else
+    fail "F141: arranque y parada del recorder"
+fi
+
+if grep -q "nav('hc')" public/panel/index.html \
+   && grep -q "renderRoomHotelCameras" public/panel/assets/panel-v2.js; then
+    pass "F141: panel (inventario + tarjeta de habitación)"
+else
+    fail "F141: panel (inventario + tarjeta de habitación)"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

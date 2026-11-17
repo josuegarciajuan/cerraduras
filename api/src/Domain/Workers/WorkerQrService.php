@@ -223,6 +223,13 @@ final class WorkerQrService
             }
         }
 
+        // F141: ENTRADA por QR maestro (best-effort, no bloquea la apertura).
+        \App\Domain\HotelCameras\HotelCameraRecordingService::entrySafe(
+            $roomId,
+            'MASTER_QR',
+            $correlationId
+        );
+
         return [
             'ok'                 => true,
             'worker'             => [

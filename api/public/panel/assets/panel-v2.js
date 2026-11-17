@@ -32,6 +32,7 @@
     an: ['Anomalías', 'Detección y seguimiento de incidencias'],
     ana: ['Analítica', 'Explorador de datos de uso'],
     ev: ['Registro de eventos', 'Cronología unificada de sensores, accesos y luz'],
+    hc: ['Cámaras del hotel', 'Inventario global y asignación a habitaciones STANDARD'],
     he: ['Salud', 'Estado de servicios e integraciones'],
     cfg: ['Configuración', 'Parámetros en tiempo de ejecución']
   };
@@ -91,6 +92,13 @@
     o.eventsLive = false;
     o._eventsTimer = null;
     o.drawer = { show: false, title: '', subtitle: '', content: '', footer: '' };
+    // F141 — cámaras del hotel
+    o.hotelCameras = null;
+    o.hotelCamerasLoading = false;
+    o.hotelCameraForm = { id: null, label: '', connection_url: '', enabled: true, audio_expected: true };
+    o.hotelCameraBusy = {};
+    o.roomHotelCameras = null;
+    o.roomHotelEvents = null;
     o._v2Timer = null;
     o._liveClock = null;
 
@@ -550,6 +558,7 @@
       if (p === 'dv' || p === 'pk') this.loadDeviceAnalyticsV2();
       if (p === 'mon') this.loadWarehouseAnalyticsV2();
       if (p === 'ky') this.loadKeysAnalyticsV2();
+      if (p === 'hc') this.loadHotelCamerasV2();
     };
 
     o.render = function () {
@@ -574,6 +583,7 @@
         case 'an': return this.anomalyPageV2();
         case 'ana': return this.analyticsPageV2();
         case 'ev': return this.eventsPageV2();
+        case 'hc': return this.hotelCamerasPageV2();
         case 'he': return this.healthPageV2();
         case 'cfg': return this.settingsPageV2();
         default: return this.dbV2();
@@ -1425,6 +1435,14 @@
         var d = await this.api('/api/v1/analytics/rooms/' + id + '?days=' + this.analyticsDays);
         this.roomDetailData = d;
         this.roomStatus = await this.api('/api/v1/rooms/' + id + '/status');
+        // F141: cámaras del hotel asignadas + últimos eventos con clips.
+        try {
+          this.roomHotelCameras = await this.api('/api/v1/rooms/' + id + '/hotel-cameras');
+        } catch (e) { this.roomHotelCameras = null; }
+        if (!this.hotelCameras) { await this.loadHotelCamerasV2(); }
+        try {
+          this.roomHotelEvents = await this.api('/api/v1/rooms/' + id + '/hotel-camera-events?limit=15');
+        } catch (e) { this.roomHotelEvents = null; }
         this.drawer.title = 'Sala ' + d.room.code;
         this.drawer.subtitle = (d.room.room_type || '—') + ' · ' + F.statusMeta(d.room.status)[0];
         this.drawer.content = this.renderRoomDrawer(d);
@@ -1587,6 +1605,7 @@
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Dispositivos</h3></div><div class="card-body">'
         + this.v2Table(['Dispositivo', 'Tipo', 'Conexión', 'Batería', 'Transporte', 'Firmware'], devices, 'Sin dispositivos') + '</div></div>'
         + this.renderRoomWarehouse(r.id)
+        + this.renderRoomHotelCameras(r.id)
         + this.renderRoomFirmware(r.id);
     };
 
@@ -2482,6 +2501,260 @@
         body: JSON.stringify({ service: 'api', settings: values })
       }).then(function () { that.toastOk('Configuración guardada'); that.loadSettingsV2(); })
         .catch(function (e) { that.toastErr(e.message); });
+    };
+
+    /* ═══════════════════════════════════════════════════════════════
+       F141 — CÁMARAS DEL HOTEL
+       ═══════════════════════════════════════════════════════════════ */
+    o.loadHotelCamerasV2 = async function () {
+      this.hotelCamerasLoading = true;
+      try {
+        var d = await this.api('/api/v1/hotel-cameras');
+        this.hotelCameras = d.items || d || [];
+      } catch (e) {
+        this.hotelCameras = null;
+        this.toastErr(e.message);
+      } finally {
+        this.hotelCamerasLoading = false;
+      }
+    };
+
+    o.hotelProbeBadge = function (cam) {
+      if (cam.archived) return '<span class="badge badge-soft">Archivada</span>';
+      if (!cam.enabled) return F.badge('offline', 'Deshabilitada');
+      var map = { ONLINE: 'online', OFFLINE: 'offline', UNKNOWN: 'unknown' };
+      var label = { ONLINE: 'Online', OFFLINE: 'Offline', UNKNOWN: 'Sin verificar' };
+      return F.badge(map[cam.last_probe_state] || 'unknown', label[cam.last_probe_state] || 'Sin verificar');
+    };
+
+    o.hotelCamerasPageV2 = function () {
+      if (this.hotelCamerasLoading && !this.hotelCameras) return this.v2SkeletonDashboard();
+      var list = this.hotelCameras || [];
+      var that = this;
+      var f = this.hotelCameraForm;
+      var rows = list.map(function (c) {
+        var rooms = (c.rooms || []).map(function (r) { return F.escape(r.code); }).join(', ') || '<span class="muted">Sin asignar</span>';
+        var busy = that.hotelCameraBusy[c.id];
+        return '<tr>'
+          + '<td><b>' + F.escape(c.label) + '</b><div class="small muted">' + F.escape(c.code) + '</div></td>'
+          + '<td class="small"><code>' + F.escape(c.endpoint) + '</code><div class="small muted">' + F.escape(c.source_kind) + '</div></td>'
+          + '<td>' + that.hotelProbeBadge(c) + '<div class="small muted">' + (c.last_probe_at ? F.dateTime(c.last_probe_at) : '—') + (c.last_probe_error ? ' · ' + F.escape(c.last_probe_error) : '') + '</div></td>'
+          + '<td class="small">' + rooms + '</td>'
+          + '<td><div class="row-actions">'
+          + '<button class="btn btn-o btn-xs" @click="editHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Editar</button>'
+          + '<button class="btn btn-o btn-xs" @click="probeHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Comprobar</button>'
+          + (c.archived
+            ? ''
+            : '<button class="btn btn-o btn-xs" @click="toggleHotelCamera(' + c.id + ',' + (!c.enabled) + ')" ' + (busy ? 'disabled' : '') + '>' + (c.enabled ? 'Deshabilitar' : 'Habilitar') + '</button>'
+              + '<button class="btn btn-d btn-xs" @click="archiveHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Archivar</button>')
+          + '</div></td></tr>';
+      });
+      var formTitle = f.id ? 'Editar cámara #' + f.id : 'Nueva cámara del hotel';
+      return '<div class="page-head"><div><h1>' + F.escape(this.pageTitle()) + '</h1><p>' + F.escape(this.pageSubtitle()) + '</p></div>'
+        + '<div class="page-actions"><button class="btn btn-o" @click="loadHotelCamerasV2()">↻ Recargar</button></div></div>'
+        + '<div class="card"><div class="card-head"><h3>' + F.escape(formTitle) + '</h3><p>La URL se guarda cifrada y nunca se devuelve completa</p></div>'
+        + '<div class="card-body"><div class="form-grid">'
+        + '<label class="field"><span>Nombre</span><input type="text" x-model="hotelCameraForm.label" maxlength="128" placeholder="Hotel canal 13"></label>'
+        + '<label class="field" style="grid-column:1/-1"><span>URL de conexión</span><input type="password" autocomplete="new-password" x-model="hotelCameraForm.connection_url" placeholder="' + (f.id ? 'Dejar en blanco para conservar la actual' : 'rtsp://usuario:clave@host:556/cam/realmonitor?channel=13&subtype=0') + '"></label>'
+        + '<label class="field"><span>Grabar audio si existe</span><select x-model="hotelCameraForm.audio_expected"><option :value="true">Sí</option><option :value="false">No</option></select></label>'
+        + '<label class="field"><span>Habilitada</span><select x-model="hotelCameraForm.enabled"><option :value="true">Sí</option><option :value="false">No</option></select></label>'
+        + '</div><div class="row-actions" style="margin-top:10px">'
+        + '<button class="btn btn-p" @click="saveHotelCameraV2()">' + (f.id ? 'Guardar cambios' : 'Crear cámara') + '</button>'
+        + '<button class="btn btn-o" @click="resetHotelCameraForm()">Limpiar</button>'
+        + '</div><p class="small muted" style="margin-top:8px">Formatos admitidos: RTSP (<code>realmonitor</code>, <code>chID</code>) y HTTP/HTTPS MJPEG. Si la clave contiene <code>#</code>, debe ir codificada como <code>%23</code>.</p>'
+        + '</div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Inventario</h3><p>' + list.length + ' cámara(s)</p></div><div class="card-body">'
+        + this.v2Table(['Cámara', 'Conexión', 'Estado', 'Habitaciones', ''], rows, 'Sin cámaras dadas de alta')
+        + '</div></div>';
+    };
+
+    o.resetHotelCameraForm = function () {
+      this.hotelCameraForm = { id: null, label: '', connection_url: '', enabled: true, audio_expected: true };
+    };
+
+    o.editHotelCamera = function (id) {
+      var c = (this.hotelCameras || []).filter(function (x) { return Number(x.id) === Number(id); })[0];
+      if (!c) return;
+      this.hotelCameraForm = {
+        id: c.id,
+        label: c.label,
+        connection_url: '',
+        enabled: !!c.enabled,
+        audio_expected: c.audio_expected !== false
+      };
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    o.saveHotelCameraV2 = async function () {
+      var f = this.hotelCameraForm;
+      var body = {
+        label: f.label,
+        enabled: !!f.enabled,
+        audio_expected: !!f.audio_expected
+      };
+      if (f.connection_url && String(f.connection_url).trim() !== '') {
+        body.connection_url = String(f.connection_url).trim();
+      }
+      try {
+        if (f.id) {
+          await this.api('/api/v1/hotel-cameras/' + f.id, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+          });
+          this.toastOk('Cámara actualizada');
+        } else {
+          if (!body.connection_url) { this.toastErr('La URL de conexión es obligatoria'); return; }
+          await this.api('/api/v1/hotel-cameras', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+          });
+          this.toastOk('Cámara creada');
+        }
+        this.resetHotelCameraForm();
+        this.loadHotelCamerasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.setHotelBusy = function (id, on) {
+      this.hotelCameraBusy = Object.assign({}, this.hotelCameraBusy, { [id]: on });
+    };
+
+    o.toggleHotelCamera = async function (id, enabled) {
+      this.setHotelBusy(id, true);
+      try {
+        await this.api('/api/v1/hotel-cameras/' + id, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !!enabled })
+        });
+        this.toastOk(enabled ? 'Cámara habilitada' : 'Cámara deshabilitada');
+        await this.loadHotelCamerasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally { this.setHotelBusy(id, false); }
+    };
+
+    o.probeHotelCamera = async function (id) {
+      this.setHotelBusy(id, true);
+      try {
+        var r = await this.api('/api/v1/hotel-cameras/' + id + '/probe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        var p = r.probe || {};
+        this.toastOk('Sonda: ' + (p.state || 'UNKNOWN') + (p.audio === true ? ' · audio' : '') + (p.error ? ' · ' + p.error : ''));
+        await this.loadHotelCamerasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally { this.setHotelBusy(id, false); }
+    };
+
+    o.archiveHotelCamera = async function (id) {
+      if (!confirm('¿Archivar esta cámara? Los clips históricos se conservan.')) return;
+      this.setHotelBusy(id, true);
+      try {
+        await this.api('/api/v1/hotel-cameras/' + id, { method: 'DELETE' });
+        this.toastOk('Cámara archivada');
+        await this.loadHotelCamerasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally { this.setHotelBusy(id, false); }
+    };
+
+    o.renderRoomHotelCameras = function (roomId) {
+      var d = this.roomHotelCameras;
+      if (!d) return '';
+      var assigned = d.items || [];
+      var assignedIds = {};
+      assigned.forEach(function (c) { assignedIds[c.id] = true; });
+      var all = this.hotelCameras || [];
+      // Si aún no se cargó el inventario global, no se puede asignar.
+      var rows = assigned.map(function (c) {
+        return '<tr><td><b>' + F.escape(c.label) + '</b><div class="small muted">' + F.escape(c.endpoint) + '</div></td>'
+          + '<td>' + this.hotelProbeBadge(c) + '</td>'
+          + '<td><button class="btn btn-o btn-xs" @click="assignRoomCamera(' + roomId + ',' + c.id + ',false)">Quitar</button></td></tr>';
+      }, this).join('');
+      var available = all.filter(function (c) { return !assignedIds[c.id] && !c.archived; });
+      var availOpts = available.map(function (c) { return '<option value="' + c.id + '">' + F.escape(c.label) + ' · ' + F.escape(c.endpoint) + '</option>'; }).join('');
+      var events = (this.roomHotelEvents && this.roomHotelEvents.items) || [];
+      var evRows = [];
+      events.forEach(function (e) {
+        var clips = (e.clips || []).map(function (cl) {
+          if (cl.video_url) {
+            return '<button class="btn btn-o btn-xs" @click="openHotelClip(' + cl.id + ')">▶ ' + F.escape(cl.camera_label || ('#' + cl.camera_id)) + '</button>';
+          }
+          return '<span class="badge badge-soft">' + F.escape(cl.camera_label || ('#' + cl.camera_id)) + ': ' + F.escape(cl.status) + '</span>';
+        }).join(' ') || '<span class="muted small">sin clips</span>';
+        evRows.push('<tr><td class="small">' + F.dateTime(e.occurred_at) + '</td>'
+          + '<td>' + (e.event_type === 'ENTRY' ? 'Entrada' : 'Salida') + '</td>'
+          + '<td>' + F.badge(e.event_status) + '</td>'
+          + '<td>' + F.escape(e.credential_type || '—') + '</td>'
+          + '<td>' + clips + '</td></tr>');
+      });
+      return '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Cámaras del hotel</h3><p>'
+        + (assigned.length ? assigned.length + ' asignada(s) · 15 s por entrada/salida' : 'Sin cámaras asignadas')
+        + '</p></div><div class="card-body">'
+        + this.v2Table(['Cámara', 'Estado', ''], rows, 'Sin cámaras asignadas a esta habitación')
+        + (available.length
+          ? '<div class="row-actions" style="margin-top:10px"><select id="hotel-cam-assign-' + roomId + '">' + availOpts + '</select>'
+            + '<button class="btn btn-p btn-sm" @click="assignSelectedHotelCamera(' + roomId + ')">Asignar cámara</button>'
+            + '<a class="btn btn-o btn-sm" href="#hc" @click.prevent="nav(\'hc\')">Gestionar cámaras</a></div>'
+          : '<div class="row-actions" style="margin-top:10px"><a class="btn btn-o btn-sm" href="#hc" @click.prevent="nav(\'hc\')">Gestionar cámaras</a></div>')
+        + '<div style="margin-top:14px"><h4 style="margin:0 0 6px">Últimos eventos</h4>'
+        + this.v2Table(['Fecha', 'Tipo', 'Estado', 'Credencial', 'Clips'], evRows, 'Sin eventos de cámara todavía')
+        + '</div></div></div>';
+    };
+
+    o.assignSelectedHotelCamera = function (roomId) {
+      var sel = document.getElementById('hotel-cam-assign-' + roomId);
+      if (!sel || !sel.value) return;
+      this.assignRoomCamera(roomId, parseInt(sel.value, 10), true);
+    };
+
+    o.assignRoomCamera = async function (roomId, cameraId, on) {
+      try {
+        await this.api('/api/v1/rooms/' + roomId + '/hotel-cameras/' + cameraId, {
+          method: on ? 'PUT' : 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: on ? '{}' : undefined
+        });
+        this.toastOk(on ? 'Cámara asignada' : 'Cámara quitada');
+        await this.openRoomDrawer(roomId);
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.openHotelClip = async function (clipId) {
+      try {
+        var r = await this.api('/api/v1/hotel-camera-clips/' + clipId);
+        var c = r.clip || r;
+        var dur = c.duration_s != null ? c.duration_s + ' s' : '—';
+        var audio = c.audio_present === true ? 'sí' : (c.audio_present === false ? 'no' : '—');
+        this.drawer = {
+          show: true,
+          title: 'Clip de cámara',
+          subtitle: F.escape(c.camera_label || '') + ' · ' + F.escape(String(c.event_type || '')) + ' · ' + dur,
+          content: '<div class="card"><div class="card-body">'
+            + (c.video_url
+              ? '<video controls preload="metadata" style="width:100%;max-height:60vh;border-radius:8px" src="' + c.video_url + '"></video>'
+                + '<div class="row-actions" style="margin-top:10px"><a class="btn btn-o btn-sm" href="' + c.video_url + '" download>Descargar MP4</a></div>'
+              : '<div class="empty"><h3>Clip no reproducible</h3><p>Estado: ' + F.escape(c.status || '—') + (c.error ? ' · ' + F.escape(c.error) : '') + '</p></div>')
+            + '<p class="small muted" style="margin-top:10px">Duración: ' + dur + ' · Audio: ' + audio + (c.size_bytes ? ' · ' + Math.round(c.size_bytes / 1024) + ' KB' : '') + '</p>'
+            + '<div class="row-actions" style="margin-top:8px"><button class="btn btn-d btn-sm" @click="deleteHotelClip(' + clipId + ')">Borrar clip</button></div>'
+            + '</div></div>',
+          footer: '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
+        };
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.deleteHotelClip = async function (clipId) {
+      if (!confirm('¿Borrar este clip? Esta acción no se puede deshacer.')) return;
+      try {
+        await this.api('/api/v1/hotel-camera-clips/' + clipId, { method: 'DELETE' });
+        this.toastOk('Clip borrado');
+        this.drawer.show = false;
+        if (this.p === 'hc') this.loadHotelCamerasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
     };
 
     return o;
