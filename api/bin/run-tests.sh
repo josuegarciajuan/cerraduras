@@ -7063,7 +7063,7 @@ for f in src/Domain/Sensors/RadarDistanceReport.php \
          src/Domain/Sensors/RadarDistanceReportRepository.php \
          migrations/0136_radar_distance_reports.sql \
          tests/Unit/RadarDistanceReportTest.php \
-         ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; do
+         ../../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; do
     if [ -f "$f" ]; then
         pass "F107: $f presente"
     else
@@ -7086,7 +7086,7 @@ fi
 if grep -q "distance_report" src/Infrastructure/Gateways/Sensor/ZigbeeMqttEventProcessor.php \
     && grep -q "radar_distance_reports" src/Domain/Sensors/RadarDistanceReportRepository.php \
     && ! grep -q "distance_query" bin/zigbee-ingress/publish-json.js \
-    && ! grep -q "distance_query" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
+    && ! grep -q "distance_query" ../../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
     pass "F107/F108: evidencia persistida y consulta directa retirada"
 else
     fail "F107/F108: cableado" "falta evidencia/persistencia o queda una consulta directa"
@@ -8112,9 +8112,9 @@ else
     fail "F108: units de evidencia" "$(tail -20 /tmp/f108-report.log /tmp/f108-mapper.log | head -c 600)"
 fi
 
-if ! grep -q "distance_query" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
-    && ! grep -q "queryPending" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
-    && grep -q "f107_distance_report.*push" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
+if ! grep -q "distance_query" ../../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && ! grep -q "queryPending" ../../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && grep -q "f107_distance_report.*push" ../../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
     pass "F108: conversor solo emite evidencia push DP 9"
 else
     fail "F108: conversor" "queda consulta o atribución temporal"
@@ -8249,7 +8249,7 @@ fi
 block "BLOCK 79 — F108: consulta acotada no aplicable"
 
 if ! grep -q "distance_query" bin/zigbee-ingress/publish-json.js \
-    && ! grep -q "distance_query" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && ! grep -q "distance_query" ../../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
     && ! grep -q "requestRadarDistanceQuery" src/Http/Controllers/SensorWizardController.php \
     && ! grep -q "RADAR_DISTANCE_QUERY_ENABLED" src/Http/Controllers/SensorWizardController.php; then
     pass "F108: sin publicador ni llamada de consulta directa"
@@ -11339,9 +11339,11 @@ else
 fi
 
 # El ZY no se ha perdido: su conversor sigue siendo el de producción.
-if diff -q docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
-    docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js >/dev/null 2>&1 \
-    && grep -q "_TZE204_qasjif9e" docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
+if grep -q "_TZE204_qasjif9e" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && grep -q "f107_presence_report" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && grep -q "f107_distance_report" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && grep -q "radar_sensitivity" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js \
+    && ! grep -q "_TZE204_laokfqwu" ../docs/zigbee2mqtt/external_converters/zy-m100-distance-evidence.js; then
     pass "F142: conversor del ZY-M100 intacto"
 else
     fail "F142: conversor del ZY-M100"
