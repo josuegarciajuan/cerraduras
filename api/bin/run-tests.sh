@@ -7336,9 +7336,22 @@ http_test POST /api/v1/workers/qr/validate 200 "F96: lector de trabajadores acep
   --body "{\"token\":\"$F96_TOKEN\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
 # Compatibilidad: /qr/validate resuelve la sala desde un RPI registrado.
+# La prueba exige que la sala resuelta sea la sintética: si el RPI no existe, la
+# API puede caer en el dispositivo de la propia clave (RPI real) y grabaría en
+# una habitación de producción.
 if [ -n "$F96_RPI_EXT" ]; then
-  http_test POST /api/v1/qr/validate 200 "F96: /qr/validate despacha llave y resuelve sala" --key RPI-DEV \
-    --body "{\"qr_text\":\"$F96_TOKEN\",\"device_id\":\"$F96_RPI_EXT\"}"
+  F96_RPI_RESP=$(curl -s -w '\n%{http_code}' -X POST -H "X-API-Key: $(get_key RPI-DEV)" \
+    -H 'Content-Type: application/json' \
+    -d "{\"qr_text\":\"$F96_TOKEN\",\"device_id\":\"$F96_RPI_EXT\"}" \
+    "${API_BASE}/api/v1/qr/validate")
+  F96_RPI_CODE=$(printf '%s' "$F96_RPI_RESP" | tail -1)
+  F96_RPI_BODY=$(printf '%s' "$F96_RPI_RESP" | sed '$d')
+  F96_RPI_ROOM=$(printf '%s' "$F96_RPI_BODY" | python3 -c "import sys,json;print(json.load(sys.stdin).get('room_id',''))" 2>/dev/null)
+  if [ "$F96_RPI_CODE" = "200" ] && [ "$F96_RPI_ROOM" = "$F96_ROOM_ID" ]; then
+    pass "F96: /qr/validate despacha llave y resuelve la sala sintética  [HTTP 200]"
+  else
+    fail "F96: /qr/validate con RPI" "HTTP $F96_RPI_CODE room=$F96_RPI_ROOM esperado=$F96_ROOM_ID $(printf '%s' "$F96_RPI_BODY" | head -c 200)"
+  fi
 fi
 
 # Reglas de creación
