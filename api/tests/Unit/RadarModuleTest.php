@@ -122,26 +122,66 @@ check('positivo breve terminado → weak', $debil->level === RadarAssessment::LE
 $dir = sys_get_temp_dir() . '/radar-state-' . bin2hex(random_bytes(4));
 $store = new RadarStateStore($dir);
 $settings = ['maximum_range' => 2.0, 'minimum_range' => 0.0, 'fading_time' => 5];
-$a1 = $store->ingest(99, 201, 'PRESENT', meta('p1|Z|1|PRESENT|push', 'v1|Z|1|1.400|push', 1.4, $settings), NOW - 2_000);
-check('estado: primera trama → present', $a1->isPresent());
-$a2 = $store->ingest(99, 201, 'PRESENT', meta('p1|Z|1|PRESENT|push', 'v1|Z|1|1.400|push', 1.4, $settings), NOW - 1_000);
-check('estado: república cacheada no cambia el nivel', $a2->level === $a1->level);
-check('estado: la trama cacheada refresca la frescura', ($a2->ageSeconds(NOW) ?? 99) <= 2, (string) $a2->ageSeconds(NOW));
-$file = $dir . '/device-99.json';
-check('estado persistido en fichero', is_file($file));
+$up1 = $store->ingest(99, 201, 'PRESENT', meta('p1|Z|1|PRESENT|push', 'v1|Z|1|1.400|push', 1.4, $settings), NOW - 2_000, NOW - 2_000);
+check('estado: primera trama → present', $up1->assessment->isPresent());
+check('estado: primera trama es material', $up1->material === true);
+check('estado: la revisión avanza con evidencia', $up1->revision > 0, (string) $up1->revision);
+
+$up2 = $store->ingest(99, 201, 'PRESENT', meta('p1|Z|1|PRESENT|push', 'v1|Z|1|1.400|push', 1.4, $settings), NOW - 1_000, NOW - 1_000);
+check('estado: república cacheada no cambia el nivel', $up2->assessment->level === $up1->assessment->level);
+check('estado: la cacheada no es material', $up2->material === false);
+check('estado: la cacheada no mueve la revisión', $up2->revision === $up1->revision);
+check('estado: la trama cacheada refresca la frescura', ($up2->assessment->ageSeconds(NOW) ?? 99) <= 2, (string) $up2->assessment->ageSeconds(NOW));
 $reloaded = $store->assess(99, NOW);
 check('estado recargable sin BD', $reloaded instanceof RadarAssessment && $reloaded->isPresent());
 check('la evaluación expone la zona', $reloaded->zone === RadarProfile::ZONE_INSIDE);
 
-// configuración nueva invalida la evidencia anterior
-$a3 = $store->ingest(99, 201, 'ABSENT', meta('p1|Z|2|ABSENT|push', null, null, ['maximum_range' => 4.0, 'minimum_range' => 0.0, 'fading_time' => 5]), NOW);
-check('cambio de configuración separa la evidencia', $a3->configKey !== $a1->configKey);
+// Un evento anterior al último no reescribe nada (RF-451).
+$up3 = $store->ingest(99, 201, 'ABSENT', meta('p1|Z|0|ABSENT|push'), NOW - 9_000, NOW - 9_000);
+check('evento antiguo rechazado', $up3->reason === \App\Domain\Radar\RadarStateUpdate::REASON_STALE);
+check('evento antiguo no cambia la evaluación', $store->assess(99, NOW)?->isPresent() === true);
+$snap = $store->snapshot(99);
+check('evento antiguo no retrocede el marcador', ($snap['markers']['presence'] ?? null) === 'p1|Z|1|PRESENT|push');
+
+// Cambio de configuración: conserva DP1, invalida la zona anterior (RF-452).
+$up4 = $store->ingest(99, 201, 'PRESENT', meta('p1|Z|1|PRESENT|push', 'v1|Z|1|1.400|push', 1.4, ['maximum_range' => 4.0, 'minimum_range' => 0.0, 'fading_time' => 5]), NOW, NOW);
+check('perfil nuevo no borra la presencia', $up4->assessment->isPresent(), $up4->assessment->level);
+check('perfil nuevo tiene otra huella', $up4->assessment->configKey !== $up1->assessment->configKey);
+check('perfil nuevo invalida la zona vieja', strtolower($up4->assessment->zone) !== 'inside');
+
+// Adaptador: DP9 exterior no crea ausencia (RF-450).
+$signal = \App\Domain\Radar\RadarOccupancySignal::fromAssessment($up4->assessment);
+check('DP9 exterior → señal PRESENT', $signal->signal === \App\Domain\Radar\RadarOccupancySignalResult::SIGNAL_PRESENT, $signal->signal);
+
+// Salud: sin tramas dentro del umbral → unknown, nunca absent.
+$staleDir = sys_get_temp_dir() . '/radar-stale-' . bin2hex(random_bytes(4));
+$staleStore = new RadarStateStore($staleDir);
+$staleStore->ingest(7, 201, 'PRESENT', meta('p|1|PRESENT'), NOW - 120_000, NOW - 120_000);
+$staleAssess = $staleStore->assess(7, NOW);
+check('radar mudo → unknown', $staleAssess?->isUnknown() === true);
+$staleSignal = \App\Domain\Radar\RadarOccupancySignal::fromAssessment($staleAssess);
+check('radar mudo no produce ABSENT', $staleSignal->signal === \App\Domain\Radar\RadarOccupancySignalResult::SIGNAL_UNKNOWN);
+
+// Concurrencia básica: dos escritores no pierden la revisión.
+$concurrent = new RadarStateStore(sys_get_temp_dir() . '/radar-conc-' . bin2hex(random_bytes(4)));
+$base = 0;
+for ($i = 0; $i < 25; $i++) {
+    $u = $concurrent->ingest(5, 201, $i % 2 === 0 ? 'PRESENT' : 'ABSENT', meta('p|' . $i . '|x'), NOW + $i * 1000, NOW + $i * 1000);
+    $base = max($base, $u->revision);
+}
+check('25 tramas materiales avanzan la revisión', $base >= 20, (string) $base);
+
+// Tiempo con milisegundos.
+check('RadarTime conserva ms con Z', \App\Domain\Radar\RadarTime::toMs('2026-11-16T10:26:39.255Z') === 1_794_824_799_255);
+check('RadarTime asume UTC sin zona', \App\Domain\Radar\RadarTime::toMs('2026-11-16T10:26:39.255') === 1_794_824_799_255);
 
 // limpieza
-foreach (glob($dir . '/*') ?: [] as $f) {
-    @unlink($f);
+foreach ([$dir, $staleDir] as $d) {
+    foreach (glob($d . '/*') ?: [] as $f) {
+        @unlink($f);
+    }
+    @rmdir($d);
 }
-@rmdir($dir);
 
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

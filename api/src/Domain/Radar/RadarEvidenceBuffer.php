@@ -17,7 +17,7 @@ final class RadarEvidenceBuffer
 {
     /** @var list<array{from:int,to:?int}> */
     private array $intervals = [];
-    /** @var list<array{at:int,distance:float,zone:string}> */
+    /** @var list<array{at:int,distance:float,zone:string,config_key:?string}> */
     private array $distances = [];
     private ?int $lastSettingsAt = null;
     private ?int $lastEventAt = null;
@@ -78,16 +78,16 @@ final class RadarEvidenceBuffer
                     'at' => $at,
                     'distance' => (float) $distance,
                     'zone' => $profile->zoneFor((float) $distance),
+                    'config_key' => isset($event['config_key']) && is_string($event['config_key'])
+                        ? $event['config_key'] : $profile->configKey,
                 ];
             }
         } elseif ($event['type'] === RadarFrameInterpreter::EVENT_SETTINGS) {
-            // La PRIMERA configuración observada solo se registra. A partir de
-            // ahí, un cambio invalida la evidencia anterior: no se mezclan
-            // zonas medidas con otro alcance.
+            // F139.1: un cambio de configuración NO borra la presencia. Solo
+            // invalida las distancias medidas con el perfil anterior: mezclar
+            // zonas de dos alcances fue el error que produjo lecturas basura.
             if ($this->lastSettingsAt !== null) {
-                $this->intervals = [];
                 $this->distances = [];
-                $this->presenceTransitions = 0;
             }
             $this->lastSettingsAt = $at;
         }
@@ -172,6 +172,27 @@ final class RadarEvidenceBuffer
         return null;
     }
 
+    /** Distancia nueva más reciente de una configuración concreta. */
+    public function latestDistanceForConfig(int $nowMs, int $maxAgeMs, ?string $configKey): ?array
+    {
+        for ($i = count($this->distances) - 1; $i >= 0; $i--) {
+            $sample = $this->distances[$i];
+            if ($nowMs - (int) $sample['at'] > $maxAgeMs) {
+                break;
+            }
+            if ($configKey !== null && ($sample['config_key'] ?? null) !== $configKey) {
+                continue;
+            }
+            return $sample;
+        }
+        return null;
+    }
+
+    public function hasOpenEpisode(): bool
+    {
+        return $this->isCurrentlyPresent();
+    }
+
     public function lastEventAt(): ?int
     {
         return $this->lastEventAt;
@@ -182,7 +203,7 @@ final class RadarEvidenceBuffer
         return $this->lastSettingsAt;
     }
 
-    /** @return list<array{at:int,distance:float,zone:string}> */
+    /** @return list<array{at:int,distance:float,zone:string,config_key:?string}> */
     public function distanceSamples(): array
     {
         return $this->distances;

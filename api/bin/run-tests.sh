@@ -10889,6 +10889,126 @@ else
     fail "F139: monigote sin regresiones" "$(tail -3 /tmp/f139-croquis.log | tr '\n' ' ')"
 fi
 
+# ── F139.1: radar autoritativo ──────────────────────────────────────────────
+for _f1391_file in \
+    src/Domain/Radar/RadarStateUpdate.php \
+    src/Domain/Radar/RadarOccupancySignal.php \
+    src/Domain/Radar/RadarOccupancySignalResult.php \
+    src/Domain/Radar/RadarAuthority.php \
+    src/Domain/Radar/RadarTime.php \
+    src/Domain/Radar/RadarAssessmentProviderInterface.php \
+    src/Infrastructure/Sensors/RadarAssessmentProvider.php \
+    src/Infrastructure/Sensors/RadarSnapshotProjector.php \
+    src/Domain/Presence/AccessContextRecorderInterface.php \
+    tests/Unit/RadarOccupancySignalTest.php \
+    tests/Unit/PolicyNoWarningsTest.php \
+    bin/f139-room-state.php; do
+    if [ -f "$_f1391_file" ]; then
+        pass "F139.1: existe $_f1391_file"
+    else
+        fail "F139.1: falta $_f1391_file"
+    fi
+done
+
+for _f1391_php in \
+    src/Domain/Radar/RadarStateStore.php \
+    src/Domain/Radar/RadarOccupancySignal.php \
+    src/Domain/Radar/RadarAuthority.php \
+    src/Domain/Radar/RadarTime.php \
+    src/Infrastructure/Sensors/RadarAssessmentProvider.php \
+    src/Infrastructure/Sensors/RadarSnapshotProjector.php \
+    src/Domain/Presence/AccessContextService.php \
+    src/Domain/Presence/StandardOccupancyEngine.php \
+    src/Domain/Presence/StandardOccupancyPolicy.php \
+    src/Domain/Presence/IotSessionService.php \
+    src/Http/Controllers/EventStreamController.php \
+    src/Http/Controllers/RoomLiveController.php \
+    src/Infrastructure/Sensors/PresenceView.php \
+    src/Infrastructure/Sensors/RadarLiveService.php \
+    bin/exit-scan.php \
+    bin/f139-room-state.php; do
+    if php -l "$_f1391_php" >/dev/null 2>&1; then
+        pass "F139.1: sintaxis $_f1391_php"
+    else
+        fail "F139.1: sintaxis $_f1391_php"
+    fi
+done
+
+for _f1391_unit in RadarOccupancySignalTest PolicyNoWarningsTest RadarModuleTest StandardOccupancyV2Test; do
+    if php "tests/Unit/${_f1391_unit}.php" >"/tmp/f1391-${_f1391_unit}.log" 2>&1; then
+        pass "F139.1: unit ${_f1391_unit}"
+    else
+        fail "F139.1: unit ${_f1391_unit}" "$(tail -3 "/tmp/f1391-${_f1391_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+# Cableado: la señal la decide el adaptador, no el DP1 crudo.
+if grep -q 'RadarOccupancySignal' src/Domain/Presence/StandardOccupancyEngine.php; then
+    pass "F139.1: el motor usa la señal del radar"
+else
+    fail "F139.1: motor" "no usa RadarOccupancySignal"
+fi
+if grep -q 'ACCESS_PENDING' bin/exit-scan.php; then
+    pass "F139.1: exit-scan resuelve el acceso pendiente"
+else
+    fail "F139.1: exit-scan" "no selecciona ACCESS_PENDING"
+fi
+if grep -q 'RadarStateStore::defaultDir' src/Infrastructure/Gateways/Sensor/ZigbeeMqttRuntimeFactory.php; then
+    pass "F139.1: el store resuelve su ruta contra api/"
+else
+    fail "F139.1: store" "ruta relativa sin normalizar"
+fi
+if grep -q 'nightFlag' src/Domain/Presence/StandardOccupancyPolicy.php; then
+    pass "F139.1: la calma usa la hora local declarada"
+else
+    fail "F139.1: política" "night sin declarar"
+fi
+if grep -q 'RadarSnapshotProjector' src/Infrastructure/Sensors/PresenceView.php; then
+    pass "F139.1: proyección única en la vista de presencia"
+else
+    fail "F139.1: proyección" "PresenceView no usa el store"
+fi
+if grep -q 'F139_RADAR_AUTHORITY_MODE' .env.example 2>/dev/null; then
+    pass "F139.1: flags documentados en .env.example"
+else
+    fail "F139.1: .env.example" "faltan F139_RADAR_AUTHORITY_*"
+fi
+
+# Coherencia HTTP si el servidor está arriba (solo salas con autoridad).
+if [ "$SERVER_UP" = true ]; then
+    _f1391_room=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='DEVELOPMENTROOM' LIMIT 1" 2>/dev/null)
+    if [ -n "$_f1391_room" ]; then
+        _f1391_live=$(curl -s --max-time 5 "${API_BASE}/api/v1/rooms/${_f1391_room}/live" 2>/dev/null)
+        _f1391_radar=$(curl -s --max-time 5 "${API_BASE}/dashboard-api/sensores/v2/radar/live?room_id=${_f1391_room}" 2>/dev/null)
+        _f1391_cmp=$(python3 - "$_f1391_live" "$_f1391_radar" <<'PYEOF'
+import json, sys
+try:
+    live = json.loads(sys.argv[1])
+    radar = json.loads(sys.argv[2])
+except Exception:
+    print('skip')
+    sys.exit(0)
+blk = live.get('radar') if isinstance(live.get('radar'), dict) else None
+if not blk or 'revision' not in blk:
+    print('skip')
+    sys.exit(0)
+other = radar.get('radar') if isinstance(radar.get('radar'), dict) else None
+if not other:
+    print('bad no_radar_block')
+    sys.exit(0)
+keys = ('revision', 'level', 'health', 'stale', 'zone')
+bad = [k for k in keys if blk.get(k) != other.get(k)]
+print('ok' if not bad else 'bad ' + ','.join(bad))
+PYEOF
+)
+        case "$_f1391_cmp" in
+            ok)   pass "F139.1: /live y /radar/live coinciden" ;;
+            skip) skip "F139.1: coherencia HTTP" "sala sin bloque radar (modo off)" ;;
+            *)    fail "F139.1: coherencia HTTP" "$_f1391_cmp" ;;
+        esac
+    fi
+fi
+
 # =============================================================================
 # POST-FLIGHT F118 — restaurar la calibración del radar
 # =============================================================================

@@ -1815,3 +1815,21 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   `noop`/`heartbeat_noop` con retención de 2 días.
 - **Verificación**: `RadarModuleTest`, `StandardOccupancyV2Test`,
   `PresenceCaptureWindowTest`, `DeviceMapFileTest` y BLOCK 107.
+
+### F139.1 — Radar autoritativo y ocupación autónoma
+
+- **Autoridad**: `RadarStateStore` manda en señal, salud, perfil y revisión;
+  `iot_sessions` en ocupación, deadlines y luz. `/live`, SSE y `/radar/live`
+  comparten el mismo bloque `radar`.
+- **Store v2**: lock por dispositivo, `event_at_ms` vs `received_at_ms`, rechazo
+  de tramas antiguas, cambio de perfil sin perder DP1.
+- **Señal**: `RadarOccupancySignal` (confirmed/probable→PRESENT, weak→UNKNOWN,
+  none+ok→ABSENT, salud no fiable→UNKNOWN). DP9 exterior nunca vacía.
+- **Acceso**: credencial aceptada → `ACCESS_PENDING` inmediato; expira por
+  `exit-scan`. M no vacía; un ABSENT posterior reanuda la calma. La puerta
+  abierta demasiado tiempo se revisa sola.
+- **Flags**: `F139_RADAR_AUTHORITY_ENABLED`, `F139_RADAR_AUTHORITY_ROOMS`,
+  `F139_RADAR_AUTHORITY_MODE=off|shadow|enforce`. Rollback con `MODE=off`.
+- **Verificación**: `RadarModuleTest`, `RadarOccupancySignalTest`,
+  `PolicyNoWarningsTest`, `StandardOccupancyV2Test`, replay
+  `--radar-chain=1` y BLOCK 107 ampliado.

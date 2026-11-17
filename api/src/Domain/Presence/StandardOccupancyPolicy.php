@@ -296,6 +296,9 @@ final class StandardOccupancyPolicy
         $activeStay = (bool) ($in['active_stay'] ?? false);
         $accessContext = (bool) ($in['access_context'] ?? false);
         $recentOpen = (bool) ($in['recent_open'] ?? false);
+        $lastCloseMs = self::nullableInt($in['last_close_ms'] ?? null);
+        $exitGrace = max(0, (int) ($in['close_grace_ms'] ?? 3000));
+        $entryWindowMs = max(1000, (int) ($in['entry_window_ms'] ?? 30000));
         $hasContext = $activeStay || $accessContext || $door === IotSession::DOOR_OPEN || $recentOpen;
 
         $out = self::base($state, $presence, $cycle, $in);
@@ -461,7 +464,10 @@ final class StandardOccupancyPolicy
         $accessPending = (bool) ($in['access_pending'] ?? false);
         $doorTrusted = (bool) ($in['door_trusted'] ?? true);
         $riskHigh = (bool) ($in['risk_high'] ?? false);
-        $quiet = $doorTrusted ? ($riskHigh || $night ? $quietLong : $quietShort) : $quietDegraded;
+        $nightFlag = (bool) ($in['night'] ?? false);
+        $quiet = $doorTrusted ? ($riskHigh || $nightFlag ? $quietLong : $quietShort) : $quietDegraded;
+        $occurredMs = self::nullableInt($in['occurred_ms'] ?? null);
+        $doorSuspectMs = max(600000, (int) ($in['door_open_suspect_ms'] ?? 10800000));
         $recheckMs = max(5000, (int) ($in['exit_recheck_ms'] ?? 15000));
         $revertWindow = max(1000, (int) ($in['revert_window_ms'] ?? 300000));
         $ghostSustain = max(1000, (int) ($in['ghost_sustain_ms'] ?? 20000));
@@ -496,7 +502,11 @@ final class StandardOccupancyPolicy
                 $out['cycle_kind'] = $cycle;
                 $out['light'] = self::LIGHT_CANCEL_OFF;
                 $out['entry_deadline_ms'] = null;
-                $out['vacancy_deadline_ms'] = null;
+                // F139.1/RF-459: una puerta abierta demasiado tiempo es un
+                // sensor que pudo perder el CLOSED. Se programa su revisión
+                // para que `exit-scan` la resuelva sin otro evento.
+                $openAt = $occurredMs ?? $now;
+                $out['vacancy_deadline_ms'] = $openAt + $doorSuspectMs;
                 $out['uncertain_since_ms'] = null;
                 $out['ghost_since_ms'] = null;
                 $out['exit_phase'] = null;
@@ -523,13 +533,14 @@ final class StandardOccupancyPolicy
                 }
 
                 if ($exitCycle || $state === self::STATE_OCCUPIED) {
-                    // F139: el cierre abre una verificación por fases. Primero se
-                    // ignora el transitorio del que sale (G), después se espera
-                    // su liberación y solo entonces empieza la calma.
+                    // F139.1/RF-457: el cierre corriente manda. Reutilizar el
+                    // `last_close_at` anterior corrompía G, M y la detección de
+                    // actividad posterior al cierre.
+                    $closeAt = $occurredMs ?? $now;
                     $out['state'] = self::STATE_EXIT_VERIFY;
                     $out['exit_phase'] = 'pending';
-                    $out['exit_close_ms'] = $lastCloseMs ?? $now;
-                    $out['vacancy_deadline_ms'] = $now + $exitGrace;
+                    $out['exit_close_ms'] = $closeAt;
+                    $out['vacancy_deadline_ms'] = $closeAt + $exitGrace;
                     $out['entry_deadline_ms'] = null;
                     $out['light'] = $recentOpen ? self::LIGHT_ON : self::LIGHT_CANCEL_OFF;
                     $out['reason'] = self::REASON_EXIT_WATCH;
@@ -554,9 +565,11 @@ final class StandardOccupancyPolicy
 
                 if ($wasOpen || $state === self::STATE_ENTRY_VERIFY) {
                     // Posible entrada: se espera la ventana completa antes de
-                    // concluir que no entró nadie.
+                    // concluir que no entró nadie. La ventana se cuenta desde
+                    // el cierre corriente, no desde el escaneo.
+                    $closeAt = $occurredMs ?? $now;
                     $out['state'] = self::STATE_ENTRY_VERIFY;
-                    $out['entry_deadline_ms'] = $now + $entryWindow;
+                    $out['entry_deadline_ms'] = $closeAt + $entryWindow;
                     $out['vacancy_deadline_ms'] = null;
                     $out['light'] = self::LIGHT_ON;
                     $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
@@ -687,6 +700,18 @@ final class StandardOccupancyPolicy
 
                 if ($state === self::STATE_EXIT_VERIFY) {
                     $out['light'] = self::LIGHT_ON;
+                    return $out;
+                }
+
+                if ($state === self::STATE_OCCUPIED && $exitPhase === 'unconfirmed') {
+                    // F139.1/RF-458: M no vacía, pero una ausencia válida
+                    // posterior reanuda la salida en vez de quedarse atrapada
+                    // en incertidumbre.
+                    $out['state'] = self::STATE_EXIT_VERIFY;
+                    $out['exit_phase'] = 'quiet';
+                    $out['vacancy_deadline_ms'] = $now + $quiet;
+                    $out['light'] = self::LIGHT_ON;
+                    $out['reason'] = self::REASON_EXIT_QUIET;
                     return $out;
                 }
 
@@ -996,9 +1021,10 @@ final class StandardOccupancyPolicy
             // Autocuración: una puerta «abierta» durante horas sin reporte de
             // cierre es un sensor que pudo perder el evento. No se vacía; se
             // pasa a incertidumbre protegida y la puerta deja de ser fiable.
+            $openReviewDue = $vacancyDue !== null && $now >= $vacancyDue;
             if ($door === IotSession::DOOR_OPEN
-                && $lastOpenMs !== null
-                && ($now - $lastOpenMs) > $doorSuspectMs) {
+                && ($openReviewDue
+                    || ($lastOpenMs !== null && ($now - $lastOpenMs) > $doorSuspectMs))) {
                 $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
                 $out['uncertain_since_ms'] = $uncertainSince ?? $now;
                 $out['light'] = self::LIGHT_ON;

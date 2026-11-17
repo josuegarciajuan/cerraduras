@@ -36,7 +36,8 @@ final class RadarPresenceAssessor
         RadarEvidenceBuffer $buffer,
         RadarProfile $profile,
         int $nowMs,
-        array $context = []
+        array $context = [],
+        ?int $lastFrameAtMsOverride = null
     ): RadarAssessment {
         $windowSeconds = RadarConfig::windowSeconds();
         $windowMs = $windowSeconds * 1000;
@@ -44,7 +45,9 @@ final class RadarPresenceAssessor
         $distanceMaxAgeMs = RadarConfig::distanceMaxAgeSeconds() * 1000;
         $doorCycle = (bool) ($context['door_cycle'] ?? false);
 
-        $lastFrameAt = $buffer->lastEventAt();
+        // F139.1: la frescura la manda la RECEPCIÓN, no el último hecho nuevo.
+        // Una república cacheada prueba que el sensor sigue vivo.
+        $lastFrameAt = $lastFrameAtMsOverride ?? $buffer->lastEventAt();
         $reasons = [];
 
         if ($lastFrameAt === null || ($nowMs - $lastFrameAt) > $staleMs) {

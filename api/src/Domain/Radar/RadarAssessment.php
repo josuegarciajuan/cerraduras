@@ -35,8 +35,30 @@ final class RadarAssessment
         public readonly ?string $configKey,
         public readonly int $assessedAtMs,
         public readonly array $reasons = [],
-        public readonly array $profile = []
+        public readonly array $profile = [],
+        public readonly int $revision = 0
     ) {
+    }
+
+    /** Devuelve la misma evaluación con la revisión del store. */
+    public function withRevision(int $revision, int $assessedAtMs): self
+    {
+        return new self(
+            $this->level,
+            $this->zone,
+            $this->presenceFraction,
+            $this->transitions,
+            $this->episodes,
+            $this->lastCredibleAtMs,
+            $this->lastFrameAtMs,
+            $this->health,
+            $this->distance,
+            $this->configKey,
+            $assessedAtMs,
+            $this->reasons,
+            $this->profile,
+            $revision
+        );
     }
 
     public function isPresent(): bool
@@ -76,6 +98,7 @@ final class RadarAssessment
             'health' => $this->health,
             'distance_m' => $this->distance,
             'config_key' => $this->configKey,
+            'revision' => $this->revision,
             'assessed_at' => gmdate('Y-m-d\TH:i:s\Z', intdiv($this->assessedAtMs, 1000)),
             'reasons' => $this->reasons,
             'profile' => $this->profile,
