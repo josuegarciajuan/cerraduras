@@ -131,7 +131,8 @@ try {
         fclose($pipes[2]);
         proc_close($process);
     }
-    $devices = json_decode($raw, true);
+    $decoded = json_decode($raw, true);
+    $devices = is_array($decoded['payload'] ?? null) ? $decoded['payload'] : (is_array($decoded) ? $decoded : []);
     if (is_array($devices)) {
         foreach ($devices as $entry) {
             if (!is_array($entry) || strtolower((string) ($entry['ieee_address'] ?? '')) !== $ieee) {
