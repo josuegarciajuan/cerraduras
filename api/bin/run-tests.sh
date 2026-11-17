@@ -7597,7 +7597,7 @@ fi
 
 # Un token corrupto con puntos nunca se degrada a ficha.
 f113_expect_error "F113: token corrupto → qr_invalid_signature" "/api/v1/qr/validate" \
-  '{"qr_text":"abc.def.ghi","room_id":$F96_ROOM_ID,"device_id":"ESP32-TEST"}' \
+  "{\"qr_text\":\"abc.def.ghi\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}" \
   403 qr_invalid_signature
 
 # ── F131: ficha EM por decimal impreso y lectura hexadecimal ────────────
