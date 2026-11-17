@@ -22,7 +22,7 @@ final class RadarProfile
         public readonly float $minimumRange,
         public readonly float $tolerance,
         public readonly float $fadingSeconds,
-        public readonly string $configKey
+        public readonly ?string $configKey
     ) {
     }
 
@@ -45,20 +45,22 @@ final class RadarProfile
             max(0.0, $min),
             $tolerance,
             max(0.0, $fading),
-            $configKey !== null && $configKey !== '' ? $configKey : self::fingerprint($settings)
+            ($configKey !== null && $configKey !== '')
+                ? $configKey
+                : RadarConfigurationFingerprint::fromSettings($settings)
         );
     }
 
-    /** @param array<string,mixed> $settings */
+    /**
+     * F142.1: la huella la calcula una única autoridad. Antes esta clase usaba
+     * SHA-1 de 32 caracteres y `RadarDistanceReport` SHA-256 de 64; el buffer
+     * comparaba ambas y descartaba todas las DP9 como "otra configuración".
+     *
+     * @param array<string,mixed> $settings
+     */
     public static function fingerprint(array $settings): string
     {
-        $keys = ['maximum_range', 'minimum_range', 'radar_sensitivity', 'detection_delay', 'fading_time'];
-        $parts = [];
-        foreach ($keys as $key) {
-            $value = $settings[$key] ?? null;
-            $parts[] = $key . '=' . (is_numeric($value) ? rtrim(rtrim(sprintf('%.3f', (float) $value), '0'), '.') : '?');
-        }
-        return substr(sha1(implode('|', $parts)), 0, 32);
+        return RadarConfigurationFingerprint::fromSettings($settings) ?? '';
     }
 
     public function isUsable(): bool
