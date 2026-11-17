@@ -11595,12 +11595,67 @@ else
     fail "F142.1: control de activación"
 fi
 
-# La contradicción nunca produce ausencia en la señal de ocupación.
+# La contradicción degrada a UNKNOWN salvo que el modelo declare autoridad.
 if grep -q "distance_contradiction" src/Domain/Radar/RadarOccupancySignal.php \
-    && ! grep -q "SIGNAL_ABSENT" src/Domain/Radar/RadarDistanceConsistencyPolicy.php; then
-    pass "F142.1: contradicción ⇒ UNKNOWN, nunca ABSENT"
+    && grep -q "AUTHORITY_UNKNOWN" src/Domain/Radar/RadarDistanceConsistencyResult.php; then
+    pass "F142.1: contradicción ⇒ UNKNOWN por defecto"
 else
     fail "F142.1: degradación segura"
+fi
+
+# =============================================================================
+# F142.3 — Autoridad de la DP9 sobre el buffer DP1
+# Trazabilidad: RF-517…RF-524, TSK-F142.3-*
+# =============================================================================
+for _f1423_php in \
+    src/Domain/Radar/RadarDistanceConsistencyResult.php \
+    src/Domain/Radar/RadarDistanceConsistencyPolicy.php \
+    src/Domain/Radar/RadarPresenceAssessor.php \
+    src/Domain/Radar/RadarOccupancySignal.php \
+    src/Domain/Radar/RadarTraits.php \
+    src/Domain/Radar/RadarModel.php; do
+    if php -l "$_f1423_php" >/dev/null 2>&1; then
+        pass "F142.3: sintaxis $_f1423_php"
+    else
+        fail "F142.3: sintaxis $_f1423_php"
+    fi
+done
+
+if php tests/Unit/RadarDp9AuthorityTest.php >/tmp/f1423-authority.log 2>&1; then
+    pass "F142.3: mediana, autoridad y guardas"
+else
+    fail "F142.3: unit RadarDp9AuthorityTest" "$(tail -3 /tmp/f1423-authority.log | tr '\n' ' ')"
+fi
+
+if node tests/Unit/radar-scope.test.js >/tmp/f1423-scope.log 2>&1; then
+    pass "F142.3: Radar Studio muestra «DETECTA FUERA DE ZONA»"
+else
+    fail "F142.3: Radar Studio" "$(tail -3 /tmp/f1423-scope.log | tr '\n' ' ')"
+fi
+
+# Solo el modelo con DP9 fiable y frecuente declara autoridad `absent`.
+if php -r '
+$c = json_decode(file_get_contents("config/radar-models.json"), true);
+$by = array_column($c["models"], null, "id");
+$wz = $by["wz-m100"]["distance"]["consistency"];
+$ok = ($wz["authority"] ?? "") === "absent"
+    && (int) ($wz["median_samples"] ?? 0) >= 3
+    && !isset($by["zy-m100"]["distance"]["consistency"]["authority"])
+    && !isset($by["generic-dp1"]["distance"]["consistency"]["authority"]);
+exit($ok ? 0 : 1);
+' >/dev/null 2>&1; then
+    pass "F142.3: autoridad declarada solo por el modelo con DP9 densa"
+else
+    fail "F142.3: catálogo de autoridad"
+fi
+
+# Fail-safe: la autoridad exige mediana exterior y salud fiable.
+if grep -q "median_guard" src/Domain/Radar/RadarDistanceConsistencyPolicy.php \
+    && grep -q "medianOutside" src/Domain/Radar/RadarDistanceConsistencyPolicy.php \
+    && grep -q "enforcesAbsence" src/Domain/Radar/RadarPresenceAssessor.php; then
+    pass "F142.3: mediana y salud como guardas de la ausencia"
+else
+    fail "F142.3: guardas de la autoridad"
 fi
 
 # =============================================================================

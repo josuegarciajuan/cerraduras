@@ -25,7 +25,10 @@ namespace App\Domain\Radar;
  *  5. Con ciclo de puerta abierto (contexto) se baja el umbral: perder una
  *     entrada cuesta más que asumir un falso positivo puntual.
  *  6. Una DP9 fuera de alcance NO crea ausencia por sí sola: solo resta
- *     respaldo a la zona, nunca presencia ya medida por DP1.
+ *     respaldo a la zona, nunca presencia ya medida por DP1. Excepción F142.3:
+ *     un modelo con `authority: absent` (distancia fiable y frecuente) hace que
+ *     una contradicción sostenida —con la mediana de ecos fuera de alcance—
+ *     convierta la presencia en ausencia; el eco bruto se conserva.
  */
 final class RadarPresenceAssessor
 {
@@ -128,6 +131,21 @@ final class RadarPresenceAssessor
             $reasons[] = 'ongoing_presence';
         }
 
+        // F142.1/F142.3: se evalúa la contradicción DP1/DP9 antes de publicar
+        // el nivel. Con `authority: absent` la distancia manda y el nivel pasa
+        // a `none`; con `unknown` (defecto) solo se informa del motivo.
+        $consistency = RadarDistanceConsistencyPolicy::evaluate(
+            $buffer,
+            $profile,
+            StandardRadarHealth::OK,
+            $level,
+            $buffer->isCurrentlyPresent(),
+            $consistencyConfig,
+            $requestedMode,
+            $effectiveMode,
+            $nowMs
+        );
+
         if ($level !== RadarAssessment::LEVEL_NONE && $insideZone) {
             $reasons[] = 'distance_inside';
         }
@@ -140,6 +158,14 @@ final class RadarPresenceAssessor
         }
         if ($level !== RadarAssessment::LEVEL_NONE && $zone === RadarProfile::ZONE_UNKNOWN) {
             $reasons[] = 'distance_unknown';
+        }
+
+        if ($consistency->enforcesAbsence()) {
+            // La DP9 sostenida y fuera de zona manda sobre el buffer DP1.
+            // El eco bruto se conserva: el sensor sigue detectando.
+            $reasons[] = 'distance_outside_authoritative';
+            $reasons[] = 'radar_detects_outside_zone';
+            $level = RadarAssessment::LEVEL_NONE;
         }
 
         return new RadarAssessment(
@@ -157,17 +183,7 @@ final class RadarPresenceAssessor
             $reasons,
             $profile->toArray(),
             0,
-            RadarDistanceConsistencyPolicy::evaluate(
-                $buffer,
-                $profile,
-                StandardRadarHealth::OK,
-                $level,
-                $buffer->isCurrentlyPresent(),
-                $consistencyConfig,
-                $requestedMode,
-                $effectiveMode,
-                $nowMs
-            )->toArray()
+            $consistency->toArray()
         );
     }
 }

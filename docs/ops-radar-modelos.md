@@ -134,6 +134,47 @@ y `enforce_rooms`.
 - **enforce**: la señal operativa pasa a `UNKNOWN` (`distance_contradiction`).
   - una sala vacía **no** se ocupa;
   - una sala ocupada **no** se vacía ni apaga la luz.
+- **enforce + `authority: absent`** (F142.3, modelos con DP9 fiable y
+  frecuente, hoy el WZ-M100): la señal operativa pasa a **`ABSENT`**.
+  - exige, además, que la **mediana** de los últimos `median_samples` ecos esté
+    fuera de `maximum_range + tolerance`; si no, se queda en `UNKNOWN`
+    (`median_guard`) y la habitación no se vacía;
+  - el eco bruto se conserva: el banner de Radar Studio sigue diciendo que el
+    sensor detecta, pero marca «DETECTA FUERA DE ZONA» en ámbar.
+
+### Autoridad de la distancia (F142.3)
+
+Un modelo puede declarar en su catálogo que su DP9 es fiable y llega con
+frecuencia:
+
+```json
+"consistency": {
+  "enabled": true,
+  "authority": "absent",
+  "median_samples": 5
+}
+```
+
+- `authority: "absent"`: una contradicción sostenida convierte la presencia en
+  ausencia operativa. Requiere salud `ok`, DP1 presente, ≥ 80 % de ecos fuera,
+  sin lectura interior en los últimos `inside_grace_s` y **mediana** de los
+  últimos ecos también fuera.
+- `authority: "unknown"` (defecto y resto de modelos): la distancia solo
+  informa; la señal degrada a `UNKNOWN`.
+- `median_samples` (3–9, defecto 5): cuántos ecos entran en la mediana. Un pico
+  aislado no cambia la decisión.
+
+Estado actual del catálogo:
+
+| Modelo | `authority` |
+|---|---|
+| `wz-m100` | `absent` (DP9 cada 1–3 s con objetivo) |
+| `zy-m100` | `unknown` (DP9 esporádica) |
+| `generic-dp1` | `unknown` |
+
+Rollback de la autoridad sin tocar código: quitar `authority` del bloque
+`consistency` del modelo (o ponerlo en `"unknown"`) y reiniciar la API. El
+`RADAR_DISTANCE_CONSISTENCY_MODE=shadow` sigue siendo el interruptor global.
 
 ### Radar Studio
 
@@ -143,7 +184,11 @@ La tarjeta del buffer añade una línea con:
   `EVIDENCIA INSUFICIENTE`, `SIN DATOS`);
 - `exteriores/total` y porcentaje;
 - en shadow: «habría degradado la señal a DESCONOCIDA; todavía no gobierna»;
-- en enforce: «la señal operativa es DESCONOCIDA».
+- en enforce: «la señal operativa es DESCONOCIDA»;
+- con autoridad: la mediana, «autoridad: la distancia manda» y, si aplica,
+  «la presencia cuenta como AUSENCIA»;
+- banner de detección: con el eco fuera de zona, «DETECTA FUERA DE ZONA» en
+  ámbar en lugar de «TE DETECTA» en verde.
 
 ### Huella de configuración
 
