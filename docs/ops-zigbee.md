@@ -428,3 +428,39 @@ aportan la evidencia DP1/DP9. Detalle del flujo: `docs/ops-radar-modelos.md`.
    ```
 5. La polaridad de la puerta **no se supone**: se detecta con el flujo F95
    (`v2/door/polarity`) con la puerta cerrada.
+
+### Provisionar sensores de apertura por pack (HOTEL1/HOTEL2/HOTEL3)
+
+`bin/provision-door.php` da de alta o mueve un sensor de puerta (`contact` →
+`PROXIMITY`) en el pack de una sala, sin crear packs/salas ni reiniciar
+servicios. Dry-run por defecto.
+
+```bash
+cd /root/cerraduras/api
+
+# 1. Ver qué hay emparejado en la antena de oficina y si ya está dado de alta
+php bin/provision-door.php --list
+
+# 2. Abrir la ventana de emparejamiento (0–254 s)
+php bin/provision-door.php --permit-join=240
+#    pulsar el botón del sensor (5 s) y esperar a que Z2M lo entreviste
+php bin/provision-door.php --list          # aparece como 0x... sin alta
+
+# 3. Renombrarlo en Z2M para que el topic sea legible
+node bin/zigbee-ingress/publish-request.js device/rename \
+  '{"from":"0x00124b0024c1a2b3","to":"hotel2-zb-puerta"}'
+
+# 4. Alta en el sistema (pack de la sala) y en el mapa
+php bin/provision-door.php --room=HOTEL2 --ieee=0x00124b0024c1a2b3
+php bin/provision-door.php --room=HOTEL2 --ieee=0x00124b0024c1a2b3 --apply
+
+# 5. Mover un sensor ya existente a otro pack (conserva topic y polaridad)
+php bin/provision-door.php --room=HOTEL1 --ieee=0x983268fffe99107b --move --apply
+
+sudo systemctl restart cerraduras-zigbee-ingress-dev cerraduras-zigbee-spool-dev
+```
+
+Guardas: el IEEE no puede estar en dos packs (`--move` lo reasigna), un pack
+solo admite un `PROXIMITY`, el dry-run no escribe y la polaridad se detecta
+después con F95. El nombre amigable se conserva si el dispositivo ya lo tenía,
+así mover un sensor no cambia el topic ni obliga a renombrar en Z2M.
