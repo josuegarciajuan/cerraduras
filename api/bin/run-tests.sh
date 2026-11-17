@@ -10334,8 +10334,8 @@ else
     fail "F125.1.6: unit RadarDistanceReportRepository" "$(tail -3 /tmp/f12516-repo.log | tr '\n' ' ')"
 fi
 
-if [ "$SERVER_UP" = true ]; then
-    F12515_LIVE_CODE=$(curl -s -o /tmp/f12515-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=201" 2>/dev/null)
+if [ "$SERVER_UP" = true ] && [ -n "$RADAR_ROOM" ]; then
+    F12515_LIVE_CODE=$(curl -s -o /tmp/f12515-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=${RADAR_ROOM}" 2>/dev/null)
     F12515_LIVE_OK=$(python3 -c "
 import json
 try:
@@ -10354,7 +10354,7 @@ print('ok' if ok else 'bad_shape')
     fi
     rm -f /tmp/f12515-live.json
 
-    curl -sN --max-time 2 "$API_BASE/dashboard-api/sensores/v2/radar/event-stream?room_id=201" > /tmp/f12515-sse.txt 2>/dev/null || true
+    curl -sN --max-time 2 "$API_BASE/dashboard-api/sensores/v2/radar/event-stream?room_id=${RADAR_ROOM}" > /tmp/f12515-sse.txt 2>/dev/null || true
     if grep -qE "retry: 3000|event: connected" /tmp/f12515-sse.txt; then
         pass "F125.1.5: /radar/event-stream SSE"
     else
@@ -10560,8 +10560,8 @@ else
     skip "F130: JS" "node no disponible"
 fi
 
-if [ "$SERVER_UP" = true ]; then
-    F130_LIVE_CODE=$(curl -s -o /tmp/f130-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=201" 2>/dev/null)
+if [ "$SERVER_UP" = true ] && [ -n "$RADAR_ROOM" ]; then
+    F130_LIVE_CODE=$(curl -s -o /tmp/f130-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=${RADAR_ROOM}" 2>/dev/null)
     F130_LIVE_OK=$(python3 -c "
 import json
 try:
@@ -10581,7 +10581,7 @@ print('ok' if ok else 'bad_shape')
     fi
     rm -f /tmp/f130-live.json
 
-    F130_SCOPE_CODE=$(curl -s -o /tmp/f130-scope.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/scope?room_id=201&window=60" 2>/dev/null)
+    F130_SCOPE_CODE=$(curl -s -o /tmp/f130-scope.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/scope?room_id=${RADAR_ROOM}&window=60" 2>/dev/null)
     F130_SCOPE_OK=$(python3 -c "
 import json
 try:
@@ -10664,8 +10664,8 @@ else
     skip "F132: JS" "node no disponible"
 fi
 
-if [ "$SERVER_UP" = true ]; then
-    F132_LIVE_CODE=$(curl -s -o /tmp/f132-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=201" 2>/dev/null)
+if [ "$SERVER_UP" = true ] && [ -n "$RADAR_ROOM" ]; then
+    F132_LIVE_CODE=$(curl -s -o /tmp/f132-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=${RADAR_ROOM}" 2>/dev/null)
     F132_LIVE_OK=$(python3 -c "
 import json
 try:
@@ -10753,8 +10753,8 @@ else
     skip "F133: JS" "node no disponible"
 fi
 
-if [ "$SERVER_UP" = true ]; then
-    F133_LIVE_CODE=$(curl -s -o /tmp/f133-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=201" 2>/dev/null)
+if [ "$SERVER_UP" = true ] && [ -n "$RADAR_ROOM" ]; then
+    F133_LIVE_CODE=$(curl -s -o /tmp/f133-live.json -w '%{http_code}' --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=${RADAR_ROOM}" 2>/dev/null)
     F133_LIVE_OK=$(python3 -c "
 import json
 try:
@@ -11090,7 +11090,7 @@ fi
 
 # Coherencia HTTP si el servidor está arriba (solo salas con autoridad).
 if [ "$SERVER_UP" = true ]; then
-    _f1391_room=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='DEVELOPMENTROOM' LIMIT 1" 2>/dev/null)
+    _f1391_room="$RADAR_ROOM"
     if [ -n "$_f1391_room" ]; then
         _f1391_live=$(curl -s --max-time 5 "${API_BASE}/api/v1/rooms/${_f1391_room}/live" 2>/dev/null)
         _f1391_radar=$(curl -s --max-time 5 "${API_BASE}/dashboard-api/sensores/v2/radar/live?room_id=${_f1391_room}" 2>/dev/null)
