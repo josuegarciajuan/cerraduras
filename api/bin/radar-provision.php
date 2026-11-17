@@ -261,7 +261,16 @@ if ($renameNeeded) {
 $pdo->beginTransaction();
 try {
     if ($existing === null) {
-        $deviceId = $repo->insert((int) $room['pack_id'], Device::KIND_PRESENCE, $ieee, $label, null, $meta);
+        $deviceId = $repo->insert(
+            (int) $room['pack_id'],
+            Device::KIND_PRESENCE,
+            $ieee,
+            $label,
+            null,
+            $meta,
+            null,
+            Device::TRANSPORT_ZIGBEE2MQTT
+        );
     } else {
         $deviceId = $existing->id;
         $repo->update($deviceId, [

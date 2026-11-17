@@ -58,6 +58,8 @@ check('conserva calibración y perfil del radar', str_contains($script, "'radar_
     && str_contains($script, '$meta = $existing !== null && is_array($existing->meta) ? $existing->meta : []'));
 check('no reinicia servicios', !str_contains($script, 'systemctl'));
 check('no inventa polaridad', !str_contains($script, 'door_polarity ='));
+check('el alta marca transport ZIGBEE2MQTT', str_contains($script, "Device::TRANSPORT_ZIGBEE2MQTT\n        );")
+    || str_contains($script, 'Device::TRANSPORT_ZIGBEE2MQTT'));
 
 echo "\n";
 echo str_repeat('-', 60) . "\n";
