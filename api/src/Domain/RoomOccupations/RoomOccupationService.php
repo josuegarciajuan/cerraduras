@@ -44,7 +44,7 @@ final class RoomOccupationService
         string $correlationId,
         array $context = []
     ): array {
-        if ($roomId <= 0) {
+        if (!self::enabled() || $roomId <= 0) {
             return $this->emptyResult();
         }
         $sourceKey = 'cred:' . ($correlationId !== '' ? $correlationId : ('r' . $roomId . '-' . self::nowMs()));
@@ -124,7 +124,7 @@ final class RoomOccupationService
         string $sourceKey,
         ?int $presenceEventId = null
     ): array {
-        if ($roomId <= 0) {
+        if (!self::enabled() || $roomId <= 0) {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'door:' . ($sourceKey !== '' ? $sourceKey : ('r' . $roomId . '-' . self::nowMs()));
@@ -187,7 +187,7 @@ final class RoomOccupationService
         string $occurredAt,
         string $sourceKey
     ): array {
-        if ($roomId <= 0) {
+        if (!self::enabled() || $roomId <= 0) {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'present:' . ($sourceKey !== '' ? $sourceKey : ('r' . $roomId . '-' . self::nowMs()));
@@ -245,7 +245,7 @@ final class RoomOccupationService
     /** @return array{occupation_id:?int,event_id:?int} */
     public function recordVacancyVerifyStarted(int $roomId, string $cycleKey, string $occurredAt): array
     {
-        if ($roomId <= 0 || $cycleKey === '') {
+        if (!self::enabled() || $roomId <= 0 || $cycleKey === '') {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'vacancy:start:' . $roomId . ':' . $cycleKey;
@@ -302,7 +302,7 @@ final class RoomOccupationService
     /** @return array{occupation_id:?int,event_id:?int} */
     public function recordVacancyVerifyCancelled(int $roomId, string $cycleKey, string $occurredAt): array
     {
-        if ($roomId <= 0 || $cycleKey === '') {
+        if (!self::enabled() || $roomId <= 0 || $cycleKey === '') {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'vacancy:cancel:' . $roomId . ':' . $cycleKey;
@@ -343,7 +343,7 @@ final class RoomOccupationService
     /** @return array{occupation_id:?int,event_id:?int} */
     public function recordVacancyConfirmed(int $roomId, string $cycleKey, string $occurredAt): array
     {
-        if ($roomId <= 0 || $cycleKey === '') {
+        if (!self::enabled() || $roomId <= 0 || $cycleKey === '') {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'vacancy:done:' . $roomId . ':' . $cycleKey;
@@ -376,7 +376,7 @@ final class RoomOccupationService
 
     public function closeManually(int $roomId, string $reason = 'manual', ?string $actor = null): bool
     {
-        if ($roomId <= 0) {
+        if (!self::enabled() || $roomId <= 0) {
             return false;
         }
         return $this->transaction(function () use ($roomId, $reason, $actor): bool {
@@ -407,6 +407,9 @@ final class RoomOccupationService
      */
     public function expirePending(int $limit = 100): int
     {
+        if (!self::enabled()) {
+            return 0;
+        }
         $stmt = $this->pdo->prepare(
             "SELECT id, room_id, entry_deadline_at
                FROM room_occupations
@@ -1092,6 +1095,12 @@ final class RoomOccupationService
             }
             throw $e;
         }
+    }
+
+    /** F143: interruptor operativo para detener escrituras sin tocar datos. */
+    public static function enabled(): bool
+    {
+        return \App\Support\Config::getBool('ROOM_OCCUPATIONS_ENABLED', true);
     }
 
     private static function nowSql(): string
