@@ -14983,3 +14983,15 @@ smoke funcional con credencial, participantes, movimiento, vacío y reentrada.
 - RF-511.2. En móvil la tabla se presenta como tarjetas apiladas con etiquetas
   de columna.
 - RF-511.3. Sin cambios de contrato, datos ni backend.
+
+## F143.2 — Aislamiento de la regresión frente a ocupaciones (RF-517)
+
+- RF-517. Ningún bloque de pruebas puede abrir una ocupación física ni grabar
+  vídeo sobre una habitación real.
+- RF-517.1. Los bloques que validan credenciales (F38, F96, F113, F123, F131 y
+  F99) usan un pack, una sala y un RPI **sintéticos** creados por el propio
+  bloque.
+- RF-517.2. Al terminar, el bloque purga la sala sintética con todas sus
+  dependencias (ocupaciones, participantes, eventos, accesos, sesiones de
+  trabajador, eventos de cámara y clips) y falla si queda algún resto.
+- RF-517.3. Sin cambios de contrato, migraciones ni comportamiento de negocio.

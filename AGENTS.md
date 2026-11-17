@@ -1976,7 +1976,11 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Límites**: máximo una ocupación activa por sala (restricción de BD),
   idempotencia por `source_key`, escritura best-effort y sin Tuya ni polling.
 - **Verificación**: units F143, BLOCK 110, smoke funcional con dos credenciales,
-  movimiento, vacío y reentrada. Regresión completa en curso.
+  movimiento, vacío y reentrada.
+- **F143.2 (regresión)**: los bloques que validan credenciales (F38, F96, F113,
+  F123, F131, F99) usan pack+sala+RPI sintéticos y `purge_synthetic_room` limpia
+  todo al terminar. Antes el RPI se resolvía con `LIMIT 1` y caía en PROTO2:
+  cada regresión dejaba ocupaciones y clips vacíos en una habitación real.
 
 
 ### F142.1 — Huella canónica y consistencia DP1/DP9 (RF-501…RF-510)

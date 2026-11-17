@@ -12314,3 +12314,9 @@ pendientes.
 - TSK-F143.1-02: overlay y panel fullscreen accesibles en `/panel`.
 - TSK-F143.1-03: tabla adaptable a tarjetas y bloqueo del scroll de fondo.
 - TSK-F143.1-04: ampliar `RoomOccupationContractTest` con las nuevas marcas de UI.
+
+## F143.2 — Tareas
+
+- TSK-F143.2-01: helper `purge_synthetic_room` con borrado FK-safe.
+- TSK-F143.2-02: sala sintética en F38 y en BLOCK 69/71; sin `LIMIT 1` sobre RPI reales.
+- TSK-F143.2-03: guardia de restos al final de cada bloque.

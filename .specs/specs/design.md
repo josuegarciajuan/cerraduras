@@ -28053,3 +28053,15 @@ La capa lateral (`drawer`) queda para el resto de fichas del panel. El deep link
 cierra y retira `body.occ-open`. En anchos ≤720 px el panel ocupa toda la
 pantalla y la tabla se transforma en tarjetas con pseudo-etiquetas
 (`td[data-label]::before`).
+
+## F143.2 — Sala sintética de la regresión
+
+`run-tests.sh` define `purge_synthetic_room <room_id> <pack_id>`, que borra en
+una transacción las dependencias de la sala respetando las claves foráneas
+(eventos y targets de cámara, ocupaciones, participantes, eventos, sesiones,
+accesos y estado auxiliar) y después la sala y el pack. Los bloques que validan
+credenciales crean `F38-*`/`F96-*` con `ROOM_TYPE_PRIMARY` y un RPI propio: la
+credencial aceptada abre una ocupación en esa sala vacía, sin cámaras
+asignadas, así que tampoco se generan clips. Antes, F96 tomaba
+`SELECT ... FROM devices WHERE kind='RPI' LIMIT 1`, que resolvía al RPI real de
+PROTO2 y contaminaba una habitación de producción con ocupaciones y vídeos.
