@@ -99,7 +99,7 @@ BUILD="$(mktemp -d "/tmp/fw-${SKETCH}.XXXXXX")"
 echo "[flash] variante=$VARIANT version=$VERSION pack=$PACK"
 echo "[flash] compilando $SKETCH con perfil $PROFILE"
 "$ARDUINO_CLI" compile --profile "$PROFILE" --build-path "$BUILD" \
-  --build-property "compiler.cpp.extra_flags=-DINSTALLATION_PACK=\\\"$PACK\\\"" \
+  --build-property "compiler.cpp.extra_flags=-DINSTALLATION_PACK=\"$PACK\"" \
   "$SKETCH_DIR"
 
 BIN="$BUILD/$SKETCH.ino.bin"

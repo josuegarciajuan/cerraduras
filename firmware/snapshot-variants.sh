@@ -101,7 +101,7 @@ for ENTRY in $VARIANTS; do
 
   echo "[snapshot] compilando $VARIANT ($SKETCH $VERSION) perfil=$PROFILE"
   "$ARDUINO_CLI" compile --profile "$PROFILE" --build-path "$BUILD_DIR" \
-    --build-property "compiler.cpp.extra_flags=-DINSTALLATION_PACK=\\\"$PACK\\\"" \
+    --build-property "compiler.cpp.extra_flags=-DINSTALLATION_PACK=\"$PACK\"" \
     "$SKETCH_DIR"
 
   BIN_SRC="$BUILD_DIR/$SKETCH.ino.bin"
