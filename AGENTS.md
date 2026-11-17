@@ -271,6 +271,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
 | **F142.2 Barrera de alcance en STANDARD** | **`RadarOperationalRangeDecisionTest`/`StandardOccupancyEngineTest` + units radar F142.1** | **Implementado: la barrera F130 se aplica también en habitaciones `STANDARD`; `PRESENT` fuera de alcance ⇒ `ABSENT` operativo y Radar Studio lo publica; sala 201 con consistencia en `enforce`; prueba física pendiente** |
 | **F142.1 Huella canónica y consistencia DP1/DP9** | **`RadarConfigurationFingerprintTest`/`RadarStateMigrationTest`/`RadarDistanceConsistencyPolicyTest`/`RadarDistanceConsistencyControlTest`/`RadarDistanceConsistencyContractTest` + bloque F142.1** | **Implementado y desplegado en `shadow`: huella SHA-256 única, snapshot v3 con migración SHA-1, `settings` antes de `distance`, política `off/shadow/enforce` acotada a allowlist; contradicción ⇒ `UNKNOWN`, nunca `ABSENT`; regresión 1796/6/15 (6 fallos ambientales por timing de workers) y prueba física pendientes** |
+| **F144 Pack grabado en firmware** | **`FirmwarePackDeclarationTest` + `EspVariantTest`/`FirmwareOtaTest`** | **Implementado: `INSTALLATION_PACK` obligatorio, AP `Cerraduras-<PACK>-<chip>`, anuncio/heartbeat con pack, claim protegido; `CERRADURA 2.8-ota`; prueba física del ESP de HOTEL1 pendiente** |
 | **F142.3 Autoridad de la DP9 sobre el buffer DP1** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: el WZ-M100 declara `authority: absent`; contradicción sostenida con mediana de ecos fuera ⇒ presencia = `ABSENT` operativo; el resto de modelos conserva `UNKNOWN`; banner «DETECTA FUERA DE ZONA»; sin migración ni Tuya** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2103,3 +2104,27 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   `node tests/Unit/radar-scope.test.js` (105) y el bloque F142.3 del runner.
   Pendiente la prueba física: persona a < 1,5 m durante 60 s y a 2–4 m
   durante 60 s, con la puerta cerrada.
+
+### F144 — Pack grabado en el firmware del ESP (RF-525…RF-530)
+
+- **Macro obligatoria**: `INSTALLATION_PACK` no tiene valor por defecto; el
+  sketch falla al compilar si falta. `flash-variant.sh` exige `--pack=HOTEL1` y
+  la inyecta con `compiler.cpp.extra_flags`, verificando que el binario la
+  contiene antes de flashear.
+- **AP**: `Cerraduras-<PACK>-<chip_id>` (máx. 32 caracteres), también en el
+  banner y la pegatina de serie. Varios ESP en provisioning se distinguen por
+  pack y chip.
+- **Contrato**: el anuncio de fábrica envía `declared_pack`,
+  `firmware_variant` y `firmware_version`; el heartbeat envía
+  `installation_pack`. El servidor los persiste en `factory_devices` y en
+  `devices.meta_json.installation_pack`.
+- **Reclamación**: el pack declarado es informativo. Si el operador elige otro,
+  la API responde `409 declared_pack_mismatch` salvo
+  `confirm_pack_mismatch=true`; ambos valores quedan auditados.
+- **Migración**: `0161_firmware_declared_pack.sql` (4 columnas aditivas).
+- **Versiones**: `CERRADURA 2.8-ota`; `IMAN` conserva `2.6-ota`. PROTO2 no se
+  toca.
+- **Verificación**: `FirmwarePackDeclarationTest`, `EspVariantTest`,
+  `FirmwareOtaTest`, `F116RemoteOpenTest` y compilación real con
+  `--pack=HOTEL1`.
+- **Pendiente**: provisioning WiFi y alta del ESP `4423d19fc114` en HOTEL1.

@@ -28065,3 +28065,27 @@ credencial aceptada abre una ocupación en esa sala vacía, sin cámaras
 asignadas, así que tampoco se generan clips. Antes, F96 tomaba
 `SELECT ... FROM devices WHERE kind='RPI' LIMIT 1`, que resolvía al RPI real de
 PROTO2 y contaminaba una habitación de producción con ocupaciones y vídeos.
+
+## F144 — Pack grabado en el firmware
+
+`INSTALLATION_PACK` es una macro de compilación sin valor por defecto
+(`#error` si falta). `flash-variant.sh --pack=HOTEL1` la inyecta con
+`--build-property build.extra_flags=-DINSTALLATION_PACK=\"HOTEL1\"`; el script
+valida formato y que el binario contenga el pack antes de flashear. La versión
+de `CERRADURA` sube a `2.8-ota`; `IMAN` conserva `2.6-ota` hasta su propia
+release.
+
+El sketch construye el SSID del portal como
+`Cerraduras-<PACK>-<chipId>` con truncado a 32 caracteres y lo usa tanto en
+`startWiFiManager()` como en el banner de arranque. El anuncio de fábrica añade
+`declared_pack`, `firmware_variant` y `firmware_version`; el heartbeat añade
+`installation_pack`. Ninguno de esos campos altera `devices.pack_id` por sí
+mismo.
+
+En servidor, `factory_devices` gana columnas aditivas `declared_pack_code`,
+`declared_variant`, `declared_firmware_version` y `declared_at`. El anuncio las
+actualiza; la reclamación las copia a `devices.meta_json` y al `payload_json` de
+auditoría. Si `declared_pack_code` no coincide con el pack solicitado, la
+reclamación devuelve `409 declared_pack_mismatch` salvo
+`confirm_pack_mismatch=true`. El pack declarado es informativo, no autoriza la
+asignación.

@@ -20,7 +20,16 @@ final class FactoryDeviceController
             throw new ForbiddenException('https_required', 'HTTPS is required');
         }
         $body = JsonBody::require($request->jsonBody);
-        $result = $this->service->announce(JsonBody::string($body, 'chip_id'), JsonBody::string($body, 'factory_key', 128));
+        $declaredPack = isset($body['declared_pack']) && is_string($body['declared_pack']) ? $body['declared_pack'] : null;
+        $declaredVariant = isset($body['firmware_variant']) && is_string($body['firmware_variant']) ? $body['firmware_variant'] : null;
+        $declaredVersion = isset($body['firmware_version']) && is_string($body['firmware_version']) ? $body['firmware_version'] : null;
+        $result = $this->service->announce(
+            JsonBody::string($body, 'chip_id'),
+            JsonBody::string($body, 'factory_key', 128),
+            $declaredPack,
+            $declaredVariant,
+            $declaredVersion
+        );
         return Response::json($result['created'] ? 201 : 200, $result);
     }
 
@@ -40,6 +49,7 @@ final class FactoryDeviceController
         $label = isset($body['label']) && is_string($body['label']) && trim($body['label']) !== '' ? trim($body['label']) : null;
         $packId = isset($body['pack_id']) && is_int($body['pack_id']) ? $body['pack_id'] : (isset($body['pack_id']) && ctype_digit((string)$body['pack_id']) ? (int)$body['pack_id'] : null);
         $subtype = isset($body['subtype']) && is_string($body['subtype']) && trim($body['subtype']) !== '' ? trim($body['subtype']) : null;
-        return Response::json(200, ['data' => $this->service->claim((int)$request->routeParam('id'), $actor, $actorClientId, $label, $packId, $subtype)]);
+        $confirmPackMismatch = isset($body['confirm_pack_mismatch']) && filter_var($body['confirm_pack_mismatch'], FILTER_VALIDATE_BOOLEAN);
+        return Response::json(200, ['data' => $this->service->claim((int)$request->routeParam('id'), $actor, $actorClientId, $label, $packId, $subtype, $confirmPackMismatch)]);
     }
 }

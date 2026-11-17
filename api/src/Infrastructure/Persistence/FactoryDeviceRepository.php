@@ -19,7 +19,13 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
         return $this->fetchClaimFromAudit('entity_id = :id', [':id'=>(string)$id]);
     }
 
-    public function announce(string $chipId, string $enrollmentHash): array
+    public function announce(
+        string $chipId,
+        string $enrollmentHash,
+        ?string $declaredPack = null,
+        ?string $declaredVariant = null,
+        ?string $declaredVersion = null
+    ): array
     {
         $this->pdo->beginTransaction();
         try {
@@ -34,8 +40,21 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
                 if (!hash_equals($storedHash, $enrollmentHash)) {
                     throw new \App\Support\Errors\ForbiddenException('invalid_factory_credential', 'Factory credential rejected');
                 }
-                $touch = $this->pdo->prepare('UPDATE factory_devices SET last_announced_at=CURRENT_TIMESTAMP(3), updated_at=CURRENT_TIMESTAMP(3) WHERE id=:id');
-                $touch->execute([':id' => $existing->id]);
+                $touch = $this->pdo->prepare(
+                    'UPDATE factory_devices SET last_announced_at=CURRENT_TIMESTAMP(3), updated_at=CURRENT_TIMESTAMP(3),
+                        declared_pack_code=COALESCE(:dp, declared_pack_code),
+                        declared_variant=COALESCE(:dv, declared_variant),
+                        declared_firmware_version=COALESCE(:df, declared_firmware_version),
+                        declared_at=CASE WHEN :da IS NULL THEN declared_at ELSE CURRENT_TIMESTAMP(3) END
+                     WHERE id=:id'
+                );
+                $touch->execute([
+                    ':id' => $existing->id,
+                    ':dp' => $declaredPack,
+                    ':dv' => $declaredVariant,
+                    ':df' => $declaredVersion,
+                    ':da' => $declaredPack !== null ? '1' : null,
+                ]);
                 $device = $this->fetchForUpdate($existing->id);
                 $this->pdo->commit();
                 return [$device, false];
@@ -45,10 +64,16 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
                 $this->pdo->commit();
                 return [$claimed, false];
             }
-            $stmt = $this->pdo->prepare("INSERT INTO factory_devices (chip_id,enrollment_key_hash,status,first_announced_at,last_announced_at)
-                VALUES (:chip,:hash,'PENDING',CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))
-                ON DUPLICATE KEY UPDATE last_announced_at=CURRENT_TIMESTAMP(3), updated_at=CURRENT_TIMESTAMP(3)");
-            $stmt->execute([':chip'=>$chipId, ':hash'=>$enrollmentHash]);
+            $stmt = $this->pdo->prepare("INSERT INTO factory_devices (chip_id,enrollment_key_hash,status,first_announced_at,last_announced_at,
+                    declared_pack_code,declared_variant,declared_firmware_version,declared_at)
+                VALUES (:chip,:hash,'PENDING',CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3),
+                    :dp,:dv,:df,CASE WHEN :dp IS NULL THEN NULL ELSE CURRENT_TIMESTAMP(3) END)
+                ON DUPLICATE KEY UPDATE last_announced_at=CURRENT_TIMESTAMP(3), updated_at=CURRENT_TIMESTAMP(3),
+                    declared_pack_code=COALESCE(VALUES(declared_pack_code), declared_pack_code),
+                    declared_variant=COALESCE(VALUES(declared_variant), declared_variant),
+                    declared_firmware_version=COALESCE(VALUES(declared_firmware_version), declared_firmware_version),
+                    declared_at=CASE WHEN VALUES(declared_pack_code) IS NULL THEN declared_at ELSE CURRENT_TIMESTAMP(3) END");
+            $stmt->execute([':chip'=>$chipId, ':hash'=>$enrollmentHash, ':dp'=>$declaredPack, ':dv'=>$declaredVariant, ':df'=>$declaredVersion]);
             $device = $this->findByChipId($chipId);
             $created = $stmt->rowCount() === 1;
             $this->pdo->commit(); return [$device, $created];
@@ -79,8 +104,12 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
                     $clientId = (int) $this->pdo->lastInsertId();
                     $variant = strtoupper(trim((string) $subtype));
                     if ($variant === '') $variant = 'CERRADURA';
+                    $claimMeta = ['source' => 'factory_claim'];
+                    if ($device->declaredPack !== null) $claimMeta['installation_pack'] = $device->declaredPack;
+                    if ($device->declaredVariant !== null) $claimMeta['declared_firmware_variant'] = $device->declaredVariant;
+                    if ($device->declaredFirmwareVersion !== null) $claimMeta['declared_firmware_version'] = $device->declaredFirmwareVersion;
                     $createRpi = $this->pdo->prepare("INSERT INTO devices (pack_id, kind, subtype, external_id, label, api_client_id, meta_json) VALUES (:pack, 'RPI', :subtype, :chip, :label, :client, :meta)");
-                    $createRpi->execute([':chip' => $device->chipId, ':pack' => $packId, ':subtype' => $variant, ':label' => $label ?? ('RPI '.$device->chipId), ':client' => $clientId, ':meta' => json_encode(['source' => 'factory_claim'], JSON_UNESCAPED_UNICODE)]);
+                    $createRpi->execute([':chip' => $device->chipId, ':pack' => $packId, ':subtype' => $variant, ':label' => $label ?? ('RPI '.$device->chipId), ':client' => $clientId, ':meta' => json_encode($claimMeta, JSON_UNESCAPED_UNICODE)]);
                     $deviceId = (int) $this->pdo->lastInsertId();
                     $this->pdo->prepare('UPDATE api_clients SET device_id=:device WHERE id=:client')->execute([':device'=>$deviceId, ':client'=>$clientId]);
                 } else {
@@ -112,12 +141,20 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
                     }
                     $variant = strtoupper(trim((string) $subtype));
                     $this->pdo->prepare('UPDATE devices SET api_client_id=:client, pack_id=COALESCE(:pack, pack_id), label=COALESCE(:label, label), subtype=COALESCE(:subtype, subtype) WHERE id=:device')->execute([':client'=>(int)$clientId, ':pack'=>$packId, ':label'=>$label, ':subtype'=>$variant !== '' ? $variant : null, ':device'=>$deviceId]);
+                    $claimMeta = [];
+                    if ($device->declaredPack !== null) $claimMeta['installation_pack'] = $device->declaredPack;
+                    if ($device->declaredVariant !== null) $claimMeta['declared_firmware_variant'] = $device->declaredVariant;
+                    if ($device->declaredFirmwareVersion !== null) $claimMeta['declared_firmware_version'] = $device->declaredFirmwareVersion;
+                    if ($claimMeta !== []) {
+                        $this->pdo->prepare("UPDATE devices SET meta_json = JSON_MERGE_PATCH(COALESCE(meta_json, '{}'), :meta) WHERE id=:device")
+                            ->execute([':meta' => json_encode($claimMeta, JSON_UNESCAPED_UNICODE), ':device' => $deviceId]);
+                    }
                 }
                 $stmt = $this->pdo->prepare("UPDATE factory_devices SET status='CLAIMED', claimed_at=CURRENT_TIMESTAMP(3), claimed_by=:actor, device_id=:device_id, updated_at=CURRENT_TIMESTAMP(3) WHERE id=:id");
                 $stmt->execute([':id'=>$id, ':actor'=>$actor, ':device_id'=>$deviceId]);
                 $device = $this->fetchForUpdate($id);
                 $audit = $this->pdo->prepare('INSERT INTO audit_log (actor_client_id,scope,action,entity,entity_id,correlation_id,payload_json) VALUES (:client,\'factory:claim\',\'claim\',\'factory_device\',:id,:corr,:payload)');
-                $audit->execute([':client'=>$actorClientId, ':id'=>(string)$id, ':corr'=>str_pad((string)$id,26,'0',STR_PAD_LEFT), ':payload'=>json_encode(['chip_id'=>$device->chipId,'device_id'=>$deviceId,'status_before'=>$before,'status_after'=>'CLAIMED','actor'=>$actor])]);
+                $audit->execute([':client'=>$actorClientId, ':id'=>(string)$id, ':corr'=>str_pad((string)$id,26,'0',STR_PAD_LEFT), ':payload'=>json_encode(['chip_id'=>$device->chipId,'device_id'=>$deviceId,'status_before'=>$before,'status_after'=>'CLAIMED','actor'=>$actor,'declared_pack'=>$device->declaredPack,'assigned_pack_id'=>$packId,'declared_firmware_variant'=>$device->declaredVariant,'declared_firmware_version'=>$device->declaredFirmwareVersion])]);
                 $this->pdo->prepare('DELETE FROM factory_devices WHERE id=:id')->execute([':id'=>$id]);
             }
             $this->pdo->commit(); return $device;
@@ -125,11 +162,18 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
     }
 
     public function list(string $status): array
-    {
-        $sql = 'SELECT * FROM factory_devices'; $params=[];
+    {        $sql = 'SELECT * FROM factory_devices'; $params=[];
         if ($status !== 'ALL') { $sql .= ' WHERE status=:status'; $params[':status']=$status; }
         $sql .= ' ORDER BY first_announced_at ASC'; $stmt=$this->pdo->prepare($sql); $stmt->execute($params);
         return array_map([$this,'hydrate'], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    }
+
+    public function packCodeById(int $packId): ?string
+    {
+        $s = $this->pdo->prepare('SELECT code FROM device_packs WHERE id=:id LIMIT 1');
+        $s->execute([':id' => $packId]);
+        $code = $s->fetchColumn();
+        return $code === false || $code === null || $code === '' ? null : (string) $code;
     }
 
 
@@ -153,7 +197,7 @@ final class FactoryDeviceRepository implements FactoryDeviceRepositoryInterface
         $s->execute($params); $r=$s->fetch(PDO::FETCH_ASSOC); if ($r===false) return null;
         $p=json_decode((string)$r['payload_json'], true); if (!is_array($p) || !isset($p['chip_id'])) return null;
         $at=(string)$r['occurred_at']; $resolvedDeviceId=$deviceId ?? (isset($p['device_id'])?(int)$p['device_id']:null);
-        return new FactoryDevice(0,(string)$p['chip_id'],FactoryDevice::STATUS_CLAIMED,$at,$at,$at,isset($p['actor'])?(string)$p['actor']:null,$at,$at,$resolvedDeviceId);
+        return new FactoryDevice(0,(string)$p['chip_id'],FactoryDevice::STATUS_CLAIMED,$at,$at,$at,isset($p['actor'])?(string)$p['actor']:null,$at,$at,$resolvedDeviceId,isset($p['declared_pack'])?(string)$p['declared_pack']:null,isset($p['declared_firmware_variant'])?(string)$p['declared_firmware_variant']:null,isset($p['declared_firmware_version'])?(string)$p['declared_firmware_version']:null,null);
     }
-    private function hydrate(array $r): FactoryDevice { return new FactoryDevice((int)$r['id'],(string)$r['chip_id'],(string)$r['status'],(string)$r['first_announced_at'],(string)$r['last_announced_at'],$r['claimed_at']===null?null:(string)$r['claimed_at'],$r['claimed_by']===null?null:(string)$r['claimed_by'],(string)$r['created_at'],(string)$r['updated_at'],isset($r['device_id'])&&$r['device_id']!==null?(int)$r['device_id']:null); }
+    private function hydrate(array $r): FactoryDevice { return new FactoryDevice((int)$r['id'],(string)$r['chip_id'],(string)$r['status'],(string)$r['first_announced_at'],(string)$r['last_announced_at'],$r['claimed_at']===null?null:(string)$r['claimed_at'],$r['claimed_by']===null?null:(string)$r['claimed_by'],(string)$r['created_at'],(string)$r['updated_at'],isset($r['device_id'])&&$r['device_id']!==null?(int)$r['device_id']:null,isset($r['declared_pack_code'])&&$r['declared_pack_code']!==null?(string)$r['declared_pack_code']:null,isset($r['declared_variant'])&&$r['declared_variant']!==null?(string)$r['declared_variant']:null,isset($r['declared_firmware_version'])&&$r['declared_firmware_version']!==null?(string)$r['declared_firmware_version']:null,isset($r['declared_at'])&&$r['declared_at']!==null?(string)$r['declared_at']:null); }
 }
