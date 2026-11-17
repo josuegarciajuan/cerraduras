@@ -246,6 +246,35 @@ final class RadarStateStore
             ?->withRevision((int) ($state['revision'] ?? 0), $nowMs);
     }
 
+    /**
+     * F140: vista del buffer de detección para Radar Studio. Reutiliza el
+     * estado y el assessor; no persiste nada ni escribe BD.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function bufferView(int $deviceId, int $nowMs, int $historySeconds = 60): ?array
+    {
+        $state = $this->load($deviceId);
+        if ($state === null) {
+            return null;
+        }
+        $state = $this->normalize($state, $deviceId, 0);
+        $buffer = isset($state['buffer']) && is_array($state['buffer'])
+            ? RadarEvidenceBuffer::fromArray($state['buffer'])
+            : new RadarEvidenceBuffer();
+        $profileData = is_array($state['profile'] ?? null) ? $state['profile'] : [];
+        // La clave de configuración se conserva tal cual se guardó: recalcularla
+        // desde el perfil serializado daría otra huella (faltan sensibilidad y
+        // retardo) y descartaría todas las DP9 por "otra configuración".
+        $storedKey = isset($profileData['config_key']) && is_string($profileData['config_key'])
+            ? $profileData['config_key'] : null;
+        $profile = RadarProfile::fromSettings($profileData, $storedKey);
+        $lastReceived = isset($state['last_received_at_ms']) ? (int) $state['last_received_at_ms'] : null;
+        $assessment = RadarPresenceAssessor::assess($buffer, $profile, $nowMs, [], $lastReceived);
+
+        return RadarBufferView::build($buffer, $profile, $assessment, $nowMs, $historySeconds);
+    }
+
     /** @return array<string,mixed>|null */
     public function snapshot(int $deviceId): ?array
     {

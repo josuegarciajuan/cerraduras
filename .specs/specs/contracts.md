@@ -17468,3 +17468,32 @@ como `state=OCCUPIED`, `exit_phase=unconfirmed`, `reason=exit_unconfirmed`.
 No hay endpoint nuevo. `bin/run-tests.sh` BLOCK 107 verifica contratos y
 cableado. `health/deep` añade `checks.radar_authority` (modo, salas, store,
 revisión, edad, frames ignorados, errores).
+
+## F140 — `/dashboard-api/sensores/v2/radar/live` → `buffer`
+
+Aditivo. Presente también en el evento SSE `live`. `null` si no hay estado del
+radar.
+
+```json
+"buffer": {
+  "window_s": 5, "history_s": 60,
+  "config_key": "…", "maximum_range_m": 2.5, "minimum_range_m": 0.6,
+  "thresholds": { "probable_pct": 35, "strong_pct": 90, "door_cycle_pct": 5 },
+  "level": "probable", "reasons": ["probable_activity", "distance_inside"],
+  "transitions": 1, "episodes": 0,
+  "last_frame_ms": 1763000000000, "stale_ms": 30000,
+  "segments":  [{ "from_ms": 1763000000000, "to_ms": null, "state": "present" }],
+  "history_segments": [ … ],
+  "distances": [{ "at_ms": 1763000000000, "distance_m": 1.82, "zone": "inside" }],
+  "out_of_range": { "distance_m": 3.4, "beyond_m": 0.9, "zone": "outside",
+                    "at_ms": 1763000000000, "age_s": 2, "same_config": true },
+  "now": { "at_ms": 1763000000000, "presence_pct": 72, "current_episode_s": 3.1 }
+}
+```
+
+- `segments[].state ∈ {present, absent, nodata}`; el último `to_ms` es `null`.
+- `distances` excluye `0.000` y otra configuración.
+- `out_of_range.zone ∈ {border, outside}` y `null` si no hay eco reciente.
+- `now.presence_pct` = `round(presenceFraction × 100)`; `now` no entra en el
+  hash SSE.
+- Sin nuevos endpoints, códigos de error ni cabeceras.

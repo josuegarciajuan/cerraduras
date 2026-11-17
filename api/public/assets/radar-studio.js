@@ -39,6 +39,7 @@
     timer: null,
     wizardTimer: null,
     ageTimer: null,
+    bufferTimer: null,
     soakTimer: null,
     lastSoak: 0,
     roomRetries: 0,
@@ -127,7 +128,8 @@
         last_distance: sc.last_distance != null ? sc.last_distance : (payload.last_distance != null ? payload.last_distance : null),
         last_distance_age_s: sc.last_distance_age_s != null ? sc.last_distance_age_s : (payload.last_distance_age_s != null ? payload.last_distance_age_s : null),
         server_ts: sc.server_ts || payload.server_ts || null,
-        pipeline: payload.pipeline || sc.pipeline || null
+        pipeline: payload.pipeline || sc.pipeline || null,
+        buffer: payload.buffer || sc.buffer || null
       };
     }
     return payload;
@@ -314,15 +316,140 @@
     var live = S.live || liveFromScope(S.scope);
     if (!live) return;
     renderDetection(live);
+    renderBuffer(live);
     renderChips(live);
     renderCalibration();
+  }
+
+  /** F140: reloj del servidor en ms (el buffer viaja con marcas absolutas). */
+  function serverNowMs() {
+    var ts = S.live && S.live.server_ts ? Date.parse(S.live.server_ts) : NaN;
+    if (!isFinite(ts)) return Date.now();
+    if (S.liveSkewTs !== ts) {
+      S.liveSkewTs = ts;
+      S.liveSkewMs = Date.now() - ts;
+    }
+    return Date.now() - num(S.liveSkewMs, 0);
+  }
+
+  function stripHtml(model) {
+    var html = '';
+    model.segments.forEach(function (seg) {
+      html += '<span class="buffer-seg" style="left:' + seg.left_pct.toFixed(2) + '%;width:' + seg.width_pct.toFixed(2)
+        + '%;background:' + seg.color + '"></span>';
+    });
+    model.distances.forEach(function (d) {
+      if (d.left_pct < 0 || d.left_pct > 100) return;
+      html += '<span class="buffer-echo ' + d.tone + '" style="left:' + d.left_pct.toFixed(2)
+        + '%" title="eco ' + d.distance_m.toFixed(2) + ' m · ' + d.zone + '"></span>';
+    });
+    html += '<span class="buffer-now" title="ahora"></span>';
+    return html;
+  }
+
+  function renderBuffer(live) {
+    var box = $('bufferBox');
+    if (!box) return;
+    var buf = live && live.buffer;
+    if (!buf || !window.RadarScope || !window.RadarScope.bufferModel) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    var now = serverNowMs();
+    var model = window.RadarScope.bufferModel(buf, now);
+    var pct = $('bufferPct');
+    var level = $('bufferLevel');
+    var strip = $('bufferStrip');
+    var fill = $('bufferFill');
+    var reasons = $('bufferReasons');
+    var extra = $('outOfRange');
+    var history = $('bufferHistoryStrip');
+
+    if (!model) {
+      if (pct) { pct.textContent = '—'; pct.className = 'buffer-pct dim'; }
+      if (level) level.textContent = 'SIN DATOS';
+      if (strip) strip.innerHTML = '';
+      if (fill) { fill.style.width = '0%'; fill.className = 'buffer-gauge-fill dim'; }
+      if (reasons) reasons.textContent = 'Buffer no disponible para este radar.';
+      if (extra) extra.classList.add('hidden');
+      return;
+    }
+
+    box.className = 'buffer-box ' + model.tone;
+    if (pct) {
+      pct.textContent = model.hasData ? model.presence_pct + ' %' : '—';
+      pct.className = 'buffer-pct ' + model.tone;
+    }
+    if (level) {
+      level.textContent = model.levelLabel
+        + (model.current_episode_s > 0 ? ' · ' + model.current_episode_s.toFixed(1) + ' s en curso' : '');
+    }
+    if (strip) strip.innerHTML = stripHtml(model);
+    if (fill) {
+      fill.style.width = (model.hasData ? model.presence_pct : 0) + '%';
+      fill.className = 'buffer-gauge-fill ' + model.tone;
+    }
+    var gauge = $('bufferGauge');
+    if (gauge) {
+      var marks = [model.thresholds.probable_pct, model.thresholds.strong_pct];
+      gauge.querySelectorAll('.buffer-mark').forEach(function (m) { m.remove(); });
+      marks.forEach(function (value, i) {
+        var mark = document.createElement('span');
+        mark.className = 'buffer-mark';
+        mark.style.left = clampPct(value) + '%';
+        mark.title = (i === 0 ? 'umbral probable ' : 'umbral confirmado ') + value + ' %';
+        gauge.appendChild(mark);
+      });
+    }
+    if (reasons) {
+      reasons.textContent = model.reasons.length
+        ? model.reasons.join(' · ')
+        : 'sin motivos registrados';
+    }
+    var oor = model.out_of_range;
+    if (extra) {
+      if (oor) {
+        extra.textContent = '👁 ' + oor.label + '. No cuenta como presencia ni como ausencia.';
+        extra.classList.remove('hidden');
+      } else {
+        extra.classList.add('hidden');
+      }
+    }
+    if (history) {
+      var histModel = window.RadarScope.bufferHistoryModel(buf, now);
+      history.innerHTML = histModel ? stripHtml(histModel) : '';
+    }
+    var from = $('bufferFrom');
+    if (from) from.textContent = '−' + model.window_s + ' s';
+    var win = $('bufferWindow');
+    if (win) win.textContent = String(model.window_s);
+    var hwin = $('bufferHistoryWindow');
+    if (hwin) hwin.textContent = String(num(buf.history_s, 60));
+  }
+
+  function clampPct(v) {
+    var n = num(v, 0);
+    return Math.max(0, Math.min(100, n));
+  }
+
+  function tickBuffer() {
+    if (!S.live || document.hidden) return;
+    renderBuffer(S.live);
   }
 
   function renderScope() {
     if (!S.scope || !S.scope.scope) return;
     var sc = S.scope.scope;
     var host = $('scopeSvg');
-    if (host && window.RadarScope) host.innerHTML = window.RadarScope.buildSvg(currentScope() || sc);
+    if (host && window.RadarScope) {
+      var scopeForSvg = currentScope() || sc;
+      // F140: el eco fuera de alcance viaja en el bloque `buffer`, no en `scope`.
+      if (S.live && S.live.buffer && S.live.buffer.out_of_range) {
+        scopeForSvg = Object.assign({}, scopeForSvg, { out_of_range: S.live.buffer.out_of_range });
+      }
+      host.innerHTML = window.RadarScope.buildSvg(scopeForSvg);
+    }
     renderDiagnosis(sc);
     syncControls(sc);
     renderActive(sc);
@@ -1104,6 +1231,10 @@
       if (document.hidden || S.tab !== 'radar') return;
       tickLiveAge();
     }, 1000);
+    S.bufferTimer = setInterval(function () {
+      if (S.tab !== 'radar') return;
+      tickBuffer();
+    }, 250);
     S.soakTimer = setInterval(function () {
       if (document.hidden || S.busy || S.tab !== 'radar') return;
       var active = S.active || (S.scope && S.scope.scope && S.scope.scope.active_operation);
@@ -1116,7 +1247,7 @@
 
   function stopPolling() {
     stopLiveStream();
-    ['timer', 'wizardTimer', 'ageTimer', 'soakTimer'].forEach(function (key) {
+    ['timer', 'wizardTimer', 'ageTimer', 'bufferTimer', 'soakTimer'].forEach(function (key) {
       if (S[key]) clearInterval(S[key]);
       S[key] = null;
     });

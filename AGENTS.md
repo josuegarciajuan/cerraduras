@@ -265,6 +265,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F137 Apagado de luz en salas con política radar** | **`RadarRoomLightPolicyTest`/`IotSessionServiceTest` + BLOCK 105** | **Implementado: OFF diferido tras ciclo de puerta + ausencia, cancelable con OPEN/PRESENT; PROTO2/radar_door incluido; almacén y TIMBRADO intactos** |
 | **F138 Ocupación única STANDARD + radar DP1 + luz fiel** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest` + `croquis-logic.test.js`** | **Implementado: motor único para todas las STANDARD; DP1 principal, DP9 auxiliar; puerta abierta = umbral; sin OFF por silencio/DP9 exterior; bombilla = switch; GET de Radar Studio sin escritura en `/wizard`; migraciones 0153/0154** |
 | **F139 Ingreso selectivo de sensores y ocupación v2** | **BLOCK 107 + `StandardOccupancyV2Test`/`PresenceEventIngestPolicyTest`** | **Implementado: transiciones + ventana de captura, retención diaria, sensor de puerta de oficina dado de alta** |
+| **F140 Buffer de detección y eco fuera de alcance en Radar Studio** | **BLOCK 108 + `RadarEvidenceBufferTimelineTest`/`RadarBufferViewTest`/`radar-scope.test.js`** | **Implementado: tira de 5 s con %, umbrales y motivos; aviso y anillo de eco fuera de alcance; validación visual pendiente** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1833,3 +1834,33 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: `RadarModuleTest`, `RadarOccupancySignalTest`,
   `PolicyNoWarningsTest`, `StandardOccupancyV2Test`, replay
   `--radar-chain=1` y BLOCK 107 ampliado.
+
+### F140 — Buffer de detección y eco fuera de alcance en Radar Studio
+
+- **Tira del buffer**: `/sensores` → Radar Studio pinta los 5 s reales del
+  algoritmo (`RADAR_WINDOW_SECONDS`): verde = `PRESENT`, rojo = `ABSENT`, gris
+  = sin datos (antes de la primera evidencia o tras la frescura). Se desliza
+  cada 250 ms en el cliente con `server_ts`; no pide datos extra.
+- **% de presencia**: `presenceFraction` de la ventana, con los umbrales
+  `RADAR_PROBABLE_FRACTION`, `RADAR_STRONG_FRACTION` y el 5 % del ciclo de
+  puerta. Son los mismos que usa el motor (`RadarConfig`), así que la pantalla
+  no puede contradecirlo.
+- **Nivel y motivos**: `confirmed/probable/weak/none/unknown` y los códigos del
+  assessor traducidos a texto.
+- **Eco fuera de alcance**: última DP9 positiva `border`/`outside` de la
+  configuración vigente con edad ≤ `RADAR_DISTANCE_MAX_AGE_SECONDS`; muestra
+  la distancia, el exceso y la antigüedad, y un anillo discontinuo en el
+  croquis. Es diagnóstico: no crea presencia ni ausencia (los `0.000` se
+  descartan, F110).
+- **Contrato**: bloque aditivo `buffer` en `/dashboard-api/sensores/v2/radar/live`
+  y en el SSE `live`. `buffer.now` y `out_of_range.age_s` quedan fuera del hash
+  del SSE para no emitir un evento cada 500 ms.
+- **Clases**: `RadarBufferView` (pura), `RadarStateStore::bufferView()` (sin
+  escrituras), `RadarEvidenceBuffer::windowTimeline()/distanceSamplesInWindow()/
+  latestOutOfRange()`, y en el cliente `RadarScope.bufferModel/outOfRangeModel`.
+- **Límite físico**: solo se ve lo que el radar publica; más allá del alcance
+  algunos firmwares no emiten DP9 y con objetivo presente el MCU 1.0.3 puede
+  dejar de publicar DP1/DP9.
+- **Verificación**: `RadarEvidenceBufferTimelineTest` (27),
+  `RadarBufferViewTest` (46), `radar-scope.test.js` (69) y BLOCK 108. Sin
+  migración, sin endpoint nuevo, sin Tuya y sin pollers.

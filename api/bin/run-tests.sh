@@ -11010,6 +11010,133 @@ PYEOF
 fi
 
 # =============================================================================
+# BLOCK 108 — F140: buffer de detección y eco fuera de alcance
+# Trazabilidad: RF-463…RF-468 · docs/radar-algoritmo-f139.md
+# =============================================================================
+block "BLOCK 108 — F140: buffer de detección y ecos fuera de alcance"
+
+for _f140_file in \
+    src/Domain/Radar/RadarEvidenceBuffer.php \
+    src/Domain/Radar/RadarBufferView.php \
+    src/Domain/Radar/RadarStateStore.php \
+    src/Infrastructure/Sensors/RadarLiveService.php \
+    public/assets/radar-scope.js \
+    public/assets/radar-studio.js \
+    public/sensores.html \
+    tests/Unit/RadarEvidenceBufferTimelineTest.php \
+    tests/Unit/RadarBufferViewTest.php; do
+    if [ -f "$_f140_file" ]; then
+        pass "F140: existe $_f140_file"
+    else
+        fail "F140: falta $_f140_file"
+    fi
+done
+
+for _f140_php in \
+    src/Domain/Radar/RadarEvidenceBuffer.php \
+    src/Domain/Radar/RadarBufferView.php \
+    src/Domain/Radar/RadarStateStore.php \
+    src/Infrastructure/Sensors/RadarLiveService.php \
+    src/Http/Controllers/RadarEventStreamController.php \
+    tests/Unit/RadarEvidenceBufferTimelineTest.php \
+    tests/Unit/RadarBufferViewTest.php; do
+    if php -l "$_f140_php" >/dev/null 2>&1; then
+        pass "F140: sintaxis $_f140_php"
+    else
+        fail "F140: sintaxis $_f140_php"
+    fi
+done
+
+for _f140_unit in RadarEvidenceBufferTimelineTest RadarBufferViewTest; do
+    if php "tests/Unit/${_f140_unit}.php" >"/tmp/f140-${_f140_unit}.log" 2>&1; then
+        pass "F140: unit ${_f140_unit}"
+    else
+        fail "F140: unit ${_f140_unit}" "$(tail -3 "/tmp/f140-${_f140_unit}.log" | tr '\n' ' ')"
+    fi
+done
+
+if node tests/Unit/radar-scope.test.js >/tmp/f140-radar-scope.log 2>&1; then
+    pass "F140: unidades de Radar Scope"
+else
+    fail "F140: unidades de Radar Scope" "$(tail -3 /tmp/f140-radar-scope.log | tr '\n' ' ')"
+fi
+
+# Cableado estático: la tira, el % y el aviso de eco existen en la UI.
+if grep -q 'id="bufferStrip"' public/sensores.html && grep -q 'id="outOfRange"' public/sensores.html; then
+    pass "F140: UI declara tira del buffer y aviso de eco"
+else
+    fail "F140: UI" "faltan #bufferStrip o #outOfRange"
+fi
+if grep -q 'bufferModel' public/assets/radar-scope.js && grep -q 'outOfRangeModel' public/assets/radar-scope.js; then
+    pass "F140: lógica pura del buffer exportada"
+else
+    fail "F140: lógica" "faltan bufferModel/outOfRangeModel"
+fi
+if grep -q 'renderBuffer' public/assets/radar-studio.js && grep -q 'bufferTimer' public/assets/radar-studio.js; then
+    pass "F140: Radar Studio pinta y desliza el buffer"
+else
+    fail "F140: Radar Studio" "no pinta el buffer"
+fi
+# El bloque estático del buffer entra en el hash SSE; la parte del reloj no.
+if grep -q "unset(\$hashData\['buffer'\]\['now'\])" src/Http/Controllers/RadarEventStreamController.php; then
+    pass "F140: SSE excluye la parte dinámica del buffer"
+else
+    fail "F140: SSE" "el hash incluye buffer.now"
+fi
+if grep -q "'buffer' => \$this->bufferFor" src/Infrastructure/Sensors/RadarLiveService.php; then
+    pass "F140: /radar/live expone el buffer"
+else
+    fail "F140: /radar/live" "sin bloque buffer"
+fi
+# Sin rastro de Tuya ni polling nuevo en la vista del buffer.
+if grep -qi 'tuya' src/Domain/Radar/RadarBufferView.php; then
+    fail "F140: sin Tuya" "RadarBufferView menciona Tuya"
+else
+    pass "F140: sin Tuya en la vista del buffer"
+fi
+
+# Coherencia HTTP del contrato aditivo (si el servidor está arriba).
+if [ "$SERVER_UP" = true ]; then
+    _f140_room=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='DEVELOPMENTROOM' LIMIT 1" 2>/dev/null)
+    if [ -n "$_f140_room" ]; then
+        _f140_live=$(curl -s --max-time 5 "${API_BASE}/dashboard-api/sensores/v2/radar/live?room_id=${_f140_room}" 2>/dev/null)
+        _f140_cmp=$(python3 - "$_f140_live" <<'PYEOF'
+import json, sys
+try:
+    payload = json.loads(sys.argv[1])
+except Exception:
+    print('skip')
+    sys.exit(0)
+buf = payload.get('buffer')
+if not isinstance(buf, dict):
+    print('skip')
+    sys.exit(0)
+required = ('window_s', 'history_s', 'thresholds', 'level', 'segments',
+            'history_segments', 'distances', 'out_of_range', 'now', 'last_frame_ms', 'stale_ms')
+missing = [k for k in required if k not in buf]
+if missing:
+    print('bad missing:' + ','.join(missing))
+    sys.exit(0)
+if 'presence_pct' not in (buf.get('now') or {}):
+    print('bad now.presence_pct')
+    sys.exit(0)
+th = buf.get('thresholds') or {}
+if not all(k in th for k in ('probable_pct', 'strong_pct', 'door_cycle_pct')):
+    print('bad thresholds')
+    sys.exit(0)
+print('ok')
+PYEOF
+)
+        case "$_f140_cmp" in
+            ok)   pass "F140: /radar/live entrega el contrato del buffer" ;;
+            skip) skip "F140: contrato HTTP del buffer" "sala sin estado de radar" ;;
+            *)    fail "F140: contrato HTTP del buffer" "$_f140_cmp" ;;
+        esac
+    fi
+fi
+
+
+# =============================================================================
 # POST-FLIGHT F118 — restaurar la calibración del radar
 # =============================================================================
 _restore_radar_profile

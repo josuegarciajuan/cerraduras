@@ -12183,3 +12183,17 @@ pendientes.
 - [x] TSK-F139.1-34: enforce en room 201.
 - [x] TSK-F139.1-35: regresión completa con 0 fallos.
 - [x] TSK-F139.1-36: documentación operativa y estado final.
+
+### F140 — Buffer de detección en Radar Studio
+- [x] TSK-F140-01: `RadarEvidenceBuffer::windowTimeline` (tramos absolutos).
+- [x] TSK-F140-02: `distanceSamplesInWindow` y `latestOutOfRange`.
+- [x] TSK-F140-03: `RadarBufferView` con umbrales de `RadarConfig`.
+- [x] TSK-F140-04: `RadarStateStore::bufferView` (solo lectura).
+- [x] TSK-F140-05: `buffer` aditivo en `/radar/live`.
+- [x] TSK-F140-06: SSE excluye la parte dinámica del buffer del hash.
+- [x] TSK-F140-07: tarjeta de buffer en `/sensores` (tira, %, umbrales, motivos).
+- [x] TSK-F140-08: aviso y anillo de eco fuera de alcance.
+- [x] TSK-F140-09: deslizamiento de la tira en el cliente.
+- [x] TSK-F140-10: units `RadarEvidenceBufferTimelineTest` y `RadarBufferViewTest`.
+- [x] TSK-F140-11: ampliación de `radar-scope.test.js`.
+- [x] TSK-F140-12: BLOCK 108 y regresión completa.

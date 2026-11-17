@@ -149,6 +149,8 @@ final class RadarLiveService
             // F139: la interpretación única del radar, la misma que usa el motor.
             'assessment' => $assessment,
             'radar' => $radarBlock,
+            // F140: buffer de detección y ecos fuera de alcance (solo lectura).
+            'buffer' => $this->bufferFor((int) $device['id']),
             'presence_mode' => $this->presenceMode($roomId),
             'presence_stale' => (bool) ($live['presence_stale'] ?? false),
             'stale_seconds' => (int) ($status['stale_seconds'] ?? RadarFreshness::staleSeconds()),
@@ -215,6 +217,25 @@ final class RadarLiveService
             $now = (int) round(microtime(true) * 1000);
             $assessment = $store->assess($deviceId, $now);
             return $assessment?->toArray($now);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * F140: vista del buffer del radar. Best-effort: si el estado no está
+     * disponible, Radar Studio simplemente no pinta la tira.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function bufferFor(int $deviceId): ?array
+    {
+        try {
+            $store = new \App\Domain\Radar\RadarStateStore(
+                \App\Domain\Radar\RadarStateStore::defaultDir()
+            );
+            $now = (int) round(microtime(true) * 1000);
+            return $store->bufferView($deviceId, $now);
         } catch (\Throwable $e) {
             return null;
         }
