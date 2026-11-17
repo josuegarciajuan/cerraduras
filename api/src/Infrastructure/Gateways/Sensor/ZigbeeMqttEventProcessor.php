@@ -262,7 +262,10 @@ final class ZigbeeMqttEventProcessor
         }
 
         $material = $this->materialHint($meta, $sensor, $roomId, $radarUpdate);
-        if ($material['store'] && $sensor === PresenceEvent::SENSOR_PRESENCE) {
+        // La liveness se actualiza con hechos reales (puerta, DP1 nuevo, DP9
+        // nueva, cambio de configuración), nunca con republicaciones cacheadas.
+        // Con 60 radares, un UPDATE por trama (~1,6 s) es inviable.
+        if ($material['store']) {
             $this->devices->updateLastSeen($device->id);
         }
 
