@@ -87,6 +87,10 @@ ROOM_TYPE_PRIMARY=$($MYSQL -sN -e "SELECT id FROM room_types ORDER BY id LIMIT 1
 ROOM_TYPE_ALT=$($MYSQL -sN -e "SELECT id FROM room_types WHERE id <> $ROOM_TYPE_PRIMARY ORDER BY id LIMIT 1" 2>/dev/null)
 [ -z "$ROOM_TYPE_ALT" ] && ROOM_TYPE_ALT=$ROOM_TYPE_PRIMARY
 export ROOM_TYPE_PRIMARY ROOM_TYPE_ALT
+# F143.2: marca de ocupaciones existentes antes de la corrida. La guardia final
+# falla si aparecen ocupaciones nuevas en salas que no sean las sintéticas.
+OCC_MAX_BEFORE=$($MYSQL -sN -e "SELECT COALESCE(MAX(id),0) FROM room_occupations" 2>/dev/null)
+[ -z "$OCC_MAX_BEFORE" ] && OCC_MAX_BEFORE=0
 # La sala Zigbee es la que tiene el pack con radar de presencia, no un id fijo:
 # el pack se ha movido entre almacenZigbee y PROTO2 en distintas fases.
 ZIGBEE_ROOM_ID=$($MYSQL -sN -e "SELECT r.id FROM rooms r
@@ -2552,6 +2556,8 @@ fi
 if [ -z "$F38_ROOM_ID" ]; then
   F38_ROOM_ID=1
   fail "F38: sala sintética" "no se pudo crear; se usará la sala 1 (riesgo de contaminar)"
+else
+  pass "F38: sala sintética #$F38_ROOM_ID (pack #$F38_PACK_ID)"
 fi
 
 http_test POST /api/v1/workers/qr/validate  200  "Validate worker QR → open"  --key RPI-DEV \
@@ -7276,6 +7282,8 @@ fi
 if [ -z "$F96_ROOM_ID" ]; then
   F96_ROOM_ID=1
   fail "F96: sala sintética" "no se pudo crear; se usará la sala 1 (riesgo de contaminar)"
+else
+  pass "F96: sala sintética #$F96_ROOM_ID (pack #$F96_PACK_ID, RPI $F96_RPI_EXT)"
 fi
 
 # Esquema
@@ -11785,6 +11793,18 @@ if grep -q "tuya" -i src/Domain/RoomOccupations/*.php src/Http/Controllers/RoomO
     fail "F143: Tuya reintroducido en el módulo"
 else
     pass "F143: sin Tuya en el módulo de ocupaciones"
+fi
+
+# =============================================================================
+# GUARDIA F143.2 — ninguna prueba debe dejar ocupaciones en salas reales
+# =============================================================================
+if [ -n "${OCC_MAX_BEFORE:-}" ]; then
+    OCC_LEAK=$($MYSQL -sN -e "SELECT CONCAT(o.id,':',r.code,':',o.opened_at) FROM room_occupations o JOIN rooms r ON r.id=o.room_id WHERE o.id > $OCC_MAX_BEFORE AND r.code NOT LIKE 'F38-%' AND r.code NOT LIKE 'F96-%' AND (o.close_reason = 'entry_timeout' OR (o.close_reason = 'reset' AND o.status = 'MANUALLY_CLOSED')) ORDER BY o.id" 2>/dev/null)
+    if [ -z "$OCC_LEAK" ]; then
+        pass "F143.2: sin ocupaciones nuevas en salas reales"
+    else
+        fail "F143.2: ocupaciones nuevas en salas reales" "$(echo "$OCC_LEAK" | tr '\n' ' ')"
+    fi
 fi
 
 # =============================================================================
