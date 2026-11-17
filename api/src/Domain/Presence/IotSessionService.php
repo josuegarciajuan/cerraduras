@@ -214,6 +214,13 @@ final class IotSessionService
                         $now,
                         $correlationId
                     );
+                    if ((string) ($event['sensor'] ?? '') === PresenceEvent::SENSOR_PRESENCE) {
+                        error_log('[F142.2] std room=' . $room->id
+                            . ' in=' . (string) ($event['value'] ?? '-')
+                            . ' out=' . $session->presenceState . '/' . $session->occupancyState
+                            . ' reason=' . (string) ($standard['reason'] ?? '-')
+                            . ' applied=' . ((bool) ($standard['applied'] ?? false) ? '1' : '0'));
+                    }
                     $this->iotSessions->commit();
 
                     $session = $standard['session'];
