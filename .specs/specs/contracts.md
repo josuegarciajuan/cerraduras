@@ -17717,3 +17717,96 @@ Los vídeos usan las rutas F141 ya existentes (`audit:read`). Errores:
 
 `hotel_camera_events.event_type` admite `MOVEMENT`. Las columnas
 `occupation_id` y `occupation_event_id` son nullable para conservar el histórico.
+
+## F142.1 — Contrato de huella y consistencia del radar (aditivo)
+
+**Huella.** `config_key` es SHA-256 hexadecimal de 64 caracteres cuando la
+configuración se conoce; puede ser `null`. `config_key_scheme` ∈
+`sha256-v1 | legacy_sha1 | none | unknown`.
+
+### `assessment.distance_consistency`
+
+Presente en `/dashboard-api/sensores/v2/radar/live`, en el evento SSE `live`,
+en el bloque `radar` de `/live` y en `health/deep`. `null` si no se evaluó.
+
+```json
+{
+  "status": "contradicted",
+  "reasons": ["sustained_outside", "dp1_present", "shadow_only"],
+  "sample_count": 9,
+  "inside_count": 0,
+  "border_count": 1,
+  "outside_count": 8,
+  "outside_fraction": 0.889,
+  "span_s": 11.5,
+  "window_s": 15,
+  "maximum_range_m": 1.5,
+  "tolerance_m": 0.2,
+  "config_key": "<sha256>",
+  "config_scheme": "sha256-v1",
+  "requested_mode": "shadow",
+  "effective_mode": "shadow",
+  "would_signal": "UNKNOWN",
+  "effective_signal": "PRESENT",
+  "first_sample_ms": 1763000000000,
+  "last_sample_ms": 1763000011500,
+  "last_inside_ms": null
+}
+```
+
+- `status` ∈ `disabled | consistent | contradicted | insufficient | unavailable`.
+- `would_signal` ∈ `UNKNOWN | null`. `effective_signal` ∈ `UNKNOWN | PRESENT | null`.
+- `requested_mode` ∈ `off | shadow | enforce`; `effective_mode` puede ser
+  `shadow` aunque se solicite `enforce` (fuera de allowlist o sin autoridad
+  F139.1 en `enforce`).
+- `outside_fraction` = `outside_count / sample_count`; `border_count` no cuenta
+  como exterior.
+
+### `buffer.consistency`
+
+Mismo objeto que `assessment.distance_consistency`. Se añade también en
+`/radar/scope`. No entra en el hash SSE (es estable, pero se mantiene fuera para
+no duplicar el payload).
+
+### `radar.signal` / `radar.would_signal`
+
+- `radar.signal` ∈ `PRESENT | ABSENT | UNKNOWN`; es la señal que el motor usa
+  realmente (incluye `distance_contradiction` en `enforce`).
+- `radar.would_signal` refleja lo que habría decidido la política en `shadow`.
+
+### `profile.traits.distance_consistency`
+
+```json
+{
+  "enabled": true,
+  "window_s": 15,
+  "min_span_s": 8,
+  "min_samples": 5,
+  "outside_fraction": 0.8,
+  "inside_grace_s": 3
+}
+```
+
+### Configuración
+
+| Variable | Defecto | Uso |
+|---|---|---|
+| `RADAR_DISTANCE_CONSISTENCY_MODE` | `shadow` | `off`, `shadow`, `enforce` |
+
+La allowlist es la de `F139_RADAR_AUTHORITY_ROOMS`. Sin
+`F139_RADAR_AUTHORITY_ENABLED=true` y `F139_RADAR_AUTHORITY_MODE=enforce`,
+`RADAR_DISTANCE_CONSISTENCY_MODE=enforce` se comporta como `shadow`.
+
+### `health/deep` → `checks.radar_authority.distance_consistency`
+
+```json
+{
+  "requested_mode": "shadow",
+  "rooms": [201],
+  "enforce_rooms": []
+}
+```
+
+Cada entrada de `snapshots` añade `mode` y `distance_consistency.status`.
+
+**Sin migración de BD, sin endpoints nuevos y sin cambios en las peticiones.**
