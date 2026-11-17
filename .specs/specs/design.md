@@ -27932,3 +27932,38 @@ dispositivo para validar sensibilidad y fijar el alcance temporal máximo.
 `zy-m100` de fiabilidad dispersa, y la caracterización podrá separarlos cuando
 exista evidencia suficiente. El WZ-M100 está marcado `verified: false` hasta la
 prueba física.
+
+## F143 — Ocupaciones físicas por habitación
+
+**Modelo.** Tres tablas aditivas (`room_occupations`,
+`room_occupation_participants`, `room_occupation_events`) y dos columnas nuevas
+en `hotel_camera_events` (`occupation_id`, `occupation_event_id`). La ocupación
+activa se marca con `active_marker=1`; la restricción única
+`(room_id, active_marker)` impide dos episodios abiertos por sala.
+
+**Ciclo.** `ENTRY_PENDING → OCCUPIED → VACANCY_VERIFY → COMPLETED`, con
+`UNCERTAIN`, `ENTRY_NOT_CONFIRMED` y `MANUALLY_CLOSED` como salidas válidas.
+Una ocupación cerrada no se reabre: una nueva entrada crea otra fila.
+
+**Escritura.** `RoomOccupationService` bloquea la fila de `rooms`, busca la
+ocupación activa con `FOR UPDATE`, aplica la transición e inserta el evento con
+`source_key` único. Todos los métodos públicos tienen un envoltorio best-effort
+para no bloquear accesos ni sensores.
+
+**Integración.**
+- `QrValidateService`, `AccessKeyService` y `WorkerQrService` registran la
+  credencial aceptada antes de abrir y pasan `occupation_id`/`occupation_event_id`
+  a F141.
+- `IotSessionService` registra `DOOR_MOVEMENT` con cada `OPEN` físico aplicado,
+  confirma ocupación con presencia y traduce `EXIT_VERIFY`/`VACANT_CONFIRMED` a
+  verificación y cierre. `exit-scan` cierra las ventanas de entrada vencidas.
+- `RoomResetService` cierra la ocupación abierta como `MANUALLY_CLOSED`.
+- `HotelCameraRecordingService` admite `MOVEMENT` y correlaciona eventos; el
+  grabador reutiliza su lógica de clips y coalescencia.
+
+**Lectura.** El controlador expone listado paginado por cursor y detalle lazy.
+La analítica de habitaciones añade contadores agregados. La UI abre un drawer en
+la misma página, resume cada fila y expande cronología y vídeos inline.
+
+**Histórico.** Los eventos F141 con `occupation_id NULL` no se reasignan; se
+devuelven en `legacy_events` claramente separados.

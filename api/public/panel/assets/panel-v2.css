@@ -344,3 +344,24 @@ tr:hover td{background:#f7f9fd}
   .btn-sm,.btn-xs,.icon-btn{min-height:44px;min-width:44px}
   .row-actions{gap:8px}
 }
+
+/* F143 — ocupaciones físicas */
+.occ-thumb { width: 54px; height: 34px; object-fit: cover; border-radius: 4px; display: block; }
+.occupation-row-open > td { background: rgba(37,99,235,.04); }
+.occupation-detail-row > td { background: #f8fafc; padding: 0; }
+.occ-detail { padding: 12px 14px; border-left: 3px solid #2563eb; }
+.occ-timeline { list-style: none; margin: 0; padding: 0; }
+.occ-event { padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+.occ-event:last-child { border-bottom: 0; }
+.occ-event-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.occ-event-head small { color: #64748b; }
+.occ-clips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.occ-clip { width: 250px; max-width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.occ-clip video { width: 100%; max-height: 150px; border-radius: 6px; background: #0f172a; }
+.occ-clip-missing { border: 1px dashed #cbd5e1; border-radius: 6px; padding: 10px; min-height: 64px; justify-content: center; }
+.occ-legacy { margin-top: 12px; }
+.occ-legacy summary { cursor: pointer; color: #475569; font-weight: 600; }
+@media (max-width: 720px) {
+  .occ-clip { width: 100%; }
+  .occ-thumb { display: none; }
+}

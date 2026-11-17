@@ -17675,3 +17675,45 @@ radar.
   ```
   `status` ∈ `identified | provisional | unsupported`;
   `resolved_by` ∈ `identity | conservative | characterization | explicit | generic`.
+
+## F143 — Contrato de ocupaciones físicas
+
+### Tablas
+
+- `room_occupations(id, room_id, status, origin, opened_at, confirmed_at,
+  vacancy_started_at, closed_at, entry_deadline_at, close_reason, active_marker,
+  created_at, updated_at)`.
+- `room_occupation_participants(id, occupation_id, participant_key,
+  participant_type, stay_id, worker_id, worker_session_id, access_key_id,
+  role_id, display_label_snapshot, first_seen_at, last_seen_at, created_at)`.
+- `room_occupation_events(id, occupation_id, participant_id, event_type,
+  direction, source, confidence, source_key, access_event_id,
+  key_access_event_id, presence_event_id, hotel_camera_event_id,
+  correlation_id, occurred_at, meta_json, created_at)`.
+
+Estados: `ENTRY_PENDING`, `OCCUPIED`, `VACANCY_VERIFY`, `UNCERTAIN`,
+`COMPLETED`, `ENTRY_NOT_CONFIRMED`, `MANUALLY_CLOSED`.
+Participantes: `STAY`, `WORKER`, `ACCESS_KEY`, `ROLE_KEY`, `MASTER_KEY`,
+`SENSOR_ONLY`, `UNKNOWN`.
+Eventos: `CREDENTIAL_ACCEPTED`, `ENTRY_CONFIRMED`, `DOOR_MOVEMENT`,
+`PRESENCE_CONFIRMED`, `VACANCY_VERIFY_STARTED`, `VACANCY_VERIFY_CANCELLED`,
+`VACANCY_CONFIRMED`, `ENTRY_TIMEOUT`, `MANUAL_CLOSE`.
+Direcciones: `ENTRY`, `EXIT`, `UNKNOWN`.
+
+### Endpoints
+
+`GET /api/v1/rooms/{id}/occupations?from&to&status&origin&with_video&cursor&limit`
+(`rooms:read`). Devuelve `room_id`, `items`, `next_cursor`, `server_ts`.
+Cada item incluye estado, origen, fechas, duración, participantes, contadores,
+resumen de vídeo y alertas.
+
+`GET /api/v1/room-occupations/{id}` (`rooms:read`). Devuelve `occupation` con
+participantes, eventos, clips y `legacy_events`.
+
+Los vídeos usan las rutas F141 ya existentes (`audit:read`). Errores:
+`invalid_room`, `invalid_range`, `occupation_not_found`.
+
+### Cámara
+
+`hotel_camera_events.event_type` admite `MOVEMENT`. Las columnas
+`occupation_id` y `occupation_event_id` son nullable para conservar el histórico.

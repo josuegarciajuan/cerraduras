@@ -268,6 +268,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F140 Buffer de detección y eco fuera de alcance en Radar Studio** | **BLOCK 108 + `RadarEvidenceBufferTimelineTest`/`RadarBufferViewTest`/`radar-scope.test.js`** | **Implementado: tira de 5 s con %, umbrales y motivos; aviso y anillo de eco fuera de alcance; validación visual pendiente** |
 | **F141 Cámaras del hotel (inventario, asignación, entrada/salida y clips)** | **BLOCK 109 + `HotelCameraConnectionUrlTest`/`HotelCameraCipherTest`/`HotelCameraExitTransitionTest`/`HotelCameraContractTest`** | **Implementado: 2 cámaras realmonitor en PROTO2 (ONLINE); grabación real verificada a 15 s (H.264 720p, sin audio en la fuente); regresión en curso** |
 | **F142 Varios modelos de radar con un algoritmo único** | **`RadarModelCatalogTest`/`RadarModelMapperTest`/`RadarModelAgnosticDomainTest`/`radar-converters-parity.test.js` + BLOCK F142** | **Implementado: catálogo `zy-m100`/`wz-m100`/`generic-dp1`, identificación automática en la primera conexión, conversor del WZ y calibración por perfil; WZ-M100 de oficina identificado y aplicando ajustes por push** |
+| **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1947,3 +1948,28 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   PROTO2 conservando su perfil `zy-m100` con los mismos valores de siempre.
 - **Pendiente**: prueba física (calibración guiada y ocupación) con el WZ-M100;
   `mcuVersionRequest` para distinguir variantes del ZY (hoy comparten identidad).
+
+
+### F143 — Ocupaciones físicas por habitación (RF-481…RF-500)
+
+- **Modelo**: `room_occupations`, `room_occupation_participants` y
+  `room_occupation_events` (migración `0159`). `hotel_camera_events` añade
+  `occupation_id`, `occupation_event_id` y el tipo `MOVEMENT`.
+- **Regla**: una ocupación es un episodio físico continuo; una estancia puede
+  contener varias. Empieza por credencial aceptada o por sensores, admite varios
+  participantes y entradas, y solo termina con vacío confirmado o cierre manual.
+- **Integración**: QR de estancia, QR de llave, ficha NFC y QR maestro abren o
+  reutilizan la ocupación antes de abrir la cerradura. El motor STANDARD registra
+  movimientos de puerta, presencia y verificación de salida. `exit-scan` vence
+  las entradas pendientes y `RoomResetService` cierra manualmente.
+- **Vídeo**: cada evento se correlaciona con su evento de cámara F141; el
+  grabador reutiliza clips y añade `MOVEMENT`. Los eventos anteriores sin
+  `occupation_id` se muestran como "sin agrupar".
+- **UI**: botón **👥 Ocupaciones** en `/panel → Habitaciones`; drawer en la misma
+  página con abiertas primero, filtros de hoy/7/30/personalizado, estados,
+  origen y "solo con vídeo"; cada fila se expande inline con cronología y
+  reproductores.
+- **Límites**: máximo una ocupación activa por sala (restricción de BD),
+  idempotencia por `source_key`, escritura best-effort y sin Tuya ni polling.
+- **Verificación**: units F143, BLOCK 110, smoke funcional con dos credenciales,
+  movimiento, vacío y reentrada. Regresión completa en curso.

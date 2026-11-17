@@ -46,8 +46,14 @@ final class HotelCameraExitTransition
      *
      * @param list<string> $actions
      */
-    public static function applySafe(int $roomId, string $cycleKey, string $occurredAt, array $actions): void
-    {
+    public static function applySafe(
+        int $roomId,
+        string $cycleKey,
+        string $occurredAt,
+        array $actions,
+        ?int $occupationId = null,
+        ?int $occupationEventId = null
+    ): void {
         if ($actions === [] || $cycleKey === '') {
             return;
         }
@@ -56,7 +62,9 @@ final class HotelCameraExitTransition
             $service = new HotelCameraRecordingService($pdo, new HotelCameraRepository($pdo));
             foreach ($actions as $action) {
                 match ($action) {
-                    self::ACTION_START => $service->recordExitStart($roomId, $cycleKey, $occurredAt),
+                    self::ACTION_START => $service->recordExitStart(
+                        $roomId, $cycleKey, $occurredAt, $occupationId, $occupationEventId
+                    ),
                     self::ACTION_CONFIRM => $service->recordExitConfirmed($roomId, $cycleKey),
                     self::ACTION_CANCEL => $service->recordExitCancelled($roomId, $cycleKey),
                     default => null,

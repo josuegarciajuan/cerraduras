@@ -44,6 +44,7 @@ use App\Domain\Rooms\RoomService;
 use App\Domain\Rooms\RoomStateService;
 use App\Domain\Rooms\RoomTypeRepository;
 use App\Domain\Rooms\RoomTypeService;
+use App\Domain\RoomOccupations\RoomOccupationService;
 use App\Domain\Stays\StayRepository;
 use App\Domain\Stays\StayService;
 use App\Domain\Stays\StayStateMachine;
@@ -2171,6 +2172,11 @@ $roomControlController = new RoomControlController(
     $roomRepo
 );
 
+// F143: ocupaciones físicas por habitación (listado y detalle de solo lectura).
+$roomOccupationController = new \App\Http\Controllers\RoomOccupationController(
+    new RoomOccupationService($pdo)
+);
+
 $presenceEventRepo = new PresenceEventRepository($pdo);
 // $iotSessionRepo already created above (needed by QrValidateService for dashboard)
 
@@ -2883,7 +2889,9 @@ $router->get('/api/v1/rooms/{id}/hotel-cameras',             [$hotelCameraContro
 $router->put('/api/v1/rooms/{id}/hotel-cameras/{cameraId}',  [$hotelCameraController, 'assign'],   $authFactory(['rooms:write']));
 $router->delete('/api/v1/rooms/{id}/hotel-cameras/{cameraId}', [$hotelCameraController, 'unassign'], $authFactory(['rooms:write']));
 $router->get('/api/v1/rooms/{id}/hotel-camera-events',       [$hotelCameraRecordingController, 'events'], $authFactory(['audit:read']));
-$router->get('/api/v1/rooms/{id}/hotel-camera-clips',        [$hotelCameraRecordingController, 'clips'],  $authFactory(['audit:read']));
+// F143 — ocupaciones físicas de una habitación.
+$router->get('/api/v1/rooms/{id}/occupations',               [$roomOccupationController, 'index'], $authFactory(['rooms:read']));
+$router->get('/api/v1/room-occupations/{id}',                [$roomOccupationController, 'show'],  $authFactory(['rooms:read']));$router->get('/api/v1/rooms/{id}/hotel-camera-clips',        [$hotelCameraRecordingController, 'clips'],  $authFactory(['audit:read']));
 $router->get('/api/v1/hotel-camera-clips/{id}',              [$hotelCameraRecordingController, 'showClip'], $authFactory(['audit:read']));
 $router->get('/api/v1/hotel-camera-clips/{id}/video',        [$hotelCameraRecordingController, 'video'],  $authFactory(['audit:read']));
 $router->get('/api/v1/hotel-camera-clips/{id}/poster',       [$hotelCameraRecordingController, 'poster'], $authFactory(['audit:read']));

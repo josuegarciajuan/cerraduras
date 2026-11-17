@@ -488,7 +488,14 @@ final class AnalyticsController
                       WHERE v.room_id = r.id AND v.created_at BETWEEN :from5 AND :to5) AS visits,
                     (SELECT MAX(ae.occurred_at) FROM access_events ae WHERE ae.room_id = r.id) AS last_access_at,
                     (SELECT COUNT(*) FROM worker_sessions ws
-                      WHERE ws.room_id = r.id AND ws.exited_at IS NULL) AS workers_inside
+                      WHERE ws.room_id = r.id AND ws.exited_at IS NULL) AS workers_inside,
+                    (SELECT COUNT(*) FROM room_occupations o
+                      WHERE o.room_id = r.id AND o.active_marker = 1) AS occupations_open,
+                    (SELECT COUNT(*) FROM room_occupations o
+                      WHERE o.room_id = r.id AND o.opened_at >= UTC_DATE()) AS occupations_today,
+                    (SELECT COUNT(*) FROM room_occupations o
+                      WHERE o.room_id = r.id
+                        AND o.status IN ('ENTRY_NOT_CONFIRMED','UNCERTAIN','MANUALLY_CLOSED')) AS occupations_attention
              FROM rooms r
              LEFT JOIN room_types rt ON rt.id = r.room_type_id
              LEFT JOIN device_packs p ON p.id = r.pack_id
@@ -506,6 +513,9 @@ final class AnalyticsController
             $row['anomalies'] = (int) $row['anomalies'];
             $row['visits'] = (int) $row['visits'];
             $row['workers_inside'] = (int) $row['workers_inside'];
+            $row['occupations_open'] = (int) $row['occupations_open'];
+            $row['occupations_today'] = (int) $row['occupations_today'];
+            $row['occupations_attention'] = (int) $row['occupations_attention'];
         }
         unset($row);
 
@@ -613,6 +623,19 @@ final class AnalyticsController
             $daily[(string) $row['d']]['sessions'] = (int) $row['c'];
         }
 
+        $occupations = $this->rows(
+            "SELECT o.id, o.status, o.origin, o.opened_at, o.confirmed_at, o.closed_at,
+                    TIMESTAMPDIFF(SECOND, o.opened_at, COALESCE(o.closed_at, UTC_TIMESTAMP(3))) AS duration_seconds,
+                    (SELECT COUNT(*) FROM room_occupation_participants p
+                      WHERE p.occupation_id = o.id) AS participants,
+                    (SELECT COUNT(*) FROM room_occupation_events e
+                      WHERE e.occupation_id = o.id AND e.event_type = 'CREDENTIAL_ACCEPTED') AS entries
+               FROM room_occupations o
+              WHERE o.room_id = :id AND o.opened_at BETWEEN :from AND :to
+              ORDER BY o.opened_at DESC LIMIT 50",
+            [':id' => $id, ':from' => $from, ':to' => $to]
+        );
+
         return Response::json(200, [
             'range' => ['from' => $fromLocal->format('Y-m-d'), 'to' => $toLocal->format('Y-m-d'), 'days' => $days],
             'room' => $room,
@@ -623,6 +646,7 @@ final class AnalyticsController
             'visits' => $visits,
             'anomalies' => $anomalies,
             'devices' => $devices,
+            'occupations' => $occupations,
             'daily' => $this->fillDaily($fromLocal, $days, $daily, ['sessions' => 0, 'accesses' => 0]),
         ]);
     }
