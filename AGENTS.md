@@ -267,6 +267,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F139 Ingreso selectivo de sensores y ocupación v2** | **BLOCK 107 + `StandardOccupancyV2Test`/`PresenceEventIngestPolicyTest`** | **Implementado: transiciones + ventana de captura, retención diaria, sensor de puerta de oficina dado de alta** |
 | **F140 Buffer de detección y eco fuera de alcance en Radar Studio** | **BLOCK 108 + `RadarEvidenceBufferTimelineTest`/`RadarBufferViewTest`/`radar-scope.test.js`** | **Implementado: tira de 5 s con %, umbrales y motivos; aviso y anillo de eco fuera de alcance; validación visual pendiente** |
 | **F141 Cámaras del hotel (inventario, asignación, entrada/salida y clips)** | **BLOCK 109 + `HotelCameraConnectionUrlTest`/`HotelCameraCipherTest`/`HotelCameraExitTransitionTest`/`HotelCameraContractTest`** | **Implementado: 2 cámaras realmonitor en PROTO2 (ONLINE); grabación real verificada a 15 s (H.264 720p, sin audio en la fuente); regresión en curso** |
+| **F142 Varios modelos de radar con un algoritmo único** | **`RadarModelCatalogTest`/`RadarModelMapperTest`/`RadarModelAgnosticDomainTest`/`radar-converters-parity.test.js` + BLOCK F142** | **Implementado: catálogo `zy-m100`/`wz-m100`/`generic-dp1`, identificación automática en la primera conexión, conversor del WZ y calibración por perfil; WZ-M100 de oficina identificado y aplicando ajustes por push** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1901,3 +1902,48 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: `RadarEvidenceBufferTimelineTest` (27),
   `RadarBufferViewTest` (56), `radar-scope.test.js` (75) y BLOCK 108. Sin
   migración, sin endpoint nuevo, sin Tuya y sin pollers.
+
+### F142 — Varios modelos de radar con un único algoritmo (RF-469…RF-480)
+
+- **Motivo**: convivían radares con peculiaridades distintas. El ZY-M100-S_2
+  publica `radar_sensitivity` y sus marcadores llegan por un conversor externo;
+  el WZ-M100 (Wenzhi) publica `sensitivity`, usa otros datapoints para retardo
+  y fading y no tenía conversor. El código asumía un único modelo.
+- **Principio**: el algoritmo de detección es **uno**. Solo cambian los
+  adaptadores (nombres, límites, rejilla) y los rasgos del hardware.
+- **Catálogo**: `api/config/radar-models.json` con `zy-m100`, `wz-m100` y
+  `generic-dp1`. `RadarModelRegistry` lo carga (con catálogo mínimo embebido si
+  el fichero falla).
+- **Identificación en la primera conexión**: `RadarProfileResolver` resuelve por
+  identidad Zigbee (`manufacturer` + `model_id`); si varias variantes comparten
+  identidad usa la más conservadora (`provisional`); un modelo desconocido cae
+  en `generic-dp1` (`unsupported`). La caracterización (≥20 episodios DP1)
+  afina la variante. `RadarIdentification` lo persiste en
+  `devices.meta_json.radar_profile` y **nunca bloquea la ingesta**. Sin
+  identidad publicada no se adivina el modelo.
+- **Alta**: `php api/bin/radar-provision.php --room=<code> --ieee=<0x…>
+  [--mqtt-profile=dev] [--profile=<id>] [--apply]` lee la identidad real de
+  `zigbee2mqtt/bridge/devices`, crea/actualiza el dispositivo y escribe
+  `radar_model` en el mapa. No crea packs ni reinicia servicios.
+- **Entrada**: el mapper traduce los nombres del fabricante al vocabulario del
+  sistema; los ajustes propios (`interval_time`) van en `meta.settings_extra`.
+- **Salida**: `normalizeCommands($input, $model)` ajusta a la rejilla del
+  modelo y `toDevicePayload()` traduce al nombre del fabricante. La lista de
+  claves publicables de `publish-json.js` sale del catálogo.
+- **Rasgos**: `RadarTraits` (fiabilidad de la distancia, tolerancia, frescura,
+  respaldo DP1, cadencia, quirks). `RadarConfig` y `RadarProfile` los usan como
+  valor por defecto; el entorno sigue mandando.
+- **Contrato aditivo**: `profile` y `dp_caps` en `/radar/live` y `/radar/scope`;
+  los sliders del panel se ajustan con esos límites.
+- **Conversores**: `docs/zigbee2mqtt/external_converters/wz-m100-evidence.js`
+  emite los mismos marcadores `p1`/`v1` que el del ZY. El del ZY **no se toca**.
+  Test de paridad obligatorio.
+- **Garantía**: `RadarModelAgnosticDomainTest` falla si el dominio menciona un
+  modelo, un fabricante o un datapoint.
+- **Sin Tuya ni pollers. Sin migración**: todo va en `meta_json` y en datos.
+- **Verificación**: units F142, `radar-converters-parity.test.js`, BLOCK F142 y
+  regresión completa. En vivo: WZ-M100 de oficina `identified`, marcadores
+  nuevos, `apply` confirmado por push (`sensitivity`, alcance, fading) y
+  PROTO2 conservando su perfil `zy-m100` con los mismos valores de siempre.
+- **Pendiente**: prueba física (calibración guiada y ocupación) con el WZ-M100;
+  `mcuVersionRequest` para distinguir variantes del ZY (hoy comparten identidad).
