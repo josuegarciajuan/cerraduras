@@ -16,6 +16,7 @@ use App\Domain\Presence\PresenceCaptureWindow;
 use App\Domain\Presence\IotSessionService;
 use App\Domain\Sensors\RadarDistanceReportRepository;
 use App\Domain\Sensors\RadarPresenceReportRepository;
+use App\Infrastructure\Radar\RadarIdentification;
 use App\Infrastructure\Zigbee\RadarCalibrationConvergence;
 use InvalidArgumentException;
 use Throwable;
@@ -31,7 +32,8 @@ final class ZigbeeMqttEventProcessor
         private ?RadarPresenceReportRepository $presenceReports = null,
         private ?RadarCalibrationConvergence $calibrationConvergence = null,
         private ?RadarStateStore $radarStates = null,
-        private ?PresenceCaptureWindow $capture = null
+        private ?PresenceCaptureWindow $capture = null,
+        private ?RadarIdentification $radarIdentification = null
     ) {
         $this->switchStates ??= new ZigbeeSwitchStateService($devices);
     }
@@ -147,6 +149,31 @@ final class ZigbeeMqttEventProcessor
             $meta['door_polarity'] = DoorPolarity::value($device->meta);
             $mappedEvent['meta'] = $meta;
             $mappedEvent['value'] = DoorPolarity::canonical($device->meta, $rawValue);
+        }
+
+        // F142: identificación del modelo de radar en la primera conexión (y
+        // reconciliación si cambia la identidad Zigbee). No bloquea la ingesta.
+        if ($sensor === 'PRESENCE' && $this->radarIdentification !== null) {
+            try {
+                $currentMeta = is_array($device->meta) ? $device->meta : [];
+                $identity = [
+                    'manufacturer' => $meta['manufacturer']
+                        ?? ($currentMeta['identity']['manufacturer'] ?? null),
+                    'model_id' => $meta['model_id']
+                        ?? ($currentMeta['identity']['model_id'] ?? null),
+                    'software_build_id' => $meta['software_build_id']
+                        ?? ($currentMeta['identity']['software_build_id'] ?? null),
+                ];
+                $identified = $this->radarIdentification->identify($device, $currentMeta, $identity);
+                $device->meta = is_array($identified['profile']) ? array_merge($currentMeta, ['radar_profile' => $identified['profile']]) : $currentMeta;
+                if ($identified['changed']) {
+                    error_log('[radar-identification] device=' . $device->id . ' profile=' . (string) ($identified['profile']['id'] ?? '?')
+                        . ' status=' . (string) ($identified['profile']['status'] ?? '?')
+                        . ' by=' . (string) ($identified['profile']['resolved_by'] ?? '?'));
+                }
+            } catch (Throwable $e) {
+                error_log('[radar-identification] ' . $e->getMessage());
+            }
         }
 
         // A retained/bootstrap message seeds state but is not a live transition.

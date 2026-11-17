@@ -11,7 +11,7 @@ use Throwable;
  * RadarPointMeasurement — F105/RF-221.
  *
  * Mide un punto físico (interior o exterior) con lecturas NUEVAS de distancia.
- * El radar ZY-M100-S_2 publica todo su estado en cada mensaje, incluido
+ * Los radares soportados publican todo su estado en cada mensaje, incluido
  * `target_distance`; por eso un mensaje reciente no demuestra por sí solo que
  * la distancia se haya vuelto a medir. Aquí solo cuentan como lecturas nuevas:
  *

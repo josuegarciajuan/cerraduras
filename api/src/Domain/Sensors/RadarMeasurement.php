@@ -11,7 +11,8 @@ use Throwable;
  * RadarMeasurement — F102/F103.
  *
  * Evidencia de una ventana de calibración, ligada a una configuración concreta.
- * El radar ZY-M100 es event-driven: solo publica cuando cambia algo. Por eso la
+ * Los radares soportados son event-driven: solo publican cuando cambia algo.
+ * Por eso la
  * evidencia principal es el estado crudo al inicio de la ventana más la ausencia
  * de transiciones contradictorias. El mínimo histórico de 8 reportes/10 s se
  * conserva como modo de respaldo cuando no hay un estado inicial fresco.

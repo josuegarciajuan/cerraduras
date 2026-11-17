@@ -17627,3 +17627,51 @@ radar.
   dato ya recortado (útil fuera del navegador) y **no** entran en el hash SSE
   porque su borde se desplaza con el reloj.
 - Sin nuevos endpoints, códigos de error ni cabeceras.
+
+## F142 — Contrato de perfiles de radar (aditivo)
+
+`/dashboard-api/sensores/v2/radar/status` y `/radar/live` añaden:
+
+```json
+{
+  "profile": {
+    "id": "wz-m100",
+    "label": "WZ-M100 (Wenzhi, MCU 1.0.8)",
+    "verified": false,
+    "traits": {
+      "model_id": "wz-m100",
+      "reliability": "sparse",
+      "tolerance_m": 0.2,
+      "distance_max_age_s": 30,
+      "dp1_fallback": { "enabled": true, "grace_s": 1.5, "max_range_m": 3.0 },
+      "cadence_ms": 1700,
+      "frame_stale_s": 30,
+      "quirks": ["grid_unverified", "interval_time_only"]
+    }
+  },
+  "dp_caps": {
+    "far_min": 10, "far_max": 1000, "far_step": 10,
+    "sens_min": 1, "sens_max": 9,
+    "near_min": 0,
+    "far_step_m": 0.1, "near_step_m": 0.1,
+    "fading_min_s": 5, "fading_max_s": 1500, "fading_step_s": 5,
+    "delay_min_s": 0, "delay_max_s": 10, "delay_step_s": 0.1
+  }
+}
+```
+
+- `profile.id` ∈ `zy-m100 | wz-m100 | generic-dp1 | <id del catálogo>`.
+- `dp_caps` conserva las claves históricas (`far_min`, `far_max`, `far_step`,
+  `sens_min`, `sens_max`, `off_far`, `target_scale`, `near_min`) y añade las
+  nuevas en metros y segundos.
+- Sin cambios de forma en peticiones. Las claves que no reconoce el modelo se
+  descartan al publicar.
+- `radar_profile` de `devices.meta_json`:
+  ```json
+  {"id":"wz-m100","label":"…","family":"wz-m100","status":"identified",
+   "resolved_by":"identity","resolved_at":"…","catalog_version":1,
+   "identity":{"manufacturer":"_TZE204_laokfqwu","model_id":"TS0601","software_build_id":"…"},
+   "traits":{…},"evidence":{}}
+  ```
+  `status` ∈ `identified | provisional | unsupported`;
+  `resolved_by` ∈ `identity | conservative | characterization | explicit | generic`.

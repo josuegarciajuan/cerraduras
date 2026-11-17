@@ -11,7 +11,8 @@ use Throwable;
 /**
  * RadarFreshness — F125.1.4.
  *
- * Frescura específica del radar Zigbee. El ZY-M100 publica periódicamente
+ * Frescura específica del radar Zigbee. Los radares soportados publican
+ * periódicamente
  * (~1,5 s); 300 s es demasiado margen para decir "online". Este helper
  * centraliza el umbral (30 s por defecto) y la edad de la última decisión.
  *

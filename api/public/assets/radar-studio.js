@@ -16,6 +16,7 @@
   var SOAK_MS = 5000;
 
   var S = {
+    caps: null,
     scope: null,
     preview: null,
     recommendation: null,
@@ -452,6 +453,7 @@
     }
     renderDiagnosis(sc);
     syncControls(sc);
+    applyCaps(sc);
     renderActive(sc);
     renderCalibration();
   }
@@ -669,7 +671,11 @@
       chest.push('<span class="pill dim">alcance ' + Number(settings.maximum_range).toFixed(2) + ' m</span>');
     }
     if (settings.radar_sensitivity != null) {
-      chest.push('<span class="pill dim">sens ' + Math.round(settings.radar_sensitivity) + '/9</span>');
+      var sensCap = S.caps && JSON.parse(S.caps).sens_max != null ? JSON.parse(S.caps).sens_max : 9;
+      chest.push('<span class="pill dim">sens ' + Math.round(settings.radar_sensitivity) + '/' + sensCap + '</span>');
+    }
+    if (sc.profile && sc.profile.label) {
+      chest.push('<span class="pill dim" title="Modelo identificado del radar">' + esc(sc.profile.label) + '</span>');
     }
     if (sc.door_state) {
       chest.push('<span class="pill ' + (sc.door_state === 'OPEN' ? 'warn' : 'dim') + '">puerta ' + esc(sc.door_state) + '</span>');
@@ -692,6 +698,48 @@
       var cls = item.severity === 'error' ? 'bad' : item.severity === 'warn' ? 'warn' : 'ok';
       return '<div class="check"><span class="dot ' + cls + '"></span> ' + esc(item.message) + '</div>';
     }).join('');
+  }
+
+  /**
+   * F142: los límites de los sliders salen del modelo del radar que informa el
+   * servidor (`dp_caps`). No se codifican aquí los límites de un modelo.
+   */
+  function applyCaps(sc) {
+    var caps = sc && sc.dp_caps ? sc.dp_caps : null;
+    if (!caps) return;
+    var sens = $('sensRange');
+    var range = $('rangeRange');
+    var min = $('minRange');
+    var delay = $('delayRange');
+    var fading = $('fadingRange');
+    if (sens) {
+      sens.min = String(caps.sens_min != null ? caps.sens_min : sens.min);
+      sens.max = String(caps.sens_max != null ? caps.sens_max : sens.max);
+    }
+    if (range) {
+      if (caps.far_min != null) range.min = String(caps.far_min / 100);
+      if (caps.far_max != null) range.max = String(caps.far_max / 100);
+      if (caps.far_step_m != null) range.step = String(caps.far_step_m);
+    }
+    if (min) {
+      if (caps.near_min != null) min.min = String(caps.near_min / 100);
+      if (caps.far_max != null) min.max = String(caps.far_max / 100);
+      if (caps.near_step_m != null) min.step = String(caps.near_step_m);
+    }
+    if (delay) {
+      if (caps.delay_min_s != null) delay.min = String(caps.delay_min_s);
+      if (caps.delay_max_s != null) delay.max = String(caps.delay_max_s);
+      if (caps.delay_step_s != null) delay.step = String(caps.delay_step_s);
+    }
+    if (fading) {
+      if (caps.fading_min_s != null) fading.min = String(caps.fading_min_s);
+      if (caps.fading_max_s != null) fading.max = String(caps.fading_max_s);
+      if (caps.fading_step_s != null) fading.step = String(caps.fading_step_s);
+    }
+    if (S.caps !== JSON.stringify(caps)) {
+      S.caps = JSON.stringify(caps);
+      updateSliderLabels();
+    }
   }
 
   function syncControls(sc) {
@@ -747,7 +795,8 @@
     var rangeOut = $('rangeOut');
     if (sens && sensOut) {
       var label = window.RadarScope ? window.RadarScope.sensitivityLabel(sens.value) : '';
-      sensOut.textContent = Math.round(num(sens.value, 7)) + '/9 · ' + label;
+      var sensMax = sens.max || '9';
+      sensOut.textContent = Math.round(num(sens.value, 7)) + '/' + sensMax + ' · ' + label;
     }
     if (range && rangeOut) rangeOut.textContent = Number(range.value).toFixed(2) + ' m';
     var min = $('minRange');

@@ -12219,3 +12219,24 @@ pendientes.
 - [x] TSK-F140-10: units `RadarEvidenceBufferTimelineTest` y `RadarBufferViewTest`.
 - [x] TSK-F140-11: ampliación de `radar-scope.test.js`.
 - [x] TSK-F140-12: BLOCK 108 y regresión completa.
+
+### F142 — Varios modelos de radar con un único algoritmo
+- [x] TSK-F142-01: catálogo `api/config/radar-models.json` (zy, wz, generic).
+- [x] TSK-F142-02: `RadarModel` y `RadarTraits` (adaptador y rasgos).
+- [x] TSK-F142-03: `RadarModelRegistry` con catálogo mínimo de respaldo.
+- [x] TSK-F142-04: `RadarProfileResolver` (identidad, conservador, caracterización, explícito).
+- [x] TSK-F142-05: `RadarIdentification` + gancho en `ZigbeeMqttEventProcessor`.
+- [x] TSK-F142-06: `bin/radar-provision.php` (identidad real desde `bridge/devices`).
+- [x] TSK-F142-07: mapper con traducción de nombres y `settings_extra`.
+- [x] TSK-F142-08: calibración por perfil (rejilla, base, payload, capacidades).
+- [x] TSK-F142-09: `publish-json.js` con lista de claves desde el catálogo.
+- [x] TSK-F142-10: `RadarConfig`/`RadarProfile` con rasgos (entorno > modelo).
+- [x] TSK-F142-11: controladores Radar Studio y wizard con límites del modelo.
+- [x] TSK-F142-12: UI con sliders y etiquetas por `dp_caps` y `profile`.
+- [x] TSK-F142-13: conversor `wz-m100-evidence.js` con marcadores idénticos.
+- [x] TSK-F142-14: tests `RadarModelCatalogTest`, `RadarModelMapperTest`,
+      `RadarModelAgnosticDomainTest`, `radar-converters-parity.test.js`.
+- [ ] TSK-F142-15: BLOCK de regresión y regresión completa.
+- [ ] TSK-F142-16: despliegue del conversor en el Zigbee2MQTT de oficina y
+      verificación en vivo del WZ-M100.
+- [ ] TSK-F142-17: prueba física (calibración y ocupación) con el WZ-M100.

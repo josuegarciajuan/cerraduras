@@ -516,10 +516,16 @@
     return html;
   }
 
+  // F142: el máximo de sensibilidad sale del modelo del radar (servidor).
+  function sensMax() {
+    var caps = (S.calibration && S.calibration.caps) || {};
+    return caps.sens_max != null ? caps.sens_max : 9;
+  }
+
   function radarSettingsLabel() {
     var st = (S.preflight && S.preflight.settings) || {};
     if (st.maximum_range == null) return 'Ajustes —';
-    return 'Alcance ' + st.maximum_range + ' m · sens ' + st.radar_sensitivity + '/9';
+    return 'Alcance ' + st.maximum_range + ' m · sens ' + st.radar_sensitivity + '/' + sensMax();
   }
 
   function qualityLabel(q) {
@@ -751,7 +757,7 @@
         + ' · ' + (st.model === 'distance_inside_only_v1' ? 'exterior verificado por presencia'
             : (cal.outside_point != null ? 'exterior (media) ' + Number(cal.outside_point).toFixed(2) + ' m' : 'exterior —'))
         + ' · ' + (cal.target_range != null ? 'ajuste ' + Number(cal.target_range).toFixed(2) + ' m' : 'ajuste —')
-        + (cal.sensitivity != null ? ' · sens ' + cal.sensitivity + '/9' : '')
+        + (cal.sensitivity != null ? ' · sens ' + cal.sensitivity + '/' + sensMax() : '')
         + (cal.confidence ? ' · ' + cal.confidence : '')
         + '</div>';
     }
@@ -950,7 +956,7 @@
     var settings = (S.run.calibration && S.run.calibration.initial_settings) || {};
     if (settings.maximum_range != null) {
       html += '<p class="hint">Configuración inicial: sensibilidad ' + settings.radar_sensitivity
-        + '/9 · alcance ' + settings.maximum_range + ' m · fading ' + settings.fading_time + ' s</p>';
+        + '/' + sensMax() + ' · alcance ' + settings.maximum_range + ' m · fading ' + settings.fading_time + ' s</p>';
     }
     if (v.soak !== 'PASS') {
       html += '<p class="hint">El reposo revisa los últimos 30 minutos con la sala vacía. Puedes comprobarlo ahora o al volver a abrir la sala.</p>';
@@ -986,7 +992,7 @@
     });
     var settings = p.settings || {};
     if (settings.maximum_range != null) {
-      rows.push(['Radar', 'sens ' + settings.radar_sensitivity + '/9 · alcance ' + settings.maximum_range
+      rows.push(['Radar', 'sens ' + settings.radar_sensitivity + '/' + sensMax() + ' · alcance ' + settings.maximum_range
         + ' m · mín ' + settings.minimum_range + ' m · delay ' + settings.detection_delay
         + ' s · fading ' + settings.fading_time + ' s']);
     }
@@ -1550,7 +1556,7 @@
     var s = $('radarSettings');
     var settings = (S.preflight && S.preflight.settings) || {};
     if (s && settings.maximum_range != null) {
-      s.textContent = 'Alcance ' + settings.maximum_range + ' m · sens ' + settings.radar_sensitivity + '/9';
+      s.textContent = 'Alcance ' + settings.maximum_range + ' m · sens ' + settings.radar_sensitivity + '/' + sensMax();
     }
     var att = S.stepId ? activeAttemptFor(S.stepId) : null;
     var el = $('radarElapsed');
