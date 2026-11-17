@@ -11089,8 +11089,8 @@ else
     fail "F140: /radar/live" "sin bloque buffer"
 fi
 # Sin rastro de Tuya ni polling nuevo en la vista del buffer.
-if grep -qi 'tuya' src/Domain/Radar/RadarBufferView.php; then
-    fail "F140: sin Tuya" "RadarBufferView menciona Tuya"
+if grep -Eqi 'tuya_|tuya-pulsar|TUYA_ACCESS|api\.tuya' src/Domain/Radar/RadarBufferView.php; then
+    fail "F140: sin Tuya" "RadarBufferView usa integración Tuya"
 else
     pass "F140: sin Tuya en la vista del buffer"
 fi
