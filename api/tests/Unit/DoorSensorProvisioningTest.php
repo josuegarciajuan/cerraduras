@@ -109,6 +109,38 @@ check('helper no lee credenciales por argv', !str_contains($helper, 'argv[3] ins
 check('helper admite permit_join y rename', str_contains($helper, "'permit_join'") && str_contains($helper, "'device/rename'"));
 check('helper falla cerrado en acciones desconocidas', str_contains($helper, 'invalid_action'));
 
+echo "\nRenombrado del topic\n";
+check('renombra en Z2M al cambiar de friendly', str_contains($script, 'renombrado Z2M'));
+check('tolera nombre ya aplicado', str_contains($script, 'already in use'));
+check('limpia la entrada antigua del mapa', str_contains($script, 'DeviceMapFile::remove'));
+
+$tmpMap = sys_get_temp_dir() . '/f145-map-' . getmypid() . '.json';
+@unlink($tmpMap);
+$entryA = DoorSensorNaming::mapEntry('0x983268fffe99107b');
+$entryB = DoorSensorNaming::mapEntry('0x403802fffe02f33d');
+$upsertA = \App\Infrastructure\Zigbee\DeviceMapFile::upsert($tmpMap, 'zigbee2mqtt/dev-zb-puerta', $entryA);
+\App\Infrastructure\Zigbee\DeviceMapFile::upsert($tmpMap, 'zigbee2mqtt/hotel1-zb-puerta', $entryA);
+\App\Infrastructure\Zigbee\DeviceMapFile::upsert($tmpMap, 'zigbee2mqtt/hotel2-zb-puerta', $entryB);
+check('upsert crea la entrada', $upsertA['action'] === 'create');
+
+$skipped = \App\Infrastructure\Zigbee\DeviceMapFile::remove($tmpMap, 'zigbee2mqtt/hotel2-zb-puerta', '0x983268fffe99107b');
+check('remove no borra la entrada de otro IEEE', $skipped['action'] === 'skipped');
+
+$removed = \App\Infrastructure\Zigbee\DeviceMapFile::remove($tmpMap, 'zigbee2mqtt/dev-zb-puerta', '0x983268fffe99107b');
+check('remove borra solo el topic indicado', $removed['action'] === 'remove');
+$mapNow = \App\Infrastructure\Zigbee\DeviceMapFile::load($tmpMap) ?? [];
+check('el topic nuevo se conserva', isset($mapNow['devices']['zigbee2mqtt/hotel1-zb-puerta']));
+check('el topic viejo desaparece', !isset($mapNow['devices']['zigbee2mqtt/dev-zb-puerta']));
+check('el otro dispositivo sigue mapeado', isset($mapNow['devices']['zigbee2mqtt/hotel2-zb-puerta']));
+
+$again = \App\Infrastructure\Zigbee\DeviceMapFile::remove($tmpMap, 'zigbee2mqtt/dev-zb-puerta', '0x983268fffe99107b');
+check('remove es idempotente', $again['action'] === 'noop');
+
+@unlink($tmpMap);
+foreach (glob($tmpMap . '.bak-*') ?: [] as $bak) {
+    @unlink($bak);
+}
+
 echo "\n";
 echo str_repeat('-', 60) . "\n";
 echo "Resultado: {$passed} passed, {$failed} failed\n";

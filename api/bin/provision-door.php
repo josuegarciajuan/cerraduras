@@ -302,9 +302,35 @@ $log('device: ' . ($existing === null ? 'crear' : 'actualizar ' . $existing->id)
     . ' · topic ' . $topic);
 $log('etiqueta: ' . $label);
 
+// Renombrado en Z2M: solo si cambia el nombre y el dispositivo ya existía.
+$previousFriendly = is_string($currentFriendly) && $currentFriendly !== '' ? $currentFriendly : null;
+$renameNeeded = $previousFriendly !== null && $previousFriendly !== $friendly;
+if ($renameNeeded) {
+    $log('renombrado Z2M: ' . $previousFriendly . ' → ' . $friendly);
+}
+
 if (!$opts['apply']) {
     $log('--dry-run: no se escribe nada. Usa --apply para provisionar.');
     exit(0);
+}
+
+if ($renameNeeded) {
+    $helper = dirname(__DIR__) . '/bin/zigbee-ingress/publish-request.js';
+    $res = $runNode([$helper, 'device/rename', json_encode([
+        'from' => $previousFriendly,
+        'to' => $friendly,
+    ]), '15']);
+    $response = trim($res['stdout']);
+    if ($res['code'] !== 0) {
+        // Si el nombre destino ya está en uso, el renombrado ya se hizo antes.
+        if (str_contains($response, 'already in use')) {
+            $log('Z2M: el nombre ya estaba aplicado');
+        } else {
+            $fail('el broker no confirmó el renombrado: ' . ($response !== '' ? $response : trim($res['stderr'])));
+        }
+    } else {
+        $log('Z2M: renombrado confirmado');
+    }
 }
 
 $pdo->beginTransaction();
@@ -341,6 +367,18 @@ try {
     $mapResult = DeviceMapFile::upsert($mapPath, $topic, $mapEntry);
 } catch (\Throwable $e) {
     $fail('dispositivo guardado, pero el mapa no se pudo actualizar: ' . $e->getMessage());
+}
+
+// El topic anterior no debe quedarse apuntando al mismo IEEE.
+if ($renameNeeded) {
+    try {
+        $removed = DeviceMapFile::remove($mapPath, DoorSensorNaming::topic((string) $previousFriendly), $ieee);
+        if ($removed['action'] === 'remove') {
+            $log('mapa: entrada antigua eliminada (' . $previousFriendly . ')');
+        }
+    } catch (\Throwable $e) {
+        $log('aviso: no se pudo limpiar la entrada antigua del mapa: ' . $e->getMessage());
+    }
 }
 
 $log('OK: device ' . $deviceId . ' (' . $ieee . ') → pack ' . $packCode);

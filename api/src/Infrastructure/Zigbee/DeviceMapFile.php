@@ -43,6 +43,55 @@ final class DeviceMapFile
         $action = $current === null ? 'create' : 'update';
         $map['devices'][$topic] = $entry;
 
+        $backup = self::persist($path, $map);
+
+        // Verificación: el fichero publicado debe releerse como JSON válido.
+        $check = self::load($path);
+        if ($check === null || !isset($check['devices'][$topic])) {
+            throw new \RuntimeException('el mapa publicado no contiene la entrada esperada');
+        }
+
+        return ['action' => $action, 'backup' => $backup, 'changed' => true];
+    }
+
+    /**
+     * Elimina la entrada de un topic.
+     *
+     * `$expectedExternalId` evita borrar una entrada que ya pertenece a otro
+     * dispositivo (defensa ante movimientos cruzados).
+     *
+     * @return array{action:string,backup:?string,changed:bool}
+     */
+    public static function remove(string $path, string $topic, ?string $expectedExternalId = null): array
+    {
+        $map = self::load($path);
+        if ($map === null || !isset($map['devices'][$topic])) {
+            return ['action' => 'noop', 'backup' => null, 'changed' => false];
+        }
+        $current = $map['devices'][$topic];
+        if ($expectedExternalId !== null
+            && (!is_array($current) || (string) ($current['external_id'] ?? '') !== $expectedExternalId)) {
+            return ['action' => 'skipped', 'backup' => null, 'changed' => false];
+        }
+
+        unset($map['devices'][$topic]);
+        $backup = self::persist($path, $map);
+
+        $check = self::load($path);
+        if ($check !== null && isset($check['devices'][$topic])) {
+            throw new \RuntimeException('la entrada del mapa no se pudo eliminar');
+        }
+
+        return ['action' => 'remove', 'backup' => $backup, 'changed' => true];
+    }
+
+    /**
+     * Copia de seguridad + escritura atómica del mapa completo.
+     *
+     * @param array<string,mixed> $map
+     */
+    private static function persist(string $path, array $map): ?string
+    {
         $backup = null;
         if (is_file($path)) {
             $backup = $path . '.bak-' . gmdate('Ymd\THis\Z');
@@ -70,13 +119,7 @@ final class DeviceMapFile
         }
         @chmod($path, 0640);
 
-        // Verificación: el fichero publicado debe releerse como JSON válido.
-        $check = self::load($path);
-        if ($check === null || !isset($check['devices'][$topic])) {
-            throw new \RuntimeException('el mapa publicado no contiene la entrada esperada');
-        }
-
-        return ['action' => $action, 'backup' => $backup, 'changed' => true];
+        return $backup;
     }
 
     /** @return array<string,mixed>|null */
