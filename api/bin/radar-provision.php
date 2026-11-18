@@ -22,6 +22,9 @@ declare(strict_types=1);
  *   php bin/radar-provision.php --room=DEVELOPMENTROOM --ieee=0xa4c1388a2b7269af --apply
  *   php bin/radar-provision.php --room=PROTO2 --ieee=0xa4c138b2a3c49dbe --apply --profile=zy-m100
  *     (--profile aquí fuerza el modelo; --mqtt-profile=dev elige broker)
+ *   php bin/radar-provision.php --room=PROTO2 --ieee=0x... --mqtt-profile=dev \
+ *     --antenna=oficina-1 --allow-multiple --apply
+ *     (coexistencia temporal: segundo radar en el pack; F147 fija devices.antenna_id)
  */
 
 require __DIR__ . '/../src/Support/Autoload.php';
@@ -46,9 +49,11 @@ $opts = [
     'friendly' => null,
     'map' => null,
     'move' => false,
+    'allow-multiple' => false,
+    'antenna' => null,
 ];
 foreach (array_slice($argv, 1) as $arg) {
-    if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|map)=(.+)$/', $arg, $m) === 1) {
+    if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|map|antenna)=(.+)$/', $arg, $m) === 1) {
         $opts[$m[1]] = $m[2];
     } elseif ($arg === '--apply') {
         $opts['apply'] = true;
@@ -56,9 +61,14 @@ foreach (array_slice($argv, 1) as $arg) {
         $opts['apply'] = false;
     } elseif ($arg === '--move') {
         $opts['move'] = true;
+    } elseif ($arg === '--allow-multiple') {
+        $opts['allow-multiple'] = true;
     } elseif ($arg === '--help' || $arg === '-h') {
         echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] "
-            . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--move] [--apply] [--map=/ruta]\n";
+            . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--move] [--allow-multiple] "
+            . "[--antenna=<code>] [--apply] [--map=/ruta]\n"
+            . "  --allow-multiple  permite un segundo radar en el pack (coexistencia temporal)\n"
+            . "  --antenna         antena Zigbee (zigbee_antennas.code); por defecto la del perfil MQTT\n";
         exit(0);
     } else {
         fwrite(STDERR, "[radar-provision] argumento desconocido: {$arg}\n");
@@ -83,7 +93,7 @@ $repo = new DeviceRepository($pdo);
 $existing = $repo->findByKindAndExternalId(Device::KIND_PRESENCE, $ieee);
 
 $stmt = $pdo->prepare(
-    'SELECT r.id, r.code, r.pack_id, dp.code AS pack_code
+    'SELECT r.id, r.code, r.pack_id, dp.code AS pack_code, dp.antenna_id AS pack_antenna_id
        FROM rooms r JOIN device_packs dp ON dp.id = r.pack_id
       WHERE r.code = :c LIMIT 1'
 );
@@ -102,6 +112,51 @@ if ($mqttProfile === '') {
 }
 if (!in_array($mqttProfile, ['prod', 'dev'], true)) {
     $fail('--mqtt-profile debe ser prod o dev');
+}
+
+// F147: antena dueña del canal. Explícita, o la única antena habilitada del
+// perfil de pipeline. `devices.antenna_id` es la verdad por dispositivo; el
+// pack conserva su antena.
+$antenna = null;
+$antennaCode = trim((string) ($opts['antenna'] ?? ''));
+$expectedPipeline = $mqttProfile === 'dev' ? 'dev' : 'prod';
+if ($antennaCode !== '') {
+    $stmt = $pdo->prepare(
+        'SELECT id, code, pipeline_profile, enabled FROM zigbee_antennas WHERE code = :c LIMIT 1'
+    );
+    $stmt->execute([':c' => $antennaCode]);
+    $antenna = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($antenna === null) {
+        $fail('antena no encontrada: ' . $antennaCode);
+    }
+    if ((int) $antenna['enabled'] !== 1) {
+        $fail('antena deshabilitada: ' . $antennaCode);
+    }
+    if ((string) $antenna['pipeline_profile'] !== $expectedPipeline) {
+        $fail('la antena ' . $antennaCode . ' usa perfil ' . $antenna['pipeline_profile']
+            . ', pero --mqtt-profile=' . $mqttProfile);
+    }
+} else {
+    $stmt = $pdo->prepare(
+        'SELECT id, code, pipeline_profile FROM zigbee_antennas WHERE enabled = 1 AND pipeline_profile = :p'
+    );
+    $stmt->execute([':p' => $expectedPipeline]);
+    $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    if (count($candidates) === 1) {
+        $antenna = $candidates[0];
+    } else {
+        $log('aviso: ' . count($candidates) . ' antenas con perfil ' . $expectedPipeline
+            . '; usa --antenna=<code> para fijar devices.antenna_id');
+    }
+}
+if ($antenna !== null) {
+    $log('antena: ' . $antenna['code'] . ' (id ' . (int) $antenna['id'] . ', perfil ' . $antenna['pipeline_profile'] . ')');
+    $packAntennaId = $room['pack_antenna_id'] !== null ? (int) $room['pack_antenna_id'] : null;
+    if ($packAntennaId !== null && $packAntennaId !== (int) $antenna['id']) {
+        $log('aviso: el pack ' . $room['pack_code'] . ' está vinculado a la antena ' . $packAntennaId
+            . '; este dispositivo quedará en ' . $antenna['code']
+            . ' hasta la puesta en marcha en su ubicación definitiva');
+    }
 }
 
 $registry = RadarModelRegistry::default();
@@ -177,8 +232,13 @@ if ($existing !== null && $existing->packId !== null && (int) $existing->packId 
 if ($existing === null || (int) ($existing->packId ?? 0) !== (int) $room['pack_id']) {
     $other = $repo->findOneByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE);
     if ($other !== null && $other->externalId !== $ieee) {
-        $fail('el pack ' . $room['pack_code'] . ' ya tiene un radar (device ' . $other->id . '). '
-            . 'Para sustituirlo usa bin/provision-dev-radar.php o retira el anterior.');
+        if (!$opts['allow-multiple']) {
+            $fail('el pack ' . $room['pack_code'] . ' ya tiene un radar (device ' . $other->id . '). '
+                . 'Para sustituirlo usa bin/provision-dev-radar.php o retira el anterior. '
+                . 'Para coexistencia temporal usa --allow-multiple.');
+        }
+        $log('allow-multiple: el pack ' . $room['pack_code'] . ' ya tiene el radar ' . $other->id
+            . ' (' . $other->externalId . '); coexistencia temporal autorizada');
     }
 }
 
@@ -279,6 +339,11 @@ try {
             'transport' => Device::TRANSPORT_ZIGBEE2MQTT,
         ]);
         $repo->updateMeta($deviceId, $meta);
+    }
+    // F147: la antena del canal es la verdad por dispositivo.
+    if ($antenna !== null) {
+        $pdo->prepare('UPDATE devices SET antenna_id = :a WHERE id = :id')
+            ->execute([':a' => (int) $antenna['id'], ':id' => $deviceId]);
     }
     $pdo->commit();
 } catch (Throwable $e) {
