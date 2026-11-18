@@ -87,9 +87,17 @@ final class DeviceIntegrationStatusService
             ? (string) $row['last_seen_at']
             : null;
         $age = $this->ageSeconds($lastSignalAt);
-        [$mapFile, $spoolDir] = $this->pathsFor(
-            isset($row['mqtt_profile']) && is_string($row['mqtt_profile']) ? $row['mqtt_profile'] : null
-        );
+        $profile = null;
+        if (isset($row['mqtt_profile']) && is_string($row['mqtt_profile'])) {
+            $profile = $row['mqtt_profile'];
+        } elseif (is_array($row['meta'] ?? null) && isset($row['meta']['mqtt_profile'])
+            && is_string($row['meta']['mqtt_profile'])) {
+            // Los listados de packs entregan `meta` pero no promueven el perfil
+            // a primer nivel; sin esto un pack del canal dev se compara con el
+            // mapa de producción y aparece como `pending_mapping`.
+            $profile = $row['meta']['mqtt_profile'];
+        }
+        [$mapFile, $spoolDir] = $this->pathsFor($profile);
 
         if ($packId === null) {
             return $this->result(self::STATUS_DRAFT, false, $lastSignalAt, $age, 'no_pack');
