@@ -46,6 +46,16 @@ echo str_repeat('=', 60) . "\n\n";
 check('exige --move para cambiar de pack', str_contains($script, 'Usa --move para reasignarlo'));
 check('acepta --move', str_contains($script, "=== '--move'"));
 check('rechaza segundo radar en el pack', str_contains($script, 'ya tiene un radar'));
+check('sugiere --allow-multiple para coexistencia', str_contains($script, 'coexistencia temporal usa --allow-multiple'));
+check('acepta --allow-multiple', str_contains($script, "=== '--allow-multiple'")
+    && str_contains($script, "\$opts['allow-multiple'] = true"));
+check('con el flag audita la coexistencia', str_contains($script, 'coexistencia temporal autorizada'));
+check('acepta --antenna=<code>', str_contains($script, '|antenna)=')
+    && str_contains($script, "\$opts['antenna']"));
+check('valida el perfil de pipeline de la antena', str_contains($script, 'usa perfil ')
+    && str_contains($script, 'pipeline_profile'));
+check('fija devices.antenna_id', str_contains($script, 'UPDATE devices SET antenna_id = :a'));
+check('avisa si el pack está en otra antena', str_contains($script, 'está vinculado a la antena'));
 check('actualiza pack_id al mover', str_contains($script, "'pack_id' => (int) \$room['pack_id']"));
 check('conserva el perfil MQTT del dispositivo', str_contains($script, '$existing->meta[\'mqtt_profile\']'));
 check('perfil por defecto solo si no hay meta', str_contains($script, "? \$previousProfile : 'prod'"));
