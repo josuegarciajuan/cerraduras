@@ -5,6 +5,11 @@
       "port": 1886,
       "username": "zigbee2mqtt-dev",
       "password_file": "/etc/cerraduras/zigbee-dev-mqtt.pass"
+    },
+    "dev2": {
+      "port": 1887,
+      "username": "zigbee2mqtt-dev2",
+      "password_file": "/etc/cerraduras/zigbee-dev2-mqtt.pass"
     }
   }
 }
