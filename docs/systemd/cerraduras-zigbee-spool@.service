@@ -1,0 +1,17 @@
+[Unit]
+Description=Cerraduras — consumidor del spool Zigbee de la antena %i (F147)
+Documentation=file:///root/cerraduras/docs/ops-zigbee.md
+After=network-online.target cerraduras-api.service
+Wants=network-online.target cerraduras-api.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/cerraduras/api
+EnvironmentFile=/etc/cerraduras/antennas/%i.env
+ExecStart=/usr/bin/php bin/zigbee-spool-worker.php --watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

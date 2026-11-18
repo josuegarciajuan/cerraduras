@@ -50,6 +50,15 @@ final class ZigbeePipelineStatusService
         if (isset($profiles[$key])) {
             return $profiles[$key];
         }
+        // F147: un perfil de antena recién creado no debe heredar el estado de
+        // producción. Solo `prod`/`dev` conservan el fallback histórico.
+        if ($key !== 'prod' && $key !== 'dev') {
+            return $this->policy->resolve(
+                ['profile' => $key, 'enabled' => false],
+                time(),
+                $this->staleSeconds
+            );
+        }
         return $profiles['prod'] ?? $this->policy->resolve(
             ['profile' => $key, 'enabled' => false],
             time(),

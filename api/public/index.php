@@ -2908,6 +2908,41 @@ $router->get('/api/v1/hotel-camera-clips/{id}/video',        [$hotelCameraRecord
 $router->get('/api/v1/hotel-camera-clips/{id}/poster',       [$hotelCameraRecordingController, 'poster'], $authFactory(['audit:read']));
 $router->delete('/api/v1/hotel-camera-clips/{id}',           [$hotelCameraRecordingController, 'destroyClip'], $authFactory(['rooms:write']));
 
+// --- Routes: servidores y antenas Zigbee (F147) ---
+$zigbeeServerRepo = new \App\Domain\Zigbee\ZigbeeServerRepository($pdo);
+$zigbeeAntennaRepo = new \App\Domain\Zigbee\ZigbeeAntennaRepository($pdo);
+$zigbeeServerController = new \App\Http\Controllers\ZigbeeServerController($zigbeeServerRepo, $zigbeeAntennaRepo);
+$zigbeeAntennaController = new \App\Http\Controllers\ZigbeeAntennaController($pdo, $zigbeeAntennaRepo, $zigbeeServerRepo);
+$zigbeePackTransferController = new \App\Http\Controllers\ZigbeePackTransferController(
+    new \App\Domain\Zigbee\ZigbeePackTransferService($pdo)
+);
+
+$router->get('/api/v1/zigbee/servers',                    [$zigbeeServerController, 'index'],  $authFactory(['rooms:read']));
+$router->get('/api/v1/zigbee/servers/{id}',               [$zigbeeServerController, 'show'],   $authFactory(['rooms:read']));
+$router->post('/api/v1/zigbee/servers',                   [$zigbeeServerController, 'create'], $authFactory(['zigbee:write']));
+$router->put('/api/v1/zigbee/servers/{id}',               [$zigbeeServerController, 'update'], $authFactory(['zigbee:write']));
+$router->delete('/api/v1/zigbee/servers/{id}',            [$zigbeeServerController, 'delete'], $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/servers/{id}/probe',        [$zigbeeServerController, 'probe'],  $authFactory(['zigbee:write']));
+
+$router->get('/api/v1/zigbee/antennas',                   [$zigbeeAntennaController, 'index'],   $authFactory(['rooms:read']));
+$router->get('/api/v1/zigbee/antennas/{id}',              [$zigbeeAntennaController, 'show'],    $authFactory(['rooms:read']));
+$router->post('/api/v1/zigbee/antennas',                  [$zigbeeAntennaController, 'create'],  $authFactory(['zigbee:write']));
+$router->put('/api/v1/zigbee/antennas/{id}',              [$zigbeeAntennaController, 'update'],  $authFactory(['zigbee:write']));
+$router->delete('/api/v1/zigbee/antennas/{id}',           [$zigbeeAntennaController, 'delete'],  $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/antennas/{id}/probe',       [$zigbeeAntennaController, 'probe'],   $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/antennas/{id}/pairing',     [$zigbeeAntennaController, 'pairing'], $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/antennas/{id}/pipeline/apply', [$zigbeeAntennaController, 'pipelineApply'], $authFactory(['zigbee:write']));
+$router->get('/api/v1/zigbee/antennas/{id}/devices',      [$zigbeeAntennaController, 'devices'], $authFactory(['rooms:read']));
+
+$router->post('/api/v1/device-packs/{id}/antenna-preview',  [$zigbeePackTransferController, 'preview'], $authFactory(['zigbee:write']));
+$router->post('/api/v1/device-packs/{id}/antenna-transfer', [$zigbeePackTransferController, 'start'],   $authFactory(['zigbee:write']));
+$router->get('/api/v1/device-packs/{id}/antenna-transfers', [$zigbeePackTransferController, 'history'], $authFactory(['rooms:read']));
+$router->get('/api/v1/device-packs/{id}/antenna-transfer/active', [$zigbeePackTransferController, 'active'], $authFactory(['rooms:read']));
+$router->get('/api/v1/zigbee/transfers/{id}',               [$zigbeePackTransferController, 'status'], $authFactory(['rooms:read']));
+$router->post('/api/v1/zigbee/transfers/{id}/retry',        [$zigbeePackTransferController, 'retry'],  $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/transfers/{id}/finish',       [$zigbeePackTransferController, 'finish'], $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/transfers/{id}/cancel',       [$zigbeePackTransferController, 'cancel'], $authFactory(['zigbee:write']));
+
 // --- Routes: video portero de oficina TIMBRADO (F117, público LAN) ---
 $timbreStateController = new \App\Http\Controllers\TimbreStateController($pdo);
 $timbreController = new \App\Http\Controllers\TimbreController(

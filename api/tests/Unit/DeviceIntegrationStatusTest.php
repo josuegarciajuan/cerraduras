@@ -12,6 +12,9 @@ declare(strict_types=1);
 
 require __DIR__ . '/../../src/Support/Autoload.php';
 
+// F147: aislar del registro runtime del host en las pruebas.
+putenv('ZIGBEE_ANTENNAS_RUNTIME_FILE=/nonexistent/zigbee-antennas.json');
+
 use App\Domain\Devices\Device;
 use App\Domain\Devices\DeviceIntegrationStatusService;
 

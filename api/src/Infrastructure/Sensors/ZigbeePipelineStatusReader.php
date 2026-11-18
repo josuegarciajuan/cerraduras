@@ -19,6 +19,7 @@ final class ZigbeePipelineStatusReader
     /** @var callable(string):?bool|null */
     private $unitActive;
     private string $devEnvFile;
+    private ?\App\Infrastructure\Zigbee\AntennaRuntimeConfig $runtime;
 
     /**
      * @param callable(string):?bool|null $unitActive Optional override for tests
@@ -27,20 +28,45 @@ final class ZigbeePipelineStatusReader
     public function __construct(
         ?string $apiDir = null,
         ?callable $unitActive = null,
-        ?string $devEnvFile = null
+        ?string $devEnvFile = null,
+        ?\App\Infrastructure\Zigbee\AntennaRuntimeConfig $runtime = null
     ) {
         $this->apiDir = rtrim($apiDir ?? dirname(__DIR__, 3), '/');
         $this->unitActive = $unitActive;
         $this->devEnvFile = $devEnvFile ?? '/etc/cerraduras/zigbee-dev.env';
+        $this->runtime = $runtime ?? new \App\Infrastructure\Zigbee\AntennaRuntimeConfig();
     }
 
-    /** @return array{prod:array<string,mixed>,dev:array<string,mixed>} */
+    /** @return array<string,array<string,mixed>> */
     public function readAll(): array
     {
+        $antennas = $this->runtime !== null ? $this->runtime->all() : [];
+        if ($antennas !== []) {
+            $out = [];
+            foreach ($antennas as $profile => $entry) {
+                $out[$profile] = $this->readRuntime($profile, $entry);
+            }
+            return $out;
+        }
         return [
             'prod' => $this->readProd(),
             'dev' => $this->readDev(),
         ];
+    }
+
+    /**
+     * @param array<string,mixed> $entry
+     * @return array<string,mixed>
+     */
+    private function readRuntime(string $profile, array $entry): array
+    {
+        $ingress = $this->statusFile((string) ($entry['ingress_status_file'] ?? ''));
+        $spool = $this->statusFile((string) ($entry['spool_status_file'] ?? ''));
+        $enabled = (bool) ($entry['enabled'] ?? true);
+        return $this->snapshot($profile, $enabled, [
+            'ingress' => (string) ($entry['ingress_unit'] ?? ''),
+            'spool' => (string) ($entry['spool_unit'] ?? ''),
+        ], $ingress, $spool);
     }
 
     /** @return array<string,mixed> */
@@ -80,6 +106,10 @@ final class ZigbeePipelineStatusReader
     {
         $unitStates = [];
         foreach ($units as $name => $unit) {
+            if (trim($unit) === '') {
+                $unitStates[$name] = null;
+                continue;
+            }
             $unitStates[$name] = $this->isActive($unit);
         }
         $states = array_values($unitStates);
@@ -139,6 +169,9 @@ final class ZigbeePipelineStatusReader
     /** @return array<string,mixed>|null */
     private function statusFile(string $path): ?array
     {
+        if (trim($path) === '') {
+            return null;
+        }
         $absolute = $this->absolute($path);
         if (!is_file($absolute)) {
             return null;

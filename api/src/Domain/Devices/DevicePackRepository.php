@@ -16,7 +16,10 @@ final class DevicePackRepository
     /** @return DevicePack[] */
     public function findAll(): array
     {
-        $stmt = $this->pdo->query('SELECT dp.*, MIN(r.id) as room_id FROM device_packs dp LEFT JOIN rooms r ON r.pack_id = dp.id GROUP BY dp.id ORDER BY dp.name ASC');
+        $stmt = $this->pdo->query('SELECT dp.*, MIN(r.id) AS room_id,
+                    (SELECT external_name FROM zigbee_antennas za WHERE za.id = dp.antenna_id) AS antenna_name,
+                    (SELECT external_name FROM zigbee_antennas zp WHERE zp.id = dp.pending_antenna_id) AS pending_antenna_name
+               FROM device_packs dp LEFT JOIN rooms r ON r.pack_id = dp.id GROUP BY dp.id ORDER BY dp.name ASC');
         $packs = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $pack = new DevicePack($row);
@@ -28,7 +31,10 @@ final class DevicePackRepository
 
     public function findById(int $id): ?DevicePack
     {
-        $stmt = $this->pdo->prepare('SELECT dp.*, r.id as room_id FROM device_packs dp LEFT JOIN rooms r ON r.pack_id = dp.id WHERE dp.id = :id');
+        $stmt = $this->pdo->prepare('SELECT dp.*, r.id AS room_id,
+                    (SELECT external_name FROM zigbee_antennas za WHERE za.id = dp.antenna_id) AS antenna_name,
+                    (SELECT external_name FROM zigbee_antennas zp WHERE zp.id = dp.pending_antenna_id) AS pending_antenna_name
+               FROM device_packs dp LEFT JOIN rooms r ON r.pack_id = dp.id WHERE dp.id = :id');
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -41,7 +47,10 @@ final class DevicePackRepository
 
     public function findByCode(string $code): ?DevicePack
     {
-        $stmt = $this->pdo->prepare('SELECT dp.*, r.id as room_id FROM device_packs dp LEFT JOIN rooms r ON r.pack_id = dp.id WHERE dp.code = :code');
+        $stmt = $this->pdo->prepare('SELECT dp.*, r.id AS room_id,
+                    (SELECT external_name FROM zigbee_antennas za WHERE za.id = dp.antenna_id) AS antenna_name,
+                    (SELECT external_name FROM zigbee_antennas zp WHERE zp.id = dp.pending_antenna_id) AS pending_antenna_name
+               FROM device_packs dp LEFT JOIN rooms r ON r.pack_id = dp.id WHERE dp.code = :code');
         $stmt->bindValue(':code', $code);
         $stmt->execute();
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -56,7 +65,10 @@ final class DevicePackRepository
     private function resolveDevices(int $packId): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT id, pack_id, kind, subtype, external_id, label, transport, last_seen_at, meta_json, battery_pct, firmware_variant, firmware_version FROM devices WHERE pack_id = :pid ORDER BY kind'
+            'SELECT d.id, d.pack_id, d.kind, d.subtype, d.external_id, d.label, d.transport, d.antenna_id,
+                    (SELECT external_name FROM zigbee_antennas da WHERE da.id = d.antenna_id) AS antenna_name,
+                    d.last_seen_at, d.meta_json, d.battery_pct, d.firmware_variant, d.firmware_version
+               FROM devices d WHERE d.pack_id = :pid ORDER BY d.kind'
         );
         $stmt->bindValue(':pid', $packId, PDO::PARAM_INT);
         $stmt->execute();

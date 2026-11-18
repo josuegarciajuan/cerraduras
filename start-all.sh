@@ -222,6 +222,13 @@ else
   systemctl stop cerraduras-zigbee-spool 2>/dev/null || true
   echo "       zigbee-spool: deshabilitado (ZIGBEE_SPOOL_ENABLED=false)"
 fi
+# F147: antenas adicionales con unidades plantilla (si están instaladas).
+for unit in $(systemctl list-units --all --no-legend 'cerraduras-zigbee-ingress@*.service' 2>/dev/null | awk '{print $1}'); do
+  systemctl restart "$unit" 2>/dev/null && echo "       $unit: reiniciada"
+done
+for unit in $(systemctl list-units --all --no-legend 'cerraduras-zigbee-spool@*.service' 2>/dev/null | awk '{print $1}'); do
+  systemctl restart "$unit" 2>/dev/null && echo "       $unit: reiniciada"
+done
 
 sleep 2
 

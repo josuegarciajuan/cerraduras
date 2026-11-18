@@ -132,6 +132,13 @@ systemctl stop cerraduras-hotel-camera-recorder 2>/dev/null || true
 # vive en el servidor del hotel y no se gestiona desde este host.
 systemctl stop cerraduras-zigbee-ingress 2>/dev/null || true
 systemctl stop cerraduras-zigbee-spool 2>/dev/null || true
+# F147: antenas adicionales con unidades plantilla.
+for unit in $(systemctl list-units --all --no-legend 'cerraduras-zigbee-ingress@*.service' 2>/dev/null | awk '{print $1}'); do
+  systemctl stop "$unit" 2>/dev/null || true
+done
+for unit in $(systemctl list-units --all --no-legend 'cerraduras-zigbee-spool@*.service' 2>/dev/null | awk '{print $1}'); do
+  systemctl stop "$unit" 2>/dev/null || true
+done
 for _w in exit-scan overstay-scan outbox-worker anomaly-scanner; do
   systemctl stop "cerraduras-worker@$_w" 2>/dev/null || true
 done
