@@ -185,6 +185,7 @@ $packDefaults = [
     'HOTEL1' => 'oficina-1',
     'HOTEL2' => 'oficina-1',
     'HOTEL3' => 'oficina-1',
+    'HOTEL4' => 'oficina-1',
 ];
 $stmt = $pdo->prepare('SELECT id FROM device_packs WHERE code = :c LIMIT 1');
 $assignPack = $pdo->prepare('UPDATE device_packs SET antenna_id = :a WHERE id = :id AND antenna_id IS NULL');
