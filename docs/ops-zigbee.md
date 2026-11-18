@@ -530,3 +530,24 @@ php bin/zigbee-pack-transfer.php --retry=12
   reintento solo espera a los que faltan.
 - El mapa vacío de una antena nueva es normal; el spool descarta `unknown_topic`
   hasta que se adopta el primer dispositivo.
+
+
+### Conversor WZ-M100 en el hotel (F147)
+
+El servidor del hotel debe cargar el conversor de evidencia del WZ-M100 antes de
+emparejar los radares de los packs. Es aditivo: no toca el conversor del ZY.
+
+```bash
+cd /root/cerraduras
+cat docs/zigbee2mqtt/external_converters/wz-m100-evidence.js | \
+  ssh -i /root/.ssh/id_ed25519_cerraduras -p 2222 lock@127.0.0.1 \
+  'docker exec -i zigbee-local-zigbee2mqtt-1 sh -c "cat > /app/data/external_converters/wz-m100-evidence.js"'
+ssh -i /root/.ssh/id_ed25519_cerraduras -p 2222 lock@127.0.0.1 \
+  'docker restart zigbee-local-zigbee2mqtt-1'
+ssh -i /root/.ssh/id_ed25519_cerraduras -p 2222 lock@127.0.0.1 \
+  'docker logs --tail 80 zigbee-local-zigbee2mqtt-1 2>&1 | grep "Loaded external converter"'
+```
+
+Debe aparecer `Loaded external converter 'wz-m100-evidence.js'.` y
+`Loaded external converter 'zy-m100-distance-evidence.js'.` Tras el reinicio,
+`health/deep` debe seguir con `prod: ok` y los dispositivos de PROTO2 intactos.

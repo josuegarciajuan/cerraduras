@@ -3630,6 +3630,9 @@
           if (st === 'COMPLETED') this.toastOk('Pack vinculado a la antena nueva');
         }
       } catch (e) {
+        // Otra petición puede tener el lock de la transferencia; se reintenta
+        // en el siguiente tick sin detener el progreso.
+        if (e.code === 'transfer_busy') return;
         this.stopTransferPolling();
         this.toastErr(e.message);
       }
