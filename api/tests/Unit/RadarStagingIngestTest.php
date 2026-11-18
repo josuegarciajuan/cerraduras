@@ -146,6 +146,10 @@ try {
 }
 check('sin la marca sigue el flujo normal de dominio', $reachedDomain);
 
+$transfer = file_get_contents(__DIR__ . '/../../src/Domain/Zigbee/ZigbeePackTransferService.php') ?: '';
+check('la adopción en la antena destino retira el modo banco',
+    str_contains($transfer, "unset(\$meta['staging']);"));
+
 echo "\n";
 echo str_repeat('-', 60) . "\n";
 echo "Resultado: {$passed} passed, {$failed} failed\n";

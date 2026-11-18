@@ -579,6 +579,9 @@ final class ZigbeePackTransferService
                 } else {
                     $meta['mqtt_profile'] = $target->pipelineProfile;
                 }
+                // F147.1: adoptar en la antena destino implica que el dispositivo
+                // ya está instalado en su ubicación; se retira el modo banco.
+                unset($meta['staging']);
                 if (strtoupper((string) $plan['kind']) === 'PRESENCE') {
                     try {
                         $previousProfile = is_array($meta['radar_profile'] ?? null) ? $meta['radar_profile'] : null;
