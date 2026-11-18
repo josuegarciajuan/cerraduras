@@ -45,6 +45,7 @@ echo "Nombres canónicos\n";
 check('friendly HOTEL1', DoorSensorNaming::friendlyForPack('HOTEL1') === 'hotel1-zb-puerta');
 check('friendly HOTEL2', DoorSensorNaming::friendlyForPack('HOTEL2') === 'hotel2-zb-puerta');
 check('friendly HOTEL3', DoorSensorNaming::friendlyForPack('HOTEL3') === 'hotel3-zb-puerta');
+check('friendly HOTEL4', DoorSensorNaming::friendlyForPack('HOTEL4') === 'hotel4-zb-puerta');
 check('friendly minúsculas y guiones', DoorSensorNaming::friendlyForPack(' hotel_2 ') === 'hotel-2-zb-puerta');
 check('friendly sin guiones sobrantes', DoorSensorNaming::friendlyForPack('/A//') === 'a-zb-puerta');
 check('friendly vacío usa fallback', DoorSensorNaming::friendlyForPack('///') === 'puerta-zb-puerta');

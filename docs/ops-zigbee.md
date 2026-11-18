@@ -458,7 +458,7 @@ aportan la evidencia DP1/DP9. Detalle del flujo: `docs/ops-radar-modelos.md`.
 5. La polaridad de la puerta **no se supone**: se detecta con el flujo F95
    (`v2/door/polarity`) con la puerta cerrada.
 
-### Provisionar sensores de apertura por pack (HOTEL1/HOTEL2/HOTEL3)
+### Provisionar sensores de apertura por pack (HOTEL1/HOTEL2/HOTEL3/HOTEL4)
 
 `bin/provision-door.php` da de alta o mueve un sensor de puerta (`contact` →
 `PROXIMITY`) en el pack de una sala, sin crear packs/salas ni reiniciar
@@ -498,8 +498,17 @@ php bin/radar-provision.php --room=HOTEL3 --ieee=0xa4c138a8ac9af583 \
 php bin/radar-provision.php --room=HOTEL1 --ieee=0xa4c1388a2b7269af \
   --friendly=hotel1-zb-presencia --move --apply
 
+# 7. Interruptor de luz Zigbee del pack (F148)
+php bin/provision-switch.php --room=HOTEL4 --ieee=0x… \
+  --friendly=hotel4-zb-luz --model=ZBMINIL2 --mqtt-profile=dev --apply
+
 sudo systemctl restart cerraduras-zigbee-ingress-dev cerraduras-zigbee-spool-dev
 ```
+
+`provision-switch.php` usa el mismo mapa v2 (`state` → `SWITCH`) y fija
+`devices.antenna_id` con la única antena habilitada del perfil (o `--antenna`).
+No crea packs/salas ni reinicia servicios; admite `--move` y es dry-run por
+defecto.
 
 Guardas: el IEEE no puede estar en dos packs (`--move` lo reasigna), un pack
 solo admite un `PROXIMITY`, el dry-run no escribe y la polaridad se detecta

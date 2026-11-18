@@ -57,6 +57,7 @@ check('stop-all soporta unidades @', str_contains($stop, 'cerraduras-zigbee-spoo
 
 $seed = (string) file_get_contents($root . '/bin/zigbee-antenna-seed.php');
 check('seed con HOTEL1', str_contains($seed, "'HOTEL1' => 'oficina-1'"));
+check('seed con HOTEL4', str_contains($seed, "'HOTEL4' => 'oficina-1'"));
 check('seed con PACK_ZIGBEE', str_contains($seed, "'PACK_ZIGBEE' => 'hotel-1'"));
 check('seed no pisa antenas existentes', str_contains($seed, 'antenna_id IS NULL'));
 
