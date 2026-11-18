@@ -227,6 +227,17 @@ if ($st['status'] === 'operational' && $st['mapping_configured'] === true) {
 }
 
 $st = $service->forRow(row([
+    'kind' => Device::KIND_PROXIMITY,
+    'external_id' => '0x983268fffe99107b',
+    'last_seen_at' => $recent,
+    'meta' => ['mqtt_profile' => 'dev'],
+]));
+if ($st['status'] === 'operational' && $st['mapping_configured'] === true) {
+    pass('el listado de packs resuelve el perfil desde meta.mqtt_profile');
+} else {
+    fail('perfil en meta inesperado: ' . json_encode($st));
+}
+$st = $service->forRow(row([
     'external_id' => '0x983268fffe99107b',
     'last_seen_at' => $recent,
 ]));
