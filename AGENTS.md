@@ -1224,6 +1224,25 @@ para Tuya cloud.
   packs en el hotel y calibración por sala pendientes.
 - **Sin Tuya, sin pollers y sin cambios en cerradura/QR/ocupación/luz.**
 
+### F147.1 — Radar de sustitución en banco
+
+- **Motivo**: dejar un radar nuevo dado de alta y vinculado a su antena antes de
+  instalarlo, conviviendo con el radar actual del pack, sin que sus tramas
+  ocupen la sala real (el radar está en otra ubicación).
+- **Alta**: `radar-provision.php` acepta `--allow-multiple` (segundo `PRESENCE`
+  en el pack), `--antenna=<code>` (fija `devices.antenna_id`, avisa si el pack
+  está en otra antena), `--staging` y `--activate`.
+- **Modo banco**: `devices.meta_json.staging=true`. `ZigbeeMqttEventProcessor`
+  descarta las tramas de presencia con `staging_device` antes de tocar
+  `IotSessionService`; no escribe `presence_events` ni altera luz/visitas.
+- **Activación**: la adopción en la antena destino
+  (`ZigbeePackTransferService`) retira `staging` automáticamente.
+- **Verificación**: `RadarStagingIngestTest` (5) y `PresenceProvisioningTest`
+  (24). En vivo: radar `0xa4c13886eb830efc` (`wz-m100`, device 1638) en
+  `PACK_ZIGBEE` / `oficina-1` en banco; los tres dispositivos del pack siguen
+  en `hotel-1`; pipeline dev `ok`.
+- **Sin migración, sin Tuya y sin pollers.**
+
 ## Operaciones
 
 Guía de arranque, URLs, BD, hardware: [`docs/ops.md`](docs/ops.md)

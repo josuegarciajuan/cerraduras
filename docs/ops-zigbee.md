@@ -477,6 +477,41 @@ solo admite un `PROXIMITY`, el dry-run no escribe y la polaridad se detecta
 después con F95. El nombre amigable se conserva si el dispositivo ya lo tenía,
 así mover un sensor no cambia el topic ni obliga a renombrar en Z2M.
 
+### Radar de sustitución en banco (F147.1)
+
+Un radar nuevo se puede dejar **dado de alta y vinculado a su antena** antes de
+instalarlo, conviviendo con el radar actual del pack:
+
+```bash
+php bin/radar-provision.php --room=PROTO2 --ieee=0x… \
+  --friendly=proto2-zb-presencia-2 --mqtt-profile=dev \
+  --antenna=oficina-1 --allow-multiple --staging --apply
+php bin/zigbee-pack-status.php --pack=PACK_ZIGBEE --probe
+sudo systemctl restart cerraduras-zigbee-ingress-dev cerraduras-zigbee-spool-dev
+```
+
+- `--allow-multiple`: segundo `PRESENCE` en el pack (coexistencia temporal).
+- `--antenna`: escribe `devices.antenna_id`; avisa si el pack está en otra antena.
+- `--staging`: el dispositivo queda **en banco**. Sus tramas se descartan con
+  `staging_device` y no tocan sesión, luz, visitas ni ocupaciones. No escribe
+  `presence_events`.
+- `--activate`: retira el modo banco cuando se instala sin transferir el pack.
+
+Al **adoptar el dispositivo en la antena destino** (cambio de antena del pack),
+el modo banco se retira automáticamente y el radar pasa a gobernar la ocupación.
+Hasta entonces, Radar Studio y `/sensores` siguen mostrando el radar antiguo
+(el primer `PRESENCE` del pack por `id`).
+
+Procedimiento de sustitución:
+
+1. Día 1: emparejar en la antena de banco y dar de alta con `--staging`.
+2. Día 2: instalar el radar en la sala y cambiar el pack a su antena definitiva
+   (panel → `📡 Antena` o `zigbee-pack-transfer.php`). El dispositivo se adopta,
+   se renombra, se mueve al mapa de la antena y pierde `staging`.
+3. Verificar presencia, distancia y luz; después retirar el radar antiguo del
+   pack (`device/remove` en Z2M + borrar su fila y su entrada de mapa).
+
+
 
 ## Servidores y antenas Zigbee (F147)
 
