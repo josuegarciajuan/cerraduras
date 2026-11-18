@@ -104,7 +104,18 @@ final class ZigbeeAntennaController
         if (isset($fields['password_file'])) {
             $this->writePasswordIfGiven($body, (string) $fields['password_file']);
         }
-        $fields['config_applied_at'] = null;
+        // Solo los cambios de pipeline invalidan la configuración aplicada.
+        $pipelineKeys = [
+            'pipeline_profile', 'topic_prefix', 'mqtt_host', 'mqtt_port', 'mqtt_username',
+            'password_file', 'map_file', 'spool_dir', 'ingress_status_file',
+            'spool_status_file', 'ingress_unit', 'spool_unit', 'enabled',
+        ];
+        foreach ($pipelineKeys as $key) {
+            if (array_key_exists($key, $fields)) {
+                $fields['config_applied_at'] = null;
+                break;
+            }
+        }
         $this->antennas->update($id, $fields);
         return Response::json(200, $this->serialize($this->antennas->findById($id) ?? $antenna));
     }
