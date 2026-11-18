@@ -86,6 +86,91 @@ final class DeviceMapFile
     }
 
     /**
+     * F147: alta/actualización de varias entradas con **un solo** backup.
+     *
+     * @param array<string,array<string,mixed>> $entries topic => entrada
+     * @return array{action:string,backup:?string,changed:bool,count:int}
+     */
+    public static function upsertMany(string $path, array $entries): array
+    {
+        $map = self::load($path);
+        if ($map === null) {
+            $map = ['version' => 2, 'devices' => []];
+        }
+        if (!isset($map['devices']) || !is_array($map['devices'])) {
+            $map['devices'] = [];
+        }
+        if (!isset($map['version'])) {
+            $map['version'] = 2;
+        }
+
+        $changed = 0;
+        foreach ($entries as $topic => $entry) {
+            if (!is_string($topic) || $topic === '' || !is_array($entry)) {
+                throw new \RuntimeException('entrada de mapa inválida');
+            }
+            $current = $map['devices'][$topic] ?? null;
+            if (is_array($current) && self::sameEntry($current, $entry)) {
+                continue;
+            }
+            $map['devices'][$topic] = $entry;
+            $changed++;
+        }
+        if ($changed === 0) {
+            return ['action' => 'noop', 'backup' => null, 'changed' => false, 'count' => 0];
+        }
+
+        $backup = self::persist($path, $map);
+        $check = self::load($path);
+        if ($check === null || !isset($check['devices'])) {
+            throw new \RuntimeException('el mapa publicado no se pudo releer');
+        }
+        foreach (array_keys($entries) as $topic) {
+            if (!isset($check['devices'][$topic])) {
+                throw new \RuntimeException('el mapa publicado no contiene ' . $topic);
+            }
+        }
+        return ['action' => 'update', 'backup' => $backup, 'changed' => true, 'count' => $changed];
+    }
+
+    /**
+     * F147: baja de varias entradas con un solo backup.
+     *
+     * @param array<string,?string> $removals topic => external_id esperado
+     * @return array{action:string,backup:?string,changed:bool,count:int,skipped:list<string>}
+     */
+    public static function removeMany(string $path, array $removals): array
+    {
+        $map = self::load($path);
+        if ($map === null || !isset($map['devices']) || !is_array($map['devices'])) {
+            return ['action' => 'noop', 'backup' => null, 'changed' => false, 'count' => 0, 'skipped' => []];
+        }
+
+        $changed = 0;
+        $skipped = [];
+        foreach ($removals as $topic => $expected) {
+            if (!isset($map['devices'][$topic])) {
+                continue;
+            }
+            $current = $map['devices'][$topic];
+            if ($expected !== null
+                && (!is_array($current) || (string) ($current['external_id'] ?? '') !== $expected)
+            ) {
+                $skipped[] = $topic;
+                continue;
+            }
+            unset($map['devices'][$topic]);
+            $changed++;
+        }
+        if ($changed === 0) {
+            return ['action' => 'noop', 'backup' => null, 'changed' => false, 'count' => 0, 'skipped' => $skipped];
+        }
+
+        $backup = self::persist($path, $map);
+        return ['action' => 'remove', 'backup' => $backup, 'changed' => true, 'count' => $changed, 'skipped' => $skipped];
+    }
+
+    /**
      * Copia de seguridad + escritura atómica del mapa completo.
      *
      * @param array<string,mixed> $map

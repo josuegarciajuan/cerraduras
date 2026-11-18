@@ -36,6 +36,7 @@ final class DeviceIntegrationStatusService
     private string $mapFile;
     private string $spoolDir;
     private int $presenceStaleSeconds;
+    private ?\App\Infrastructure\Zigbee\AntennaRuntimeConfig $runtime;
 
     /** Ventana de cuarentena que degrada el estado (evita ruido histórico). */
     private const QUARANTINE_WINDOW_SECONDS = 86400;
@@ -46,11 +47,13 @@ final class DeviceIntegrationStatusService
     public function __construct(
         ?string $mapFile = null,
         ?string $spoolDir = null,
-        int $presenceStaleSeconds = 300
+        int $presenceStaleSeconds = 300,
+        ?\App\Infrastructure\Zigbee\AntennaRuntimeConfig $runtime = null
     ) {
         $this->mapFile = self::resolvePath($mapFile ?? 'config/zigbee2mqtt-devices.json');
         $this->spoolDir = self::resolvePath($spoolDir ?? 'run/zigbee-spool');
         $this->presenceStaleSeconds = max(1, $presenceStaleSeconds);
+        $this->runtime = $runtime ?? new \App\Infrastructure\Zigbee\AntennaRuntimeConfig();
     }
 
     /** @return array<string,mixed> */
@@ -162,7 +165,23 @@ final class DeviceIntegrationStatusService
     private function pathsFor(?string $profile): array
     {
         $name = strtolower(trim((string) $profile));
-        if ($name === '' || $name === 'default' || $name === 'prod') {
+        if ($name === '' || $name === 'default') {
+            $name = 'prod';
+        }
+
+        // F147: la antena registrada manda. Sin registro se conserva el
+        // comportamiento anterior (prod/dev) para no romper un despliegue a
+        // medio aplicar.
+        $entry = $this->runtime !== null ? $this->runtime->forProfile($name) : null;
+        if (is_array($entry)) {
+            $map = (string) ($entry['map_file'] ?? '');
+            $spool = (string) ($entry['spool_dir'] ?? '');
+            if ($map !== '' && $spool !== '') {
+                return [self::resolvePath($map), self::resolvePath($spool)];
+            }
+        }
+
+        if ($name === 'prod') {
             return [$this->mapFile, $this->spoolDir];
         }
         if ($name !== 'dev') {

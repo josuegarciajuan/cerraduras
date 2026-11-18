@@ -58,7 +58,9 @@ final class ZigbeeMqttProfile
     public static function resolve(array $meta, ?string $configFile = null): array
     {
         $name = self::profileName($meta);
-        if ($name === self::DEFAULT) {
+        // `prod` es el canal del `.env` global (F147): no necesita overrides ni
+        // fichero de perfiles.
+        if ($name === self::DEFAULT || $name === 'prod') {
             return self::defaultResolved();
         }
 
@@ -232,6 +234,21 @@ final class ZigbeeMqttProfile
         if (!is_array($data) || !is_array($data['profiles'] ?? null)) {
             throw new RuntimeException('mqtt_profiles_config_invalid');
         }
+
+        // F147: perfiles de antenas registrados en runtime. Solo se copian las
+        // claves que `resolve()` acepta; el resto del registro lo consumen el
+        // health y el servicio de transferencias.
+        foreach ((new AntennaRuntimeConfig())->all() as $profile => $entry) {
+            if (!is_array($data['profiles'][$profile] ?? null)) {
+                $data['profiles'][$profile] = [];
+            }
+            foreach (['port', 'username', 'password_file'] as $key) {
+                if (isset($entry[$key]) && $entry[$key] !== '') {
+                    $data['profiles'][$profile][$key] = $entry[$key];
+                }
+            }
+        }
+
         return $data;
     }
 }

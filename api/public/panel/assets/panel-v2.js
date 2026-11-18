@@ -33,6 +33,8 @@
     ana: ['Analítica', 'Explorador de datos de uso'],
     ev: ['Registro de eventos', 'Cronología unificada de sensores, accesos y luz'],
     hc: ['Cámaras del hotel', 'Inventario global y asignación a habitaciones STANDARD'],
+    sv: ['Servidores Zigbee', 'Servidores donde viven Zigbee2MQTT, Mosquitto y los coordinadores'],
+    at: ['Antenas Zigbee', 'Coordinadores, broker, pipeline de ingesta y dispositivos vinculados'],
     he: ['Salud', 'Estado de servicios e integraciones'],
     cfg: ['Configuración', 'Parámetros en tiempo de ejecución']
   };
@@ -101,6 +103,19 @@
     o.hotelCameraBusy = {};
     o.roomHotelCameras = null;
     o.roomHotelEvents = null;
+    // F147 — servidores, antenas y transferencia de packs
+    o.zigbeeServers = null;
+    o.zigbeeServersLoading = false;
+    o.serverForm = { id: null, code: '', name: '', description: '', address: '', access_command: '', environment: 'other', enabled: true, notes: '' };
+    o.serverBusy = {};
+    o.antennas = null;
+    o.antennasLoading = false;
+    o.antennaForm = { id: null, code: '', external_name: '', description: '', server_id: '', enabled: true, pipeline_profile: '', topic_prefix: 'zigbee2mqtt', mqtt_host: '127.0.0.1', mqtt_port: 1883, mqtt_username: '', password: '' };
+    o.antennaBusy = {};
+    o.antennaDevices = null;
+    o.antennaDevicesTitle = '';
+    o.transfer = {};
+    o._transferTimer = null;
     // F143 — ocupaciones físicas
     o.roomOccupations = null;
     o.roomOccupationRoomId = null;
@@ -583,6 +598,8 @@
       if (p === 'mon') this.loadWarehouseAnalyticsV2();
       if (p === 'ky') this.loadKeysAnalyticsV2();
       if (p === 'hc') this.loadHotelCamerasV2();
+      if (p === 'sv') this.loadZigbeeServersV2();
+      if (p === 'at') { this.loadZigbeeServersV2(); this.loadZigbeeAntennasV2(); }
     };
 
     o.render = function () {
@@ -608,6 +625,8 @@
         case 'ana': return this.analyticsPageV2();
         case 'ev': return this.eventsPageV2();
         case 'hc': return this.hotelCamerasPageV2();
+        case 'sv': return this.serversPageV2();
+        case 'at': return this.antennasPageV2();
         case 'he': return this.healthPageV2();
         case 'cfg': return this.settingsPageV2();
         default: return this.dbV2();
@@ -3059,6 +3078,606 @@
       } catch (e) {
         this.toastErr(e.message);
       }
+    };
+
+    /* ═══════════════════════════════════════════════════════════════
+       F147 — SERVIDORES Y ANTENAS ZIGBEE
+       ═══════════════════════════════════════════════════════════════ */
+    o.loadZigbeeServersV2 = async function () {
+      this.zigbeeServersLoading = true;
+      try {
+        var d = await this.api('/api/v1/zigbee/servers');
+        this.zigbeeServers = d.items || d || [];
+      } catch (e) {
+        this.zigbeeServers = null;
+        this.toastErr(e.message);
+      } finally {
+        this.zigbeeServersLoading = false;
+      }
+    };
+
+    o.serverEnvLabel = function (env) {
+      return ({ production: 'Producción', development: 'Desarrollo', staging: 'Staging', other: 'Otro' })[env] || env || '—';
+    };
+
+    o.serversPageV2 = function () {
+      if (this.zigbeeServersLoading && !this.zigbeeServers) return this.v2SkeletonDashboard();
+      var list = this.zigbeeServers || [];
+      var that = this;
+      var f = this.serverForm;
+      var rows = list.map(function (s) {
+        var busy = that.serverBusy[s.id];
+        return '<tr>'
+          + '<td><b>' + F.escape(s.name) + '</b><div class="small muted mono">' + F.escape(s.code) + '</div></td>'
+          + '<td class="small">' + F.escape(s.address || '—') + '<div class="small muted">' + F.escape(that.serverEnvLabel(s.environment)) + '</div></td>'
+          + '<td class="small"><code>' + F.escape(s.access_command || '—') + '</code></td>'
+          + '<td>' + s.antenna_count + '</td>'
+          + '<td>' + (s.enabled ? F.badge('online', 'Habilitado') : F.badge('offline', 'Deshabilitado')) + '</td>'
+          + '<td><div class="row-actions">'
+          + '<button class="btn btn-o btn-xs" @click="editServer(' + s.id + ')" ' + (busy ? 'disabled' : '') + '>Editar</button>'
+          + '<button class="btn btn-o btn-xs" @click="probeServer(' + s.id + ')" ' + (busy ? 'disabled' : '') + '>Comprobar</button>'
+          + '<button class="btn btn-d btn-xs" @click="deleteServer(' + s.id + ')" ' + (busy ? 'disabled' : '') + '>Eliminar</button>'
+          + '</div></td></tr>';
+      });
+      var title = f.id ? 'Editar servidor #' + f.id : 'Nuevo servidor Zigbee';
+      return '<div class="page-head"><div><h1>' + F.escape(this.pageTitle()) + '</h1><p>' + F.escape(this.pageSubtitle()) + '</p></div>'
+        + '<div class="page-actions"><button class="btn btn-o" @click="loadZigbeeServersV2()">↻ Recargar</button></div></div>'
+        + '<div class="card"><div class="card-head"><h3>' + F.escape(title) + '</h3><p>IP, descripción y forma de acceso. La aplicación nunca ejecuta el comando SSH desde este formulario.</p></div>'
+        + '<div class="card-body"><div class="form-grid">'
+        + '<label class="field"><span>Código interno</span><input type="text" x-model="serverForm.code" maxlength="32" placeholder="hotel"></label>'
+        + '<label class="field"><span>Nombre</span><input type="text" x-model="serverForm.name" maxlength="128" placeholder="Servidor Zigbee hotel"></label>'
+        + '<label class="field" style="grid-column:1/-1"><span>Descripción</span><input type="text" x-model="serverForm.description" maxlength="255"></label>'
+        + '<label class="field"><span>Dirección / IP</span><input type="text" x-model="serverForm.address" maxlength="128" placeholder="127.0.0.1"></label>'
+        + '<label class="field"><span>Entorno</span><select x-model="serverForm.environment"><option value="production">Producción</option><option value="development">Desarrollo</option><option value="staging">Staging</option><option value="other">Otro</option></select></label>'
+        + '<label class="field" style="grid-column:1/-1"><span>Forma de acceso</span><input type="text" x-model="serverForm.access_command" maxlength="255" placeholder="ssh -i /root/.ssh/id_ed25519_cerraduras -p 2222 lock@127.0.0.1"><small class="muted">Solo informativo. No incluyas contraseñas.</small></label>'
+        + '<label class="field"><span>Habilitado</span><select x-model="serverForm.enabled"><option :value="true">Sí</option><option :value="false">No</option></select></label>'
+        + '<label class="field" style="grid-column:1/-1"><span>Notas</span><textarea x-model="serverForm.notes" rows="2"></textarea></label>'
+        + '</div><div class="row-actions" style="margin-top:10px">'
+        + '<button class="btn btn-p" @click="saveServer()">' + (f.id ? 'Guardar cambios' : 'Crear servidor') + '</button>'
+        + '<button class="btn btn-o" @click="resetServerForm()">Limpiar</button>'
+        + '</div></div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Servidores</h3><p>' + list.length + ' servidor(es)</p></div><div class="card-body">'
+        + this.v2Table(['Servidor', 'Dirección', 'Acceso', 'Antenas', 'Estado', ''], rows, 'Sin servidores dados de alta')
+        + '</div></div>';
+    };
+
+    o.resetServerForm = function () {
+      this.serverForm = { id: null, code: '', name: '', description: '', address: '', access_command: '', environment: 'other', enabled: true, notes: '' };
+    };
+
+    o.editServer = function (id) {
+      var s = (this.zigbeeServers || []).filter(function (x) { return Number(x.id) === Number(id); })[0];
+      if (!s) return;
+      this.serverForm = {
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        description: s.description || '',
+        address: s.address || '',
+        access_command: s.access_command || '',
+        environment: s.environment || 'other',
+        enabled: !!s.enabled,
+        notes: s.notes || ''
+      };
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    o.saveServer = async function () {
+      var f = this.serverForm;
+      var body = {
+        code: f.code,
+        name: f.name,
+        description: f.description || null,
+        address: f.address || null,
+        access_command: f.access_command || null,
+        environment: f.environment,
+        enabled: !!f.enabled,
+        notes: f.notes || null
+      };
+      try {
+        if (f.id) {
+          await this.api('/api/v1/zigbee/servers/' + f.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        } else {
+          await this.api('/api/v1/zigbee/servers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        }
+        this.toastOk(f.id ? 'Servidor actualizado' : 'Servidor creado');
+        this.resetServerForm();
+        await this.loadZigbeeServersV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.deleteServer = async function (id) {
+      if (!confirm('¿Eliminar este servidor? Debe no tener antenas.')) return;
+      try {
+        await this.api('/api/v1/zigbee/servers/' + id, { method: 'DELETE' });
+        this.toastOk('Servidor eliminado');
+        await this.loadZigbeeServersV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.probeServer = async function (id) {
+      this.serverBusy[id] = true;
+      try {
+        var r = await this.api('/api/v1/zigbee/servers/' + id + '/probe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        var rows = (r.antennas || []).map(function (a) {
+          return '<tr><td>' + F.escape(a.code) + '</td><td>' + (a.ok ? F.badge('online', 'OK') : F.badge('offline', 'Sin respuesta')) + '</td><td class="small">' + (a.ok ? (a.devices + ' dispositivos') : F.escape(a.error || '—')) + '</td></tr>';
+        });
+        this.drawer = {
+          show: true,
+          title: 'Sonda del servidor',
+          subtitle: r.server ? r.server.name : '',
+          content: this.v2Table(['Antena', 'Estado', 'Detalle'], rows, 'El servidor no tiene antenas'),
+          footer: '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
+        };
+        await this.loadZigbeeAntennasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally {
+        this.serverBusy[id] = false;
+      }
+    };
+
+    o.loadZigbeeAntennasV2 = async function () {
+      this.antennasLoading = true;
+      try {
+        var d = await this.api('/api/v1/zigbee/antennas');
+        this.antennas = d.items || d || [];
+        if (!this.zigbeeServers) await this.loadZigbeeServersV2();
+      } catch (e) {
+        this.antennas = null;
+        this.toastErr(e.message);
+      } finally {
+        this.antennasLoading = false;
+      }
+    };
+
+    o.antennaPipelineBadge = function (a) {
+      var p = (a && a.pipeline) || {};
+      var state = String(p.state || 'unknown');
+      var map = { ok: 'online', stopped: 'offline', disconnected: 'offline', stale: 'warning', unknown: 'unknown', disabled: 'soft' };
+      var label = { ok: 'Ingesta OK', stopped: 'Ingesta parada', disconnected: 'Sin conexión', stale: 'Ingesta atrasada', unknown: 'Sin datos', disabled: 'Deshabilitada' };
+      return F.badge(map[state] || 'unknown', label[state] || state);
+    };
+
+    o.antennaProbeBadge = function (a) {
+      if (a.probe_state === 'ok') return F.badge('online', 'Broker OK');
+      if (a.probe_state === 'unreachable') return F.badge('offline', 'Sin respuesta');
+      return F.badge('unknown', 'Sin verificar');
+    };
+
+    o.antennasPageV2 = function () {
+      if (this.antennasLoading && !this.antennas) return this.v2SkeletonDashboard();
+      var list = this.antennas || [];
+      var that = this;
+      var f = this.antennaForm;
+      var servers = this.zigbeeServers || [];
+      var rows = list.map(function (a) {
+        var busy = that.antennaBusy[a.id];
+        return '<tr>'
+          + '<td><b>' + F.escape(a.external_name) + '</b><div class="small muted mono">' + F.escape(a.code) + ' · ' + F.escape(a.pipeline_profile) + '</div></td>'
+          + '<td class="small">' + F.escape(a.server_name || '—') + '</td>'
+          + '<td class="small mono">' + F.escape(a.coordinator_ieee || '—') + '<div class="small muted">canal ' + (a.channel || '—') + ' · PAN ' + (a.pan_id || '—') + '</div></td>'
+          + '<td class="small"><code>' + F.escape(a.mqtt_host + ':' + a.mqtt_port) + '</code><div class="small muted">' + F.escape(a.topic_prefix) + '</div></td>'
+          + '<td class="small">' + a.pack_count + ' packs · ' + a.device_count + ' disp.</td>'
+          + '<td>' + that.antennaPipelineBadge(a) + '<div class="small" style="margin-top:4px">' + that.antennaProbeBadge(a) + (a.config_pending ? ' <span class="small muted">config pendiente</span>' : '') + '</div></td>'
+          + '<td><div class="row-actions">'
+          + '<button class="btn btn-o btn-xs" @click="editAntenna(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Editar</button>'
+          + '<button class="btn btn-o btn-xs" @click="probeAntenna(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Probar</button>'
+          + '<button class="btn btn-o btn-xs" @click="openAntennaDevices(' + a.id + ')">Dispositivos</button>'
+          + '<button class="btn btn-o btn-xs" @click="pairAntenna(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Emparejar</button>'
+          + '<button class="btn btn-o btn-xs" @click="applyAntennaPipeline(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Aplicar</button>'
+          + '<button class="btn btn-d btn-xs" @click="deleteAntenna(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Eliminar</button>'
+          + '</div></td></tr>';
+      });
+      var serverOpts = servers.map(function (s) {
+        return '<option :value="' + s.id + '">' + F.escape(s.name) + '</option>';
+      }).join('');
+      var title = f.id ? 'Editar antena #' + f.id : 'Nueva antena Zigbee';
+      return '<div class="page-head"><div><h1>' + F.escape(this.pageTitle()) + '</h1><p>' + F.escape(this.pageSubtitle()) + '</p></div>'
+        + '<div class="page-actions"><button class="btn btn-o" @click="loadZigbeeAntennasV2()">↻ Recargar</button></div></div>'
+        + '<div class="card"><div class="card-head"><h3>' + F.escape(title) + '</h3><p>La contraseña MQTT se guarda en un fichero 0600 y nunca se devuelve.</p></div>'
+        + '<div class="card-body"><div class="form-grid">'
+        + '<label class="field"><span>Nombre interno</span><input type="text" x-model="antennaForm.code" maxlength="32" placeholder="hotel-1"></label>'
+        + '<label class="field"><span>Nombre externo</span><input type="text" x-model="antennaForm.external_name" maxlength="128" placeholder="Antena hotel · principal"></label>'
+        + '<label class="field" style="grid-column:1/-1"><span>Descripción</span><input type="text" x-model="antennaForm.description" maxlength="255"></label>'
+        + '<label class="field"><span>Servidor</span><select x-model="antennaForm.server_id"><option value="">—</option>' + serverOpts + '</select></label>'
+        + '<label class="field"><span>Perfil de pipeline</span><input type="text" x-model="antennaForm.pipeline_profile" maxlength="32" placeholder="prod / dev / hotel-2"><small class="muted">Clave técnica única. Las dos actuales son prod y dev.</small></label>'
+        + '<label class="field"><span>Host MQTT</span><input type="text" x-model="antennaForm.mqtt_host" maxlength="128"></label>'
+        + '<label class="field"><span>Puerto MQTT</span><input type="number" min="1" max="65535" x-model.number="antennaForm.mqtt_port"></label>'
+        + '<label class="field"><span>Usuario MQTT</span><input type="text" x-model="antennaForm.mqtt_username" maxlength="64"></label>'
+        + '<label class="field"><span>Contraseña MQTT</span><input type="password" autocomplete="new-password" x-model="antennaForm.password" placeholder="Dejar en blanco para conservar"><small class="muted">Write-only.</small></label>'
+        + '<label class="field"><span>Prefijo de topics</span><input type="text" x-model="antennaForm.topic_prefix" maxlength="64" placeholder="zigbee2mqtt"></label>'
+        + '<label class="field"><span>Habilitada</span><select x-model="antennaForm.enabled"><option :value="true">Sí</option><option :value="false">No</option></select></label>'
+        + '</div><div class="row-actions" style="margin-top:10px">'
+        + '<button class="btn btn-p" @click="saveAntenna()">' + (f.id ? 'Guardar cambios' : 'Crear antena') + '</button>'
+        + '<button class="btn btn-o" @click="resetAntennaForm()">Limpiar</button>'
+        + '</div><p class="small muted" style="margin-top:8px">Al crear, el mapa, el spool y las unidades se derivan del código. Usa «Aplicar» para materializar el pipeline en el host.</p>'
+        + '</div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Antenas</h3><p>' + list.length + ' antena(s)</p></div><div class="card-body">'
+        + this.v2Table(['Antena', 'Servidor', 'Coordinador', 'Broker', 'Carga', 'Estado', ''], rows, 'Sin antenas dadas de alta')
+        + '</div></div>';
+    };
+
+    o.resetAntennaForm = function () {
+      this.antennaForm = { id: null, code: '', external_name: '', description: '', server_id: '', enabled: true, pipeline_profile: '', topic_prefix: 'zigbee2mqtt', mqtt_host: '127.0.0.1', mqtt_port: 1883, mqtt_username: '', password: '' };
+    };
+
+    o.editAntenna = function (id) {
+      var a = (this.antennas || []).filter(function (x) { return Number(x.id) === Number(id); })[0];
+      if (!a) return;
+      this.antennaForm = {
+        id: a.id,
+        code: a.code,
+        external_name: a.external_name,
+        description: a.description || '',
+        server_id: a.server_id,
+        enabled: !!a.enabled,
+        pipeline_profile: a.pipeline_profile,
+        topic_prefix: a.topic_prefix || 'zigbee2mqtt',
+        mqtt_host: a.mqtt_host,
+        mqtt_port: a.mqtt_port,
+        mqtt_username: a.mqtt_username,
+        password: ''
+      };
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    o.saveAntenna = async function () {
+      var f = this.antennaForm;
+      if (!f.server_id) { this.toastErr('Selecciona un servidor'); return; }
+      var body = {
+        code: f.code,
+        external_name: f.external_name,
+        description: f.description || null,
+        server_id: Number(f.server_id),
+        enabled: !!f.enabled,
+        pipeline_profile: f.pipeline_profile,
+        topic_prefix: f.topic_prefix,
+        mqtt_host: f.mqtt_host,
+        mqtt_port: Number(f.mqtt_port),
+        mqtt_username: f.mqtt_username
+      };
+      if (f.password) body.password = f.password;
+      try {
+        if (f.id) {
+          await this.api('/api/v1/zigbee/antennas/' + f.id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        } else {
+          await this.api('/api/v1/zigbee/antennas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        }
+        this.toastOk(f.id ? 'Antena actualizada' : 'Antena creada');
+        this.resetAntennaForm();
+        await this.loadZigbeeAntennasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.deleteAntenna = async function (id) {
+      if (!confirm('¿Eliminar esta antena? No debe tener packs ni dispositivos.')) return;
+      try {
+        await this.api('/api/v1/zigbee/antennas/' + id, { method: 'DELETE' });
+        this.toastOk('Antena eliminada');
+        await this.loadZigbeeAntennasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.probeAntenna = async function (id) {
+      this.antennaBusy[id] = true;
+      try {
+        var r = await this.api('/api/v1/zigbee/antennas/' + id + '/probe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        var a = r.antenna || {};
+        var info = r.info || {};
+        var net = info.network || {};
+        var coord = info.coordinator || {};
+        var rows = (r.devices || []).map(function (d) {
+          return '<tr><td class="mono small">' + F.escape(d.ieee) + '</td><td>' + F.escape(d.friendly_name || '—') + '</td>'
+            + '<td class="small">' + F.escape(d.model_id || '—') + '<div class="small muted">' + F.escape(d.manufacturer || '') + '</div></td>'
+            + '<td>' + (d.interview_completed ? F.badge('online', 'OK') : F.badge('warning', d.interview_state || 'pendiente')) + '</td>'
+            + '<td class="small">' + (d.linked ? (F.escape((d.device && d.device.pack_code) || '—') + ' · ' + F.escape((d.device && d.device.room_code) || '')) : '<span class="muted">sin alta en BD</span>') + '</td></tr>';
+        });
+        this.drawer = {
+          show: true,
+          title: 'Antena ' + (a.external_name || ''),
+          subtitle: 'Coordinador ' + (coord.ieee_address || a.coordinator_ieee || '—') + ' · canal ' + (net.channel || a.channel || '—') + ' · PAN ' + (net.pan_id || a.pan_id || '—') + ' · Z2M ' + (info.version || a.z2m_version || '—'),
+          content: this.v2Table(['IEEE', 'Nombre Z2M', 'Modelo', 'Entrevista', 'Vinculación'], rows, 'La antena no publica dispositivos'),
+          footer: '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
+        };
+        await this.loadZigbeeAntennasV2();
+        if (this.p === 'pk') await this.loadPacks();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally {
+        this.antennaBusy[id] = false;
+      }
+    };
+
+    o.openAntennaDevices = async function (id) {
+      try {
+        var r = await this.api('/api/v1/zigbee/antennas/' + id + '/devices');
+        var rows = (r.items || []).map(function (d) {
+          return '<tr><td class="mono small">' + F.escape(d.ieee) + '</td><td>' + F.escape(d.friendly_name || '—') + '</td>'
+            + '<td class="small">' + F.escape(d.model_id || '—') + '</td>'
+            + '<td>' + (d.interview_completed ? F.badge('online', 'OK') : F.badge('warning', d.interview_state || 'pendiente')) + '</td>'
+            + '<td class="small">' + (d.linked ? (F.escape((d.device && d.device.pack_code) || '—') + ' · ' + F.escape((d.device && d.device.room_code) || '')) : '<span class="muted">sin alta en BD</span>') + '</td></tr>';
+        });
+        this.drawer = {
+          show: true,
+          title: 'Dispositivos en la antena',
+          subtitle: 'Lectura de bridge/devices; verde = entrevista completada',
+          content: this.v2Table(['IEEE', 'Nombre Z2M', 'Modelo', 'Entrevista', 'Pack / sala'], rows, 'Sin dispositivos'),
+          footer: '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
+        };
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.pairAntenna = async function (id) {
+      if (!confirm('Se abrirá el emparejamiento 240 s en esta antena. ¿Continuar?')) return;
+      this.antennaBusy[id] = true;
+      try {
+        var r = await this.api('/api/v1/zigbee/antennas/' + id + '/pairing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seconds: 240 }) });
+        this.toastOk('Emparejamiento abierto 240 s');
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally {
+        this.antennaBusy[id] = false;
+      }
+    };
+
+    o.applyAntennaPipeline = async function (id) {
+      if (!confirm('Esto escribe la configuración de la antena en el host y puede arrancar sus unidades. ¿Continuar?')) return;
+      this.antennaBusy[id] = true;
+      try {
+        var r = await this.api('/api/v1/zigbee/antennas/' + id + '/pipeline/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+        this.toastOk('Pipeline aplicado: ' + (r.steps || []).join(', '));
+        await this.loadZigbeeAntennasV2();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally {
+        this.antennaBusy[id] = false;
+      }
+    };
+
+    /* ── Cambio de antena de un pack ───────────────────────────────── */
+    o.transferKindLabel = function (kind) {
+      return ({ PROXIMITY: 'Puerta', PRESENCE: 'Radar', SWITCH: 'Luz' })[String(kind || '').toUpperCase()] || kind || '—';
+    };
+
+    o.transferStatusLabel = function (status) {
+      return ({
+        PENDING: 'esperando', DETECTED: 'detectado', ADOPTED: 'vinculado', SKIPPED: 'ya estaba',
+        FAILED: 'falló', NOT_SEEN: 'no apareció',
+        pending: 'pendiente', already: 'ya estaba', wait: 'esperando', error: 'error'
+      })[status] || status || '—';
+    };
+
+    o.openAntennaTransfer = async function (packId) {
+      this.stopTransferPolling();
+      var pack = (this.packs || []).filter(function (p) { return Number(p.id) === Number(packId); })[0] || null;
+      if (!this.antennas) await this.loadZigbeeAntennasV2();
+      this.transfer = { packId: packId, pack: pack, antennaId: '', stage: 'choose', preview: null, data: null, busy: false, error: null };
+      this.renderTransfer();
+    };
+
+    o.renderTransfer = function () {
+      var t = this.transfer || {};
+      var list = (this.antennas || []).filter(function (a) { return a.enabled; });
+      var pack = t.pack || {};
+      var content = '';
+      var footer = '';
+      var subtitle = pack.code ? (pack.code + ' · ' + (pack.name || '')) : '';
+
+      if (t.stage === 'choose') {
+        var opts = list.map(function (a) {
+          var selected = Number(t.antennaId) === Number(a.id);
+          return '<button type="button" class="btn ' + (selected ? 'btn-p' : 'btn-o') + '" style="margin:4px 6px 4px 0" '
+            + '@click="selectTransferAntenna(' + a.id + ')">'
+            + '📡 ' + F.escape(a.external_name) + ' <span class="small muted">· ' + F.escape(a.server_name || '') + '</span></button>';
+        }).join('');
+        content = '<div class="card"><div class="card-body">'
+          + '<p>Antena actual: <b>' + F.escape(pack.antenna_name || 'sin antena') + '</b>'
+          + (pack.antenna_state && pack.antenna_state !== 'STABLE' ? ' · estado <b>' + F.escape(pack.antenna_state) + '</b>' : '') + '</p>'
+          + '<div class="field"><span>Antena destino</span><div>' + opts + '</div></div>'
+          + '<p class="small muted">Solo se mueven los dispositivos Zigbee del pack (puerta, radar y luz). El lector, la cerradura y las cámaras no cambian de antena.</p>'
+          + '</div></div>';
+        footer = '<button class="btn btn-o" @click="closeAntennaTransfer()">Cancelar</button>'
+          + '<button class="btn btn-p" @click="previewAntennaTransfer()" ' + (t.antennaId ? '' : 'disabled') + '>Continuar</button>';
+        if (!list.length) content += '<div class="alert danger">No hay antenas habilitadas.</div>';
+      } else if (t.stage === 'preview') {
+        var p = t.preview || {};
+        var devs = p.devices || [];
+        var rows = devs.map(function (d) {
+          return '<tr><td>' + F.escape(o.transferKindLabel(d.kind)) + '</td><td class="mono small">' + F.escape(d.ieee) + '</td>'
+            + '<td>' + F.escape(d.friendly_name || '—') + '</td>'
+            + '<td class="small">' + F.escape(d.current_antenna_name || 'sin antena') + '</td>'
+            + '<td>' + (d.status === 'already' ? F.badge('online', 'ya estaba') : (d.status === 'error' ? F.badge('offline', 'error') : F.badge('warning', 'pendiente'))) + '</td></tr>';
+        });
+        var names = devs.map(function (d) { return o.transferKindLabel(d.kind); });
+        content = '<div class="alert"><span>⚠️</span><span><b>Vas a mover ' + F.escape(pack.code || '') + '</b> de <b>'
+          + F.escape((p.from_antenna && p.from_antenna.external_name) || pack.antenna_name || 'sin antena') + '</b> a <b>'
+          + F.escape((p.to_antenna && p.to_antenna.external_name) || '') + '</b>.<br>'
+          + 'Pon en modo emparejamiento los <b>' + devs.length + ' dispositivos Zigbee</b> del pack: <b>'
+          + F.escape(names.join(', ') || 'ninguno') + '</b>.<br>'
+          + 'La ventana estará abierta <b>' + (p.pairing_seconds || 240) + ' s</b>. Si alguno no se vincula, el pack quedará <b>PARCIAL</b> y podrás reintentar solo ese.</span></div>'
+          + (p.assign_only ? '<div class="alert info">El pack no tiene dispositivos Zigbee: se asignará la antena sin emparejar.</div>' : '')
+          + (p.warnings || []).map(function (w) { return '<div class="alert warning">' + F.escape(w) + '</div>'; }).join('')
+          + this.v2Table(['Tipo', 'IEEE', 'Nombre destino', 'Antena actual', 'Estado'], rows, 'Sin dispositivos');
+        footer = '<button class="btn btn-o" @click="backToChooseAntenna()">Volver</button>'
+          + '<button class="btn btn-p" @click="startAntennaTransfer()" ' + (p.can_start ? '' : 'disabled') + '>'
+          + (p.assign_only ? 'Asignar antena' : 'Abrir emparejamiento y vincular') + '</button>';
+      } else {
+        var d2 = t.data || {};
+        var tr = d2.transfer || {};
+        var sum = d2.summary || {};
+        var rows2 = (tr.devices || []).map(function (d) {
+          var color = d.status === 'ADOPTED' || d.status === 'SKIPPED' ? 'online' : (d.status === 'FAILED' || d.status === 'NOT_SEEN' ? 'offline' : 'warning');
+          return '<tr><td>' + F.escape(o.transferKindLabel(d.kind)) + '</td><td class="mono small">' + F.escape(d.ieee) + '</td>'
+            + '<td>' + F.escape(d.label || '—') + '</td>'
+            + '<td>' + F.badge(color, o.transferStatusLabel(d.status)) + '</td>'
+            + '<td class="small">' + F.escape(d.error_message || d.error_code || '—') + '</td></tr>';
+        });
+        var secs = d2.seconds_left || 0;
+        content = '<div class="alert ' + (tr.status === 'COMPLETED' ? '' : (tr.status === 'PARTIAL' || tr.status === 'FAILED' ? 'danger' : 'info')) + '">'
+          + '<span>' + (tr.status === 'COMPLETED' ? '✅' : (tr.status === 'PARTIAL' || tr.status === 'FAILED' ? '⚠️' : '⏳')) + '</span><span>'
+          + (tr.status === 'COMPLETED'
+            ? '<b>Pack vinculado a la antena nueva.</b>'
+            : (tr.status === 'PARTIAL' || tr.status === 'FAILED'
+              ? '<b>' + (sum.adopted + sum.skipped) + ' de ' + sum.expected + ' dispositivos vinculados.</b> Los que faltan siguen en su antena anterior. Puedes reintentar solo los pendientes.'
+              : '<b>Vinculando…</b> quedan ' + secs + ' s de ventana. Pulsa los botones de emparejamiento de los dispositivos.'))
+          + '</span></div>'
+          + this.v2Table(['Tipo', 'IEEE', 'Etiqueta', 'Estado', 'Motivo'], rows2, 'Sin dispositivos')
+          + '<p class="small muted">Resumen: ' + (sum.adopted || 0) + ' vinculados · ' + (sum.skipped || 0) + ' ya estaban · ' + (sum.pending || 0) + ' pendientes · ' + (sum.failed || 0) + ' con fallo.</p>';
+        footer = '<button class="btn btn-o" @click="closeAntennaTransfer()">Cerrar</button>';
+        if (d2.actions && d2.actions.can_cancel) footer += '<button class="btn btn-d" @click="cancelAntennaTransfer()">Cancelar</button>';
+        if (d2.actions && d2.actions.can_finish) footer += '<button class="btn btn-o" @click="finishAntennaTransfer()">Cerrar ventana</button>';
+        if (d2.actions && d2.actions.can_retry) footer += '<button class="btn btn-p" @click="retryAntennaTransfer()">Reintentar los que faltan</button>';
+      }
+
+      this.drawer = {
+        show: true,
+        title: 'Cambiar de antena',
+        subtitle: subtitle,
+        content: content,
+        footer: footer
+      };
+    };
+
+    o.selectTransferAntenna = function (id) {
+      this.transfer.antennaId = Number(id);
+      this.renderTransfer();
+    };
+
+    o.backToChooseAntenna = function () {
+      this.transfer.stage = 'choose';
+      this.transfer.preview = null;
+      this.renderTransfer();
+    };
+
+    o.previewAntennaTransfer = async function () {
+      var t = this.transfer;
+      if (!t.antennaId) { this.toastErr('Selecciona una antena'); return; }
+      t.busy = true;
+      try {
+        t.preview = await this.api('/api/v1/device-packs/' + t.packId + '/antenna-preview', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ antenna_id: Number(t.antennaId) })
+        });
+        t.stage = 'preview';
+        this.renderTransfer();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally {
+        t.busy = false;
+      }
+    };
+
+    o.startAntennaTransfer = async function () {
+      var t = this.transfer;
+      t.busy = true;
+      try {
+        var res = await this.api('/api/v1/device-packs/' + t.packId + '/antenna-transfer', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ antenna_id: Number(t.antennaId) })
+        });
+        if (res.assigned) {
+          this.toastOk('Antena asignada');
+          this.transfer = { stage: 'done' };
+          this.drawer.show = false;
+          await this.loadPacks();
+          return;
+        }
+        t.data = res;
+        t.stage = 'progress';
+        this.renderTransfer();
+        this.startTransferPolling();
+      } catch (e) {
+        this.toastErr(e.message);
+      } finally {
+        t.busy = false;
+      }
+    };
+
+    o.startTransferPolling = function () {
+      var that = this;
+      this.stopTransferPolling();
+      this._transferTimer = setInterval(function () { that.pollAntennaTransfer(); }, 2000);
+    };
+
+    o.stopTransferPolling = function () {
+      if (this._transferTimer) {
+        clearInterval(this._transferTimer);
+        this._transferTimer = null;
+      }
+    };
+
+    o.pollAntennaTransfer = async function () {
+      var t = this.transfer || {};
+      if (!this.drawer.show || !t.data || !t.data.transfer) { this.stopTransferPolling(); return; }
+      try {
+        var res = await this.api('/api/v1/zigbee/transfers/' + t.data.transfer.id);
+        t.data = res;
+        this.renderTransfer();
+        var st = res.transfer ? res.transfer.status : '';
+        if (st === 'COMPLETED' || st === 'PARTIAL' || st === 'FAILED' || st === 'CANCELLED') {
+          this.stopTransferPolling();
+          await this.loadPacks();
+          if (this.p === 'at') await this.loadZigbeeAntennasV2();
+          if (st === 'COMPLETED') this.toastOk('Pack vinculado a la antena nueva');
+        }
+      } catch (e) {
+        this.stopTransferPolling();
+        this.toastErr(e.message);
+      }
+    };
+
+    o.retryAntennaTransfer = async function () {
+      var t = this.transfer || {};
+      if (!t.data || !t.data.transfer) return;
+      try {
+        t.data = await this.api('/api/v1/zigbee/transfers/' + t.data.transfer.id + '/retry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        t.stage = 'progress';
+        this.renderTransfer();
+        this.startTransferPolling();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.finishAntennaTransfer = async function () {
+      var t = this.transfer || {};
+      if (!t.data || !t.data.transfer) return;
+      try {
+        t.data = await this.api('/api/v1/zigbee/transfers/' + t.data.transfer.id + '/finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        this.renderTransfer();
+        this.stopTransferPolling();
+        await this.loadPacks();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.cancelAntennaTransfer = async function () {
+      var t = this.transfer || {};
+      if (!t.data || !t.data.transfer) return;
+      if (!confirm('¿Cancelar la ventana? Solo es posible si aún no se ha vinculado ningún dispositivo.')) return;
+      try {
+        t.data = await this.api('/api/v1/zigbee/transfers/' + t.data.transfer.id + '/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        this.renderTransfer();
+        this.stopTransferPolling();
+        await this.loadPacks();
+      } catch (e) {
+        this.toastErr(e.message);
+      }
+    };
+
+    o.closeAntennaTransfer = function () {
+      this.stopTransferPolling();
+      this.drawer.show = false;
     };
 
     return o;

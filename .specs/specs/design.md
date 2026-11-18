@@ -28158,3 +28158,60 @@ auditoría. Si `declared_pack_code` no coincide con el pack solicitado, la
 reclamación devuelve `409 declared_pack_mismatch` salvo
 `confirm_pack_mismatch=true`. El pack declarado es informativo, no autoriza la
 asignación.
+
+## F147 — Servidores y antenas Zigbee (diseño)
+
+### Modelo
+
+- `zigbee_servers`: código, nombre, descripción, dirección, comando de acceso
+  (informativo), entorno, habilitado, notas.
+- `zigbee_antennas`: nombre interno, nombre externo, servidor, perfil de
+  pipeline, `topic_prefix`, broker (`host`/`port`/usuario/ruta de contraseña),
+  mapa, spool, ficheros de estado, unidades, coordinador, canal, PAN, versión
+  Z2M, estado de sonda y `config_applied_at`.
+- `device_packs.antenna_id` (asignada), `pending_antenna_id` y `antenna_state`
+  (`STABLE|IN_PROGRESS|PARTIAL`).
+- `devices.antenna_id` (verdad por dispositivo).
+- `zigbee_pack_transfers` + `zigbee_pack_transfer_devices`: estado por intento
+  y por dispositivo, con motivo y reintento selectivo.
+
+### Runtime
+
+- `/etc/cerraduras/zigbee-antennas.json` es el registro generado desde la BD.
+  `ZigbeeMqttProfile` lo fusiona para los perfiles no-`prod`; el health y el
+  estado de integración resuelven mapa/spool por antena.
+- Las antenas `prod`/`dev` conservan sus unidades y ficheros actuales; solo se
+  escribe el registro. Las nuevas usan
+  `cerraduras-zigbee-ingress@<perfil>` y `cerraduras-zigbee-spool@<perfil>` con
+  `/etc/cerraduras/antennas/<perfil>.env`.
+- Un mapa v2 vacío es válido: una antena recién creada puede arrancar sin
+  crash-loop y descarta topics como `unknown_topic`.
+
+### Transferencia
+
+- `preview` valida pack/antena, lee `bridge/devices` y planifica por dispositivo:
+  `skip` (ya está), `adopt`, `wait` (no apareció/entrevista pendiente) o `error`.
+- `start` abre `permit_join` 240 s, crea la transferencia y marca el pack
+  `IN_PROGRESS`. Sin dispositivos Zigbee solo asigna la antena.
+- `status` lee el bridge, renombra y adopta los que están listos; escribe el mapa
+  en lote (un backup) y luego la BD; reinicia el spool. La ventana se cierra al
+  completar o al expirar.
+- `retry` resetea solo los no adoptados y reabre la ventana. `finish` fuerza el
+  barrido final. `cancel` solo se permite si no hay adoptados.
+- `from_antenna_id` es por dispositivo: un pack puede quedar repartido tras un
+  fallo; el reintento lo converge.
+
+### Seguridad
+
+- El API corre como root pero solo ejecuta scripts fijos, valida nombres de
+  unidad y rutas y usa `escapeshellarg`. El comando SSH del servidor es texto.
+- Scope `zigbee:read`/`zigbee:write`; admin y operador pueden transferir.
+- La contraseña es write-only y se guarda en `/etc/cerraduras/` o `api/run/`.
+
+### UI
+
+- `Sistema → Servidores Zigbee` y `Sistema → Antenas Zigbee` con formularios,
+  sonda, emparejamiento manual, dispositivos y aplicación de pipeline.
+- `Packs` muestra la antena, el estado parcial y el botón `📡 Antena`.
+- El modal de cambio sigue las fases elegir → aviso → progreso → resultado, con
+  "Reintentar los que faltan".

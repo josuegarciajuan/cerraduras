@@ -275,6 +275,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F142.3 Autoridad de la DP9 sobre el buffer DP1** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: el WZ-M100 declara `authority: absent`; contradicción sostenida con mediana de ecos fuera ⇒ presencia = `ABSENT` operativo; el resto de modelos conserva `UNKNOWN`; banner «DETECTA FUERA DE ZONA»; sin migración ni Tuya** |
 | **F142.4 Veredicto único de zona calibrada** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: 3 DP9 frescas deciden por mediana estricta; distancia visible exterior nunca muestra «TE DETECTA»; croquis y banner comparten veredicto; gracia interior y caducidad protegidas; sin migración ni Tuya** |
 | **F145 Sensores por pack HOTEL1/2/3 (puerta y presencia)** | **`DoorSensorProvisioningTest` + `PresenceProvisioningTest` + `DeviceIntegrationStatusTest`** | **Implementado: `bin/provision-door.php` (alta/movimiento con dry-run y `--move`), `bin/radar-provision.php` (`--move`/`--friendly`, herencia de `mqtt_profile`, `transport` en el alta), `publish-request.js` (permit_join/rename confirmados), estado de integración por canal MQTT y cuarentena reciente, runner con sala de radar dinámica. Puertas: HOTEL1 `0x983268fffe99107b` (movido), HOTEL2 `0x403802fffe02f33d`, HOTEL3 `0xc09b9efffef2e5f1`. Radares `wz-m100`: HOTEL1 `0xa4c1388a2b7269af` (movido desde DEVELOPMENTROOM), HOTEL2 `0xa4c1389fb9b6362c`, HOTEL3 `0xa4c138a8ac9af583`, los tres en la antena de oficina con perfil `dev`. Polaridad de puerta y calibración de radar pendientes en `/sensores` tras el montaje** |
+| **F147 Servidores y antenas Zigbee + vinculación de packs** | **units F147 + BLOCK 111** | **Implementado: `zigbee_servers`/`zigbee_antennas`, `device_packs.antenna_id` + `pending_antenna_id` + `antenna_state`, `devices.antenna_id` y transferencias por dispositivo; seed de `hotel`/`hotel-1` (prod, coordinador `0xf044d3fffe487a3c`) y `oficina`/`oficina-1` (dev, `0xf044d3fffe47dae4`); asignación PACK_ZIGBEE→hotel-1 y HOTEL1/2/3/DEVELOPMENT→oficina-1; `zigbee-antenna-seed/sync`, `zigbee-pack-status`, `zigbee-pack-transfer`; modal «Cambiar de antena» con aviso, progreso, parcial y reintento solo de faltantes; health y estado de integración por antena; mapa v2 vacío; sin Tuya ni pollers** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1185,6 +1186,43 @@ para Tuya cloud.
 - **Verificación**: `TuyaRetirementTest`, `DeviceLivenessServiceTest`,
   `SwitchGatewayFactoryZigbeeTest` y `BLOCK 90`.
 - **Operación**: `start-all.sh` deshabilita `cerraduras-pulsar-consumer` si existe.
+
+### F147 — Servidores y antenas Zigbee + vinculación de packs
+
+- **Conceptos**: `zigbee_servers` (IP/descripción/forma de acceso) y
+  `zigbee_antennas` (nombre interno/externo, servidor, perfil de pipeline,
+  prefijo, broker, credenciales, mapa, spool, unidades, coordinador/canal/PAN).
+  Migración aditiva `0163`.
+- **Seed**: `php api/bin/zigbee-antenna-seed.php --apply` crea de forma
+  idempotente `hotel`/`hotel-1` (perfil `prod`) y `oficina`/`oficina-1`
+  (`dev`), asigna `PACK_ZIGBEE` a `hotel-1` y `HOTEL1/2/3/DEVELOPMENT` a
+  `oficina-1`, y enlaza los dispositivos Zigbee. No pisa una antena ya asignada.
+- **Runtime**: `/etc/cerraduras/zigbee-antennas.json` (0600) generado desde la
+  BD. Las antenas actuales conservan sus unidades/ficheros; las nuevas usan
+  `cerraduras-zigbee-ingress@<perfil>` y `cerraduras-zigbee-spool@<perfil>` con
+  `/etc/cerraduras/antennas/<perfil>.env`. Un mapa v2 vacío es válido.
+- **Transferencia**: `POST /api/v1/device-packs/{id}/antenna-preview` y
+  `.../antenna-transfer`; el modal abre `permit_join` 240 s, adopta los IEEE
+  del pack, renombra, mueve el mapa, actualiza `devices.antenna_id` y reinicia
+  el spool. `GET /api/v1/zigbee/transfers/{id}` da el estado; `retry` solo
+  espera a los no adoptados; `finish` cierra la ventana; `cancel` solo sin
+  adoptados.
+- **Estados**: pack `STABLE|IN_PROGRESS|PARTIAL`; dispositivo
+  `PENDING|DETECTED|ADOPTED|SKIPPED|FAILED|NOT_SEEN`; transferencia
+  `IN_PROGRESS|COMPLETED|PARTIAL|FAILED|CANCELLED`.
+- **UI**: `Sistema → Servidores Zigbee` y `Sistema → Antenas Zigbee` (formularios,
+  sonda, emparejamiento manual, dispositivos, aplicar pipeline). `Packs` muestra
+  la antena, el estado parcial y el botón `📡 Antena`.
+- **CLI**: `zigbee-antenna-sync.php --check|--apply [--code=]`,
+  `zigbee-pack-status.php --all [--probe] [--json]` y
+  `zigbee-pack-transfer.php --pack=... --to=... [--apply] [--wait=240]`.
+- **Scopes**: `zigbee:read` en todos los roles y `zigbee:write` en admin y
+  operador. La contraseña MQTT es write-only.
+- **Verificación**: units `ZigbeePackTransferPlannerTest`, `ZigbeeAntennaRuntimeTest`,
+  `DeviceMapFileBatchTest`, `ZigbeeMqttEmptyMapTest`, `ZigbeeAntennaContractTest`
+  y `PanelZigbeeAntennaUiTest`; BLOCK 111 del runner. Prueba física de los 3
+  packs en el hotel y calibración por sala pendientes.
+- **Sin Tuya, sin pollers y sin cambios en cerradura/QR/ocupación/luz.**
 
 ## Operaciones
 

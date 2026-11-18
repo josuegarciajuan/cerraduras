@@ -46,7 +46,17 @@ final class ZigbeeMqttMessageMapper
             throw new InvalidArgumentException('Unsupported device map version');
         }
         $this->version = $version;
-        if (!isset($config['devices']) || !is_array($config['devices']) || $config['devices'] === []) {
+        // F147: una antena recién creada puede arrancar con el mapa vacío. El
+        // v2 admite cero dispositivos y descarta los topics como unknown_topic;
+        // el v1 histórico sigue exigiendo al menos una entrada.
+        if (!isset($config['devices']) || !is_array($config['devices'])) {
+            if ($version === 2) {
+                $config['devices'] = [];
+            } else {
+                throw new InvalidArgumentException('Device map must contain at least one device');
+            }
+        }
+        if ($config['devices'] === [] && $version !== 2) {
             throw new InvalidArgumentException('Device map must contain at least one device');
         }
 

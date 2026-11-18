@@ -17865,3 +17865,44 @@ audita ambos valores. El `devices.meta_json` del RPI guarda
 
 Acepta `installation_pack` y lo persiste en `devices.meta_json`. La respuesta
 añade `installation_pack`.
+
+## F147 — Contratos de servidores, antenas y transferencia
+
+### Servidores
+
+- `GET /api/v1/zigbee/servers` → `{items:[{id,code,name,description,address,access_command,environment,enabled,notes,antenna_count,...}]}`
+- `GET /api/v1/zigbee/servers/{id}` → `{server,antennas[]}`
+- `POST /api/v1/zigbee/servers` (201), `PUT /{id}` (200), `DELETE /{id}` (200;
+  409 `server_has_antennas`), `POST /{id}/probe` (200).
+- Scopes: lectura `rooms:read`; escritura `zigbee:write`.
+
+### Antenas
+
+- `GET /api/v1/zigbee/antennas` → `{items:[{id,code,external_name,...,pipeline,pack_count,device_count,config_pending}]}`.
+- `POST/PUT/DELETE /api/v1/zigbee/antennas[/{id}]`; `password` es opcional y
+  write-only; `password_file`, `map_file`, `spool_dir`, unidades y estado se
+  derivan si no se envían.
+- `POST /{id}/probe` → `{antenna,info,devices[]}`; actualiza coordinador, canal,
+  PAN, versión y estado de sonda.
+- `POST /{id}/pairing` `{seconds:0..254}`.
+- `POST /{id}/pipeline/apply` `{confirm:true}` → escribe runtime/env y
+  arranca unidades plantilla.
+- `GET /{id}/devices` → dispositivos del broker cruzados con BD.
+- Errores: `antenna_unreachable` (502), `invalid_path` (400), `profile_in_use`
+  (409), `antenna_in_use` (409), `antenna_disabled` (409).
+
+### Transferencia
+
+- `POST /api/v1/device-packs/{id}/antenna-preview` `{antenna_id}` → pack,
+  antenas, dispositivos con estado, counts, warnings, `can_start`, `assign_only`.
+- `POST /api/v1/device-packs/{id}/antenna-transfer` `{antenna_id}` → 201 con
+  estado; 502 `antenna_unreachable`/`pairing_failed`; 409 `transfer_in_progress`.
+- `GET /api/v1/zigbee/transfers/{id}` → `{transfer,pack,from_antenna,to_antenna,seconds_left,summary,actions}`.
+- `POST /api/v1/zigbee/transfers/{id}/retry|finish|cancel` (200).
+- `GET /api/v1/device-packs/{id}/antenna-transfers` (histórico) y
+  `.../antenna-transfer/active`.
+- Estados de dispositivo: `PENDING`, `DETECTED`, `ADOPTED`, `SKIPPED`, `FAILED`,
+  `NOT_SEEN`. Estados de transferencia: `IN_PROGRESS`, `COMPLETED`, `PARTIAL`,
+  `FAILED`, `CANCELLED`.
+- Errores por dispositivo: `device_not_seen`, `interview_incomplete`,
+  `identity_mismatch`, `name_in_use`, `rename_failed`, `map_write_failed`.

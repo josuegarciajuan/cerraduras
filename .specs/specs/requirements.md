@@ -15066,3 +15066,45 @@ smoke funcional con credencial, participantes, movimiento, vacío y reentrada.
 - RF-529. Un anuncio sin `declared_pack` (firmware antiguo) sigue siendo válido.
 - RF-530. Sin Tuya, sin polling y sin cambios en la lógica de cerradura, QR,
   sensores o luz.
+
+## F147 — Servidores y antenas Zigbee (RF-550…RF-566)
+
+- RF-550. El sistema distingue **servidor Zigbee** (dónde viven Zigbee2MQTT,
+  Mosquitto y el coordinador) y **antena** (un coordinador + su broker + su
+  pipeline de ingesta).
+- RF-551. Un servidor tiene código, nombre, descripción, dirección/IP, forma de
+  acceso (informativa) y entorno. La aplicación no ejecuta SSH desde un
+  formulario.
+- RF-552. Una antena tiene nombre interno (`code`), nombre externo manual,
+  descripción, servidor, perfil de pipeline, prefijo MQTT, broker, credenciales,
+  mapa, spool, unidades, coordinador, canal y PAN.
+- RF-553. La contraseña MQTT se guarda en un fichero `0600`; la API nunca la
+  devuelve ni la escribe en logs. La BD solo guarda la ruta.
+- RF-554. El sistema arranca con los dos servidores y las dos antenas actuales
+  (`hotel`/`hotel-1`, `oficina`/`oficina-1`) dados de alta de forma idempotente.
+- RF-555. Cada pack tiene una antena asignada (`device_packs.antenna_id`). Los
+  packs sin dispositivos Zigbee pueden quedar sin antena.
+- RF-556. Cada dispositivo Zigbee tiene su antena real (`devices.antenna_id`),
+  que es la fuente de verdad; el pack solo se actualiza cuando todos sus
+  dispositivos Zigbee están en la antena destino.
+- RF-557. Cambiar la antena de un pack abre un aviso con los dispositivos
+  Zigbee del pack y la instrucción de ponerlos en modo emparejamiento.
+- RF-558. Al confirmar, el sistema abre `permit_join` en la antena destino y
+  adopta cada dispositivo cuando completa la entrevista: renombra, actualiza la
+  BD, mueve el mapa y reinicia el spool.
+- RF-559. Solo se adoptan IEEE que ya existen en la BD para ese pack; nunca
+  dispositivos desconocidos.
+- RF-560. La adopción es idempotente: repetirla no duplica filas ni mapas y no
+  vuelve a renombrar si ya está.
+- RF-561. Un fallo por dispositivo se registra con motivo (`no apareció`,
+  `entrevista incompleta`, `identidad distinta`, `nombre ocupado`, `mapa`).
+- RF-562. Si alguno falla, el pack queda **PARCIAL**, conserva la antena
+  anterior y muestra cuántos están en la nueva y cuál sigue en la vieja.
+- RF-563. El reintento reabre la ventana y solo espera a los dispositivos que
+  no están vinculados; los ya adoptados no se tocan.
+- RF-564. La UI muestra el progreso y el resultado sin polling a Tuya; la
+  ventana la mantiene Zigbee2MQTT (240 s) y el estado se actualiza mientras el
+  modal está abierto.
+- RF-565. `zigbee-pack-status` permite revisar sin escribir: BD ↔ mapas ↔ broker.
+- RF-566. Todo el módulo es Zigbee2MQTT local, sin Tuya, sin pollers y sin
+  cambios en la lógica de cerradura, QR, ocupación o luz.

@@ -476,3 +476,57 @@ Guardas: el IEEE no puede estar en dos packs (`--move` lo reasigna), un pack
 solo admite un `PROXIMITY`, el dry-run no escribe y la polaridad se detecta
 después con F95. El nombre amigable se conserva si el dispositivo ya lo tenía,
 así mover un sensor no cambia el topic ni obliga a renombrar en Z2M.
+
+
+## Servidores y antenas Zigbee (F147)
+
+### Alta y estado
+
+```bash
+cd /root/cerraduras/api
+php bin/zigbee-antenna-seed.php --apply       # idempotente: 2 servidores + 2 antenas
+php bin/zigbee-antenna-sync.php --check       # perfiles y config aplicada
+php bin/zigbee-pack-status.php --all          # BD ↔ mapas
+php bin/zigbee-pack-status.php --all --probe  # + broker
+```
+
+En el panel: **Sistema → Servidores Zigbee** y **Sistema → Antenas Zigbee**.
+La contraseña MQTT solo se escribe; la API no la devuelve.
+
+### Cambiar un pack de antena
+
+1. Panel → **Packs** → `📡 Antena` → elegir la antena destino.
+2. Leer el aviso y pulsar **Abrir emparejamiento y vincular**.
+3. Poner en pairing los dispositivos Zigbee del pack (puerta 5 s, radar según
+   manual, luz 10 s si existe).
+4. El modal muestra `vinculado` por dispositivo. Si uno no aparece, el pack
+   queda **PARCIAL** con el motivo y el botón **Reintentar los que faltan**.
+5. Al completar, el pack pasa a `STABLE` con la antena nueva.
+
+Por SSH (mismo motor):
+
+```bash
+php bin/zigbee-pack-transfer.php --pack=HOTEL1 --to=hotel-1
+php bin/zigbee-pack-transfer.php --pack=HOTEL1 --to=hotel-1 --apply --wait=240
+php bin/zigbee-pack-transfer.php --status=12
+php bin/zigbee-pack-transfer.php --retry=12
+```
+
+### Antenas nuevas
+
+1. Crear la antena en el panel con su servidor, perfil, broker y credenciales.
+2. Pulsar **Aplicar**: escribe `/etc/cerraduras/antennas/<perfil>.env`, el
+   registro runtime y arranca `cerraduras-zigbee-ingress@<perfil>` /
+   `cerraduras-zigbee-spool@<perfil>`.
+3. En el servidor remoto, añadir el Z2M/Mosquitto y el túnel al puerto local que
+   use la antena (mismo patrón que 1884/1886).
+4. Comprobar con **Probar** y `zigbee-pack-status --probe`.
+
+### Diagnóstico
+
+- `config_pending` en la antena = aún no se aplicó el runtime/plantilla.
+- `probe_state=unreachable` = broker o túnel caído; revisar el túnel y el puerto.
+- Un pack `PARTIAL` no se oculta: la columna Antena muestra el reparto y el
+  reintento solo espera a los que faltan.
+- El mapa vacío de una antena nueva es normal; el spool descarta `unknown_topic`
+  hasta que se adopta el primer dispositivo.

@@ -11876,6 +11876,143 @@ if [ -n "${OCC_MAX_BEFORE:-}" ]; then
 fi
 
 # =============================================================================
+# BLOCK 111 — F147: servidores, antenas y vinculación de packs
+# Trazabilidad: F147 (servidores/antenas, cambio de antena de pack)
+# =============================================================================
+block "BLOCK 111 — F147: servidores y antenas Zigbee"
+
+ADM_KEY=$(get_key "ADMIN-CLI")
+if [ -z "$ADM_KEY" ]; then
+    skip "F147: ADMIN-CLI no disponible"
+else
+    http_test GET /api/v1/zigbee/servers 200 "F147: lista de servidores" --key ADMIN-CLI
+
+    if python3 - "$TMP_BODY" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+items=d.get('items',[])
+assert any(x.get('code')=='hotel' for x in items), 'servidor hotel ausente'
+assert any(x.get('code')=='oficina' for x in items), 'servidor oficina ausente'
+PY
+    then
+        pass "F147: servidores hotel y oficina dados de alta"
+    else
+        fail "F147: seed de servidores"
+    fi
+
+    http_test GET /api/v1/zigbee/antennas 200 "F147: lista de antenas" --key ADMIN-CLI
+    curl -s -H "X-API-Key: $ADM_KEY" "$API_BASE/api/v1/zigbee/antennas" -o "$TMP_BODY"
+    if python3 - "$TMP_BODY" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+items={x.get('code'):x for x in d.get('items',[])}
+assert 'hotel-1' in items and 'oficina-1' in items
+assert items['hotel-1']['pipeline_profile']=='prod'
+assert items['oficina-1']['pipeline_profile']=='dev'
+assert items['hotel-1']['coordinator_ieee']=='0xf044d3fffe487a3c'
+assert items['oficina-1']['coordinator_ieee']=='0xf044d3fffe47dae4'
+PY
+    then
+        pass "F147: antenas hotel-1 y oficina-1 con coordinador y perfil"
+    else
+        fail "F147: seed de antenas"
+    fi
+
+    sfx=$(date +%s)
+    srv_body="{\"code\":\"test-f147-$sfx\",\"name\":\"Servidor test F147\",\"enabled\":false}"
+    http_test POST /api/v1/zigbee/servers 201 "F147: crear servidor de prueba" --key ADMIN-CLI --body "$srv_body"
+    SRV_ID=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('id',''))" "$TMP_BODY" 2>/dev/null)
+
+    ANT_ID=""
+    if [ -n "$SRV_ID" ]; then
+        ant_body="{\"code\":\"test-f147-$sfx\",\"external_name\":\"Antena test F147\",\"server_id\":$SRV_ID,\"enabled\":true,\"pipeline_profile\":\"test-f147-$sfx\",\"mqtt_host\":\"127.0.0.1\",\"mqtt_port\":1,\"mqtt_username\":\"test\",\"password_file\":\"/etc/cerraduras/does-not-exist-f147.pass\"}"
+        http_test POST /api/v1/zigbee/antennas 201 "F147: crear antena de prueba" --key ADMIN-CLI --body "$ant_body"
+        ANT_ID=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('id',''))" "$TMP_BODY" 2>/dev/null)
+        if [ -n "$ANT_ID" ]; then
+            pass "F147: antena de prueba creada"
+        else
+            fail "F147: antena de prueba sin id"
+        fi
+    else
+        fail "F147: servidor de prueba sin id"
+    fi
+
+    PACK_ID=$($MYSQL -sN -e "SELECT id FROM device_packs WHERE code='HOTEL1' LIMIT 1" 2>/dev/null)
+    if [ -n "$PACK_ID" ]; then
+        curl -s -H "X-API-Key: $ADM_KEY" "$API_BASE/api/v1/device-packs/$PACK_ID" -o "$TMP_BODY"
+        if python3 - "$TMP_BODY" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d.get('antenna_name') == 'Antena oficina · desarrollo', d.get('antenna_name')
+assert d.get('antenna_state') == 'STABLE', d.get('antenna_state')
+PY
+        then
+            pass "F147: el pack HOTEL1 muestra su antena asignada"
+        else
+            fail "F147: pack HOTEL1 sin antena"
+        fi
+
+        curl -s -X POST -H "X-API-Key: $ADM_KEY" -H 'Content-Type: application/json' \
+            -d '{"antenna_id":2}' "$API_BASE/api/v1/device-packs/$PACK_ID/antenna-preview" -o "$TMP_BODY"
+        if python3 - "$TMP_BODY" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d.get('counts',{}).get('already',0) == 2, d.get('counts')
+assert d.get('can_start') is True
+PY
+        then
+            pass "F147: preview idempotente (ya en la antena destino)"
+        else
+            fail "F147: preview idempotente"
+        fi
+
+        curl -s -X POST -H "X-API-Key: $ADM_KEY" -H 'Content-Type: application/json' \
+            -d '{"antenna_id":1}' "$API_BASE/api/v1/device-packs/$PACK_ID/antenna-preview" -o "$TMP_BODY"
+        if python3 - "$TMP_BODY" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d.get('counts',{}).get('waiting',0) == 2, d.get('counts')
+assert d.get('from_antenna',{}).get('code') == 'oficina-1'
+assert d.get('to_antenna',{}).get('code') == 'hotel-1'
+PY
+        then
+            pass "F147: preview de traslado oficina → hotel"
+        else
+            fail "F147: preview de traslado"
+        fi
+
+        if [ -n "$ANT_ID" ]; then
+            before=$($MYSQL -sN -e "SELECT CONCAT(antenna_id,'|',IFNULL(pending_antenna_id,''),'|',antenna_state) FROM device_packs WHERE id=$PACK_ID" 2>/dev/null)
+            code=$(curl -s -X POST -H "X-API-Key: $ADM_KEY" -H 'Content-Type: application/json' \
+                -d "{\"antenna_id\":$ANT_ID}" "$API_BASE/api/v1/device-packs/$PACK_ID/antenna-transfer" \
+                -o "$TMP_BODY" -w "%{http_code}" --max-time 30)
+            after=$($MYSQL -sN -e "SELECT CONCAT(antenna_id,'|',IFNULL(pending_antenna_id,''),'|',antenna_state) FROM device_packs WHERE id=$PACK_ID" 2>/dev/null)
+            if [ "$code" = "502" ] && [ "$before" = "$after" ]; then
+                pass "F147: antena inalcanzable → 502 sin cambiar el pack"
+            else
+                fail "F147: fallo de antena inalcanzable" "http=$code antes=$before después=$after"
+            fi
+        fi
+    else
+        skip "F147: pack HOTEL1 no encontrado"
+    fi
+
+    if [ -n "${ANT_ID:-}" ]; then
+        $MYSQL -e "DELETE FROM zigbee_pack_transfers WHERE to_antenna_id=$ANT_ID" 2>/dev/null || true
+        http_test DELETE "/api/v1/zigbee/antennas/$ANT_ID" 200 "F147: limpieza antena de prueba" --key ADMIN-CLI
+    fi
+    if [ -n "${SRV_ID:-}" ]; then
+        http_test DELETE "/api/v1/zigbee/servers/$SRV_ID" 200 "F147: limpieza servidor de prueba" --key ADMIN-CLI
+    fi
+
+    if grep -ri "tuya" src/Domain/Zigbee bin/zigbee-antenna-seed.php bin/zigbee-pack-transfer.php bin/zigbee-pack-status.php 2>/dev/null | head -1 | grep -q .; then
+        fail "F147: Tuya reintroducido"
+    else
+        pass "F147: sin Tuya en el módulo de antenas"
+    fi
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

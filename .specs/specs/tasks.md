@@ -12342,3 +12342,31 @@ pendientes.
 - [x] TSK-F144-07: tests `FirmwarePackDeclarationTest` + ampliaciones de variantes/OTA.
 - [x] TSK-F144-08: compilar `CERRADURA 2.8-ota` y flashear el ESP de HOTEL1.
 - [ ] TSK-F144-09: provisioning WiFi, reclamación al pack HOTEL1 y verificación de heartbeat.
+
+## F147 — Tareas
+
+- [x] TSK-F147-01: migración `0163_zigbee_antennas.sql` (servidores, antenas,
+  `antenna_id` en packs/devices, transferencias).
+- [x] TSK-F147-02: modelos y repositorios de servidor, antena y transferencia.
+- [x] TSK-F147-03: registro runtime `zigbee-antennas.json` y fusión en
+  `ZigbeeMqttProfile`, health e integración; mapa v2 vacío.
+- [x] TSK-F147-04: cliente `bridge/info|devices|permit_join|rename|remove`.
+- [x] TSK-F147-05: planificador puro de transferencia y servicio con lock,
+  transacciones, mapa en lote y reintento selectivo.
+- [x] TSK-F147-06: controladores y rutas de servidores, antenas y transferencia;
+  scopes `zigbee:read`/`zigbee:write`.
+- [x] TSK-F147-07: seed idempotente de las 2 antenas/servidores y asignación de
+  packs/dispositivos.
+- [x] TSK-F147-08: CLI `zigbee-antenna-sync`, `zigbee-pack-status` y
+  `zigbee-pack-transfer`.
+- [x] TSK-F147-09: UI de servidores/antenas, chip de antena en el pack y modal
+  con aviso, progreso, parcial y reintento.
+- [x] TSK-F147-10: unidades plantilla `@` y arranque/parada en `start-all.sh` y
+  `stop-all.sh`.
+- [x] TSK-F147-11: units de planner, runtime, mapa en lote, mapa vacío, contrato
+  y UI.
+- [x] TSK-F147-12: BLOCK 111 del runner (CRUD, previews, antena inalcanzable y
+  limpieza).
+- [ ] TSK-F147-13: prueba física en el hotel de los packs HOTEL1/2/3 y
+  calibración de puerta/radar por sala.
+- [ ] TSK-F147-14: decidir topología/canal definitivo para 60 habitaciones.
