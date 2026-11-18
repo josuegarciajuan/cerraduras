@@ -1986,6 +1986,28 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   todo al terminar. Antes el RPI se resolvía con `LIMIT 1` y caía en PROTO2:
   cada regresión dejaba ocupaciones y clips vacíos en una habitación real.
 
+### F143.3 — División histórica y cierre seguro de incertidumbre (RF-540…RF-545)
+
+- **División**: `bin/occupation-split-backfill.php --occupation=ID --cut=...`
+  (dry-run por defecto; `--apply` escribe). `OccupationBackfillPlanner` reparte
+  eventos, participantes y eventos de cámara; no inventa sensores. Añade un
+  `MANUAL_CLOSE` con evidencia, snapshot en `api/run/` y validación
+  transaccional.
+- **Incertidumbre**: `OCCUPANCY_UNCERTAIN` no se cierra por silencio puro. Solo
+  con un ciclo de puerta real posterior, sin actividad después del cierre y con
+  salud fiable. Misma regla en v1 y v2.
+- **Ventana**: el vínculo del ciclo de salida usa
+  `max(STANDARD_EXIT_CYCLE_MAX_SECONDS, STANDARD_V2_EXIT_WATCH_SECONDS)`
+  (90 s día / 180 s noche), no 30 s.
+- **Salud**: `exit-scan` selecciona la incertidumbre con ciclo y
+  `resolveStandardDeadlines()` lee la salud del `RadarStateStore` para cualquier
+  sala con radar, no solo las de F139.1.
+- **Verificación**: `OccupationBackfillPlannerTest` (25), ampliaciones de
+  `StandardOccupancyPolicyTest` (40), `StandardOccupancyV2Test` (80),
+  `StandardOccupancyEngineTest` (34) y el replay del corpus de PROTO2 (v1 pasa
+  de 0 a 1 vacío y `exit-scan` resuelve las incertidumbres con ciclo de puerta
+  posterior).
+
 
 ### F142.1 — Huella canónica y consistencia DP1/DP9 (RF-501…RF-510)
 

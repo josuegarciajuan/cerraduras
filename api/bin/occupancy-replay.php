@@ -71,6 +71,7 @@ $toMs = static function (string $ts): int {
 
 $entryWindow = $policy === 'v2' ? C::entryWindowSeconds() * 1000 : 20_000;
 $exitWatch = C::exitWatchSeconds($night) * 1000;
+$exitCycleLinkMs = max(C::exitCycleMaxSeconds() * 1000, $exitWatch);
 
 $state = P::STATE_VACANT_CONFIRMED;
 $presence = IotSession::PRESENCE_ABSENT;
@@ -291,7 +292,7 @@ while (($line = fgets($handle)) !== false) {
         'active_stay' => false,
         'access_context' => false,
         'recent_open' => $lastOpen !== null && ($nowMs - $lastOpen) <= $entryWindow,
-        'recent_close' => $lastClose !== null && ($nowMs - $lastClose) <= 30_000,
+        'recent_close' => $lastClose !== null && ($nowMs - $lastClose) <= $exitCycleLinkMs,
         'entry_confirmed' => true,
         'is_repeat' => $isRepeat,
         'radar_health' => $health,
@@ -302,7 +303,7 @@ while (($line = fgets($handle)) !== false) {
         'revert_window_ms' => C::revertWindowSeconds() * 1000,
         'ghost_sustain_ms' => C::ghostSustainSeconds() * 1000,
         'uncertain_resolve_ms' => C::uncertainResolveSeconds() * 1000,
-        'exit_cycle_max_ms' => C::exitCycleMaxSeconds() * 1000,
+        'exit_cycle_max_ms' => $exitCycleLinkMs,
         'last_close_ms' => $lastClose,
         'last_open_ms' => $lastOpen,
         'last_activity_ms' => $lastActivity,

@@ -15024,6 +15024,24 @@ smoke funcional con credencial, participantes, movimiento, vacío y reentrada.
   trabajador, eventos de cámara y clips) y falla si queda algún resto.
 - RF-517.3. Sin cambios de contrato, migraciones ni comportamiento de negocio.
 
+## F143.3 — División histórica y cierre seguro de incertidumbre (RF-540…RF-545)
+
+- RF-540. Una ocupación abierta que contenga varios episodios físicos se puede
+  dividir con cortes explícitos, conservando los eventos, participantes y
+  eventos de cámara originales.
+- RF-541. La división no inventa datos de sensores: reasigna los existentes y
+  deja un evento `MANUAL_CLOSE` con la evidencia de cada corte.
+- RF-542. La herramienta tiene `--dry-run` por defecto, snapshot JSON previo y
+  validación transaccional. Sin `--apply` no escribe.
+- RF-543. `OCCUPANCY_UNCERTAIN` no se resuelve por silencio puro. Solo se
+  cierra con un ciclo de puerta real posterior a la incertidumbre, sin
+  actividad después del cierre y con salud fiable.
+- RF-544. La ventana para vincular una ausencia a un ciclo de salida no puede
+  ser menor que la ventana de salida (`90 s` de día / `180 s` de noche).
+- RF-545. `exit-scan` selecciona las incertidumbres con ese ciclo y la salud del
+  radar se toma del `RadarStateStore` para cualquier sala con radar, no solo
+  para las de F139.1.
+
 ## F144 — Pack grabado en el firmware del ESP (RF-525…RF-530)
 
 - RF-525. Cada firmware productivo de ESP (`CERRADURA` e `IMAN`) se compila con
