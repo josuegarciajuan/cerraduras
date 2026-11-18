@@ -139,6 +139,15 @@ final class ZigbeeMqttEventProcessor
             return ['status' => 'discarded', 'reason' => 'device_kind_mismatch'];
         }
 
+        // F147.1: dispositivo en banco (staging). Ya está de alta en su pack y
+        // vinculado a su antena, pero todavía no gobierna la ocupación: sus
+        // tramas no tocan iot_sessions, luz, visitas ni ocupaciones.
+        if ($sensor === PresenceEvent::SENSOR_PRESENCE
+            && is_array($device->meta)
+            && ($device->meta['staging'] ?? false) === true) {
+            return ['status' => 'discarded', 'reason' => 'staging_device'];
+        }
+
         // F95/RF-162: normaliza la polaridad del contacto POR DISPOSITIVO antes
         // de tocar el dominio. La auditoría conserva el valor canónico previo y
         // la polaridad aplicada; el valor crudo ya está en meta.zigbee_value.

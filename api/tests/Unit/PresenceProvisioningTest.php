@@ -56,6 +56,10 @@ check('valida el perfil de pipeline de la antena', str_contains($script, 'usa pe
     && str_contains($script, 'pipeline_profile'));
 check('fija devices.antenna_id', str_contains($script, 'UPDATE devices SET antenna_id = :a'));
 check('avisa si el pack está en otra antena', str_contains($script, 'está vinculado a la antena'));
+check('acepta --staging', str_contains($script, "=== '--staging'")
+    && str_contains($script, "\$meta['staging'] = true"));
+check('acepta --activate y retira el modo banco', str_contains($script, "=== '--activate'")
+    && str_contains($script, "unset(\$meta['staging'])"));
 check('actualiza pack_id al mover', str_contains($script, "'pack_id' => (int) \$room['pack_id']"));
 check('conserva el perfil MQTT del dispositivo', str_contains($script, '$existing->meta[\'mqtt_profile\']'));
 check('perfil por defecto solo si no hay meta', str_contains($script, "? \$previousProfile : 'prod'"));

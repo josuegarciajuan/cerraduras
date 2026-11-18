@@ -23,8 +23,9 @@ declare(strict_types=1);
  *   php bin/radar-provision.php --room=PROTO2 --ieee=0xa4c138b2a3c49dbe --apply --profile=zy-m100
  *     (--profile aquí fuerza el modelo; --mqtt-profile=dev elige broker)
  *   php bin/radar-provision.php --room=PROTO2 --ieee=0x... --mqtt-profile=dev \
- *     --antenna=oficina-1 --allow-multiple --apply
- *     (coexistencia temporal: segundo radar en el pack; F147 fija devices.antenna_id)
+ *     --antenna=oficina-1 --allow-multiple --staging --apply
+ *     (coexistencia temporal: segundo radar en el pack, en banco; F147 fija
+ *     devices.antenna_id y `--activate` lo pone en servicio)
  */
 
 require __DIR__ . '/../src/Support/Autoload.php';
@@ -51,6 +52,7 @@ $opts = [
     'move' => false,
     'allow-multiple' => false,
     'antenna' => null,
+    'staging' => null,
 ];
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|map|antenna)=(.+)$/', $arg, $m) === 1) {
@@ -63,12 +65,18 @@ foreach (array_slice($argv, 1) as $arg) {
         $opts['move'] = true;
     } elseif ($arg === '--allow-multiple') {
         $opts['allow-multiple'] = true;
+    } elseif ($arg === '--staging') {
+        $opts['staging'] = true;
+    } elseif ($arg === '--activate') {
+        $opts['staging'] = false;
     } elseif ($arg === '--help' || $arg === '-h') {
         echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] "
             . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--move] [--allow-multiple] "
-            . "[--antenna=<code>] [--apply] [--map=/ruta]\n"
+            . "[--antenna=<code>] [--staging|--activate] [--apply] [--map=/ruta]\n"
             . "  --allow-multiple  permite un segundo radar en el pack (coexistencia temporal)\n"
-            . "  --antenna         antena Zigbee (zigbee_antennas.code); por defecto la del perfil MQTT\n";
+            . "  --antenna         antena Zigbee (zigbee_antennas.code); por defecto la del perfil MQTT\n"
+            . "  --staging         alta en banco: sus tramas no gobiernan la ocupación de la sala\n"
+            . "  --activate        retira el modo banco (dispositivo instalado en su ubicación)\n";
         exit(0);
     } else {
         fwrite(STDERR, "[radar-provision] argumento desconocido: {$arg}\n");
@@ -259,6 +267,15 @@ $meta = array_merge($meta, [
     'identity' => array_merge($identity, ['seen_at' => gmdate('Y-m-d\TH:i:s\Z')]),
     'radar_profile' => $profile,
 ]);
+// F147.1: modo banco. El dispositivo se da de alta y se vincula a su antena,
+// pero no gobierna la ocupación hasta que esté físicamente instalado.
+if ($opts['staging'] === true) {
+    $meta['staging'] = true;
+    $log('staging: activo (las tramas de presencia no tocan la ocupación de la sala)');
+} elseif ($opts['staging'] === false) {
+    unset($meta['staging']);
+    $log('staging: retirado (dispositivo activo para ocupación)');
+}
 if ($mqttProfile === 'dev') {
     $meta['mqtt_profile'] = 'dev';
 } else {
