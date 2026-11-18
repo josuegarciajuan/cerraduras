@@ -388,6 +388,35 @@ Dispositivos: `dev-zb-presencia` (ZY-M100-S_2, IEEE `0xa4c138718a950dcf`) y
 `dev-zb-puerta` (SNZB-04P, IEEE `0x983268fffe99107b`), ambos en el pack
 `DEVELOPMENT` de la sala `DEVELOPMENTROOM` (201).
 
+## Antena2 desarrollo (`oficina-2`)
+
+Segundo coordinador del banco de oficina. Comparte servidor (`oficina`) pero
+tiene broker, mapa y spool propios; nunca toca el feed de `oficina-1`.
+
+| Pieza | Valor |
+|---|---|
+| Coordinador | SONOFF Dongle-M `172.16.51.244` (`Dongle-M-2.local`) |
+| Zigbee2MQTT | contenedor `zigbee-dev2-zigbee2mqtt-1` (proyecto `zigbee-dev2`, oficina) |
+| UI | `127.0.0.1:8086` en `oficina` |
+| Broker / túnel | `127.0.0.1:1887` (túnel SSH `cerraduras-zigbee-tunnel-dev2`) |
+| Mapa | `/etc/cerraduras/zigbee-oficina-2-map.json` |
+| Spool | `run/zigbee-spool-dev2` |
+| Unidades | `cerraduras-zigbee-ingress@dev2`, `cerraduras-zigbee-spool@dev2` |
+| Perfil MQTT | `dev2` (`config/zigbee-mqtt-profiles.json`) |
+
+La red Zigbee es independiente (canal 25, PAN y `network_key` propios) para no
+interferir con `oficina-1` (canal 11). El alta es idempotente:
+
+```bash
+cd /root/cerraduras/api
+php bin/zigbee-antenna-seed.php --apply
+php bin/zigbee-antenna-sync.php --check
+```
+
+Para dispositivos de esta antena, `devices.meta_json.mqtt_profile` debe ser
+`dev2`; de lo contrario sus órdenes MQTT fallan cerradas con
+`unknown_mqtt_profile`.
+
 ### Conversores de evidencia por modelo (F142)
 
 Cada familia de radar tiene su conversor externo en
