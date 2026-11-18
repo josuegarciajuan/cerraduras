@@ -210,6 +210,8 @@ tr:hover td{background:rgba(108,142,224,.05)}
       <div class="nav-group-title">Sistema</div>
       <a :class="{active:p==='dv'}" role="button" tabindex="0" @click="nav('dv')" @keydown.enter="nav('dv')" @keydown.space.prevent="nav('dv')"><span class="ic">🔌</span>Dispositivos</a>
       <a :class="{active:p==='hc'}" role="button" tabindex="0" @click="nav('hc')" @keydown.enter="nav('hc')" @keydown.space.prevent="nav('hc')"><span class="ic">🎥</span>Cámaras del hotel</a>
+      <a :class="{active:p==='sv'}" role="button" tabindex="0" @click="nav('sv')" @keydown.enter="nav('sv')" @keydown.space.prevent="nav('sv')"><span class="ic">🖧</span>Servidores Zigbee</a>
+      <a :class="{active:p==='at'}" role="button" tabindex="0" @click="nav('at')" @keydown.enter="nav('at')" @keydown.space.prevent="nav('at')"><span class="ic">📡</span>Antenas Zigbee</a>
       <a :class="{active:p==='fd'}" role="button" tabindex="0" @click="nav('fd')" @keydown.enter="nav('fd')" @keydown.space.prevent="nav('fd')"><span class="ic">🏭</span>Fábrica</a>
       <a :class="{active:p==='mon'}" role="button" tabindex="0" @click="nav('mon')" @keydown.enter="nav('mon')" @keydown.space.prevent="nav('mon')"><span class="ic">📋</span>Monitor</a>
       <a :class="{active:p==='us'}" role="button" tabindex="0" @click="nav('us')" @keydown.enter="nav('us')" @keydown.space.prevent="nav('us')"><span class="ic">👥</span>Usuarios</a>
@@ -906,10 +908,18 @@ function crm(){return{
       ?'<div class="packs-grid">'+packs.map((p,i)=>{
         let room=p.room_id?'<span class="room-pill">'+this.esc(this.roomCodeById(p.room_id))+'</span>':'<span class="room-pill room-pill--none" title="Asigna este pack desde la vista Habitaciones">Sin asignar</span>';
         let pilot=p.code==='PACK_ZIGBEE'?'<span class="tchip" style="--tc:#8aa4ff;--tcbg:rgba(108,142,224,.16)">ZIGBEE</span>':'';
+        let ant = p.antenna_name
+          ? '<span class="tchip" style="--tc:#4caf93;--tcbg:rgba(76,175,147,.14)" title="Antena asignada">📡 '+this.esc(p.antenna_name)+'</span>'
+          : '<span class="tchip" style="--tc:#8b8fa3;--tcbg:rgba(139,143,163,.12)" title="Sin antena Zigbee asignada">📡 Sin antena</span>';
+        if (p.antenna_state === 'PARTIAL') {
+          ant += '<span class="tchip" style="--tc:#e0a33a;--tcbg:rgba(224,163,58,.14)" title="Hay dispositivos en dos antenas">⚠ PARCIAL'+(p.pending_antenna_name?' → '+this.esc(p.pending_antenna_name):'')+'</span>';
+        } else if (p.antenna_state === 'IN_PROGRESS') {
+          ant += '<span class="tchip" style="--tc:#6c8ee0;--tcbg:rgba(108,142,224,.14)">⏳ VINCULANDO</span>';
+        }
         let devs=p.devices||[];
         let list=devs.length?'<ul class="pack-devs">'+devs.map(d=>this.packDevRow(d)).join('')+'</ul>':'<div class="pdev pdev--empty">Ningún dispositivo en este pack · <button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Añadir</button></div>';
         let up=window.PanelFormat?window.PanelFormat.dateTime(p.updated_at):(p.updated_at||'—');
-        return'<article class="pack-card" style="--i:'+i+'"><header class="pack-head"><div class="pack-id"><span class="pack-code mono">'+this.esc(p.code)+'</span> <h3 class="pack-name">'+this.esc(p.name)+'</h3>'+pilot+'</div>'+room+'</header>'+this.packSigHtml(p)+list+'<footer class="pack-foot"><span class="mono">'+devs.length+' dispositivo'+(devs.length===1?'':'s')+'</span><span class="dim">'+up+'</span><span class="pack-acts"><button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Editar</button><button class="btn btn-d btn-xs" @click="deletePack('+p.id+')">Eliminar</button></span></footer></article>';
+        return'<article class="pack-card" style="--i:'+i+'"><header class="pack-head"><div class="pack-id"><span class="pack-code mono">'+this.esc(p.code)+'</span> <h3 class="pack-name">'+this.esc(p.name)+'</h3>'+pilot+ant+'</div>'+room+'</header>'+this.packSigHtml(p)+list+'<footer class="pack-foot"><span class="mono">'+devs.length+' dispositivo'+(devs.length===1?'':'s')+'</span><span class="dim">'+up+'</span><span class="pack-acts"><button class="btn btn-o btn-xs" @click="openAntennaTransfer('+p.id+')">📡 Antena</button><button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Editar</button><button class="btn btn-d btn-xs" @click="deletePack('+p.id+')">Eliminar</button></span></footer></article>';
       }).join('')+'</div>'
       :'<div class="empty"><div class="empty-glyph">'+this.boxSvg()+'</div><h2>No hay packs todavía</h2><p>Crea tu primer pack para agrupar los dispositivos de una habitación.</p><button class="btn btn-p" @click="openPackForm()">+ Nuevo pack</button></div>';
     return'<div class="ph"><h1>Packs de dispositivos</h1><p>Agrupaciones de hardware instalado por habitación</p></div>'
