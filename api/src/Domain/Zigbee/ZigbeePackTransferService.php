@@ -636,7 +636,7 @@ final class ZigbeePackTransferService
             return;
         }
         $oldFriendly = (string) ($item['plan']['current_friendly'] ?? '');
-        if ($oldFriendly !== '' && $oldFriendly !== $item['friendly']) {
+        if ($oldFriendly !== '') {
             try {
                 DeviceMapFile::removeMany($this->mapPath($source), [
                     ZigbeeAntennaNaming::topic($oldFriendly, $source->topicPrefix) => strtolower((string) $item['plan']['ieee']),
@@ -645,11 +645,6 @@ final class ZigbeePackTransferService
             } catch (Throwable) {
                 // El mapa de origen es limpieza; no invalida la adopción.
             }
-        }
-        try {
-            $this->bridge->remove($source, $oldFriendly !== '' ? $oldFriendly : (string) $item['plan']['ieee']);
-        } catch (Throwable) {
-            // La antena de origen puede estar inaccesible tras el traslado.
         }
     }
 
