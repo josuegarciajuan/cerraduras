@@ -237,8 +237,17 @@ $r = resolve([
     'uncertain_since_ms' => NOW - 700_000,
     'last_activity_ms' => NOW - 700_000,
 ]);
-check('incertidumbre resuelta por silencio largo → VACANT', $r['state'] === P::STATE_VACANT_CONFIRMED);
+check('incertidumbre con ciclo de puerta posterior → VACANT', $r['state'] === P::STATE_VACANT_CONFIRMED);
 check('resolución apaga la luz', $r['light'] === P::LIGHT_OFF);
+check('resolución usa motivo de ciclo de puerta', $r['reason'] === P::REASON_UNCERTAIN_RESOLVED_DOOR);
+
+$r = resolve([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => NOW - 700_000,
+    'last_activity_ms' => NOW - 700_000,
+    'last_open_ms' => null,
+]);
+check('silencio sin ciclo de puerta → sigue incierta', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
 
 $r = resolve([
     'state' => P::STATE_OCCUPANCY_UNCERTAIN,

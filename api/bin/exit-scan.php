@@ -30,6 +30,7 @@ use App\Domain\Presence\ExitRuleEvaluator;
 use App\Domain\Presence\IotSessionRepository;
 use App\Domain\Presence\IotSessionService;
 use App\Domain\Presence\PresenceEventRepository;
+use App\Domain\Presence\StandardOccupancyConfig;
 use App\Domain\Sensors\RadarDistanceReportRepository;
 use App\Domain\Sensors\RadarPresenceReportRepository;
 use App\Domain\Rooms\RoomRepository;
@@ -172,6 +173,12 @@ while ($running) {
 
     // F138: vencimientos del motor único de ocupación STANDARD.
     try {
+        // F143: una incertidumbre solo se resuelve con un ciclo de puerta real
+        // posterior a ella y sin actividad posterior. No se selecciona por
+        // silencio puro: el radar puede estar mudo con una persona dentro.
+        $exitGraceSeconds = StandardOccupancyConfig::exitGraceSeconds();
+        $maxExitWatchSeconds = StandardOccupancyConfig::exitWatchSeconds(true);
+        $doorCycleMaxSeconds = 600;
         $standardDue = $pdo->query(
             "SELECT s.room_id, s.occupancy_state, s.light_desired
                FROM iot_sessions s
@@ -197,6 +204,16 @@ while ($running) {
                   -- F139.1/RF-459: una puerta abierta sin plazo (estado previo
                   -- a la migración o plazo perdido) se revisa igualmente.
                   OR (s.occupancy_state = 'DOOR_OPEN' AND s.vacancy_deadline_at IS NULL)
+                  -- F143/RF-501: recuperación segura de OCCUPANCY_UNCERTAIN.
+                  OR (s.occupancy_state = 'OCCUPANCY_UNCERTAIN'
+                      AND s.last_close_at IS NOT NULL
+                      AND s.last_open_at IS NOT NULL
+                      AND s.last_close_at > s.last_open_at
+                      AND s.last_open_at > COALESCE(s.uncertain_since, s.last_activity_at)
+                      AND s.last_close_at > COALESCE(s.uncertain_since, s.last_activity_at)
+                      AND s.last_close_at <= UTC_TIMESTAMP(3) - INTERVAL {$exitGraceSeconds} SECOND
+                      AND s.last_close_at >= UTC_TIMESTAMP(3) - INTERVAL {$maxExitWatchSeconds} SECOND
+                      AND s.last_close_at <= s.last_open_at + INTERVAL {$doorCycleMaxSeconds} SECOND)
                 )"
         )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
 

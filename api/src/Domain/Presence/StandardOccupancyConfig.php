@@ -130,7 +130,11 @@ final class StandardOccupancyConfig
         return self::envInt('STANDARD_V2_GHOST_SUSTAIN_SECONDS', 20, 5, 300);
     }
 
-    /** Ventana máxima para considerar un cierre como ciclo de salida. */
+    /**
+     * Ventana configurada para considerar un cierre como ciclo de salida.
+     * El motor usa `max(este valor, STANDARD_V2_EXIT_WATCH_SECONDS)` para que
+     * una ausencia real no llegue después de descartar el ciclo.
+     */
     public static function exitCycleMaxSeconds(): int
     {
         return self::envInt('STANDARD_EXIT_CYCLE_MAX_SECONDS', 30, 5, 300);

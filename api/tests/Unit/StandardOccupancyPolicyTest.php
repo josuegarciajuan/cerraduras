@@ -192,6 +192,52 @@ $d = P::resolve(base([
 check('resolver ENTRY_VERIFY → VACANT', $d['state'] === P::STATE_VACANT_CONFIRMED);
 check('resolver ENTRY_VERIFY apaga luz', $d['light'] === P::LIGHT_OFF);
 
+// F143: incertidumbre solo se resuelve con un ciclo de puerta real posterior.
+$d = P::resolve(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => 50000,
+    'last_open_ms' => 70000,
+    'last_close_ms' => 95000,
+    'last_activity_ms' => 70000,
+    'exit_watch_ms' => 90000,
+    'now_ms' => 100000,
+]));
+check('UNCERTAIN con ciclo de puerta posterior → VACANT', $d['state'] === P::STATE_VACANT_CONFIRMED);
+check('UNCERTAIN resuelto por ciclo de puerta confirma salida', $d['confirmed_exit'] === true);
+check('UNCERTAIN resuelto por ciclo de puerta apaga luz', $d['light'] === P::LIGHT_OFF);
+check('UNCERTAIN resuelto usa motivo de ciclo de puerta', $d['reason'] === P::REASON_UNCERTAIN_RESOLVED_DOOR);
+
+$d = P::resolve(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => 50000,
+    'last_open_ms' => null,
+    'last_close_ms' => 95000,
+    'last_activity_ms' => 50000,
+    'now_ms' => 100000,
+]));
+check('UNCERTAIN sin ciclo de puerta → sigue incierta', $d['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+$d = P::resolve(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => 50000,
+    'last_open_ms' => 70000,
+    'last_close_ms' => 95000,
+    'last_activity_ms' => 98000,
+    'now_ms' => 100000,
+]));
+check('UNCERTAIN con actividad posterior al cierre → sigue incierta', $d['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
+$d = P::resolve(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => 50000,
+    'last_open_ms' => 70000,
+    'last_close_ms' => 95000,
+    'last_activity_ms' => 70000,
+    'radar_health' => P::HEALTH_STALE,
+    'now_ms' => 100000,
+]));
+check('UNCERTAIN con radar stale → sigue incierta', $d['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+
 // Presencia sin contexto: protegida, nunca fuera.
 $d = P::decide(base([
     'state' => P::STATE_VACANT_CONFIRMED,

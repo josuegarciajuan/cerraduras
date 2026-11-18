@@ -1270,9 +1270,11 @@ final class IotSessionService
                 // ser de hace horas si no hubo hechos nuevos).
                 $radarHealth = $session->radarHealth ?? StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
                 $presenceForPolicy = $session->presenceState;
-                if ($this->radarAssessments !== null
-                    && \App\Domain\Radar\RadarAuthority::enforces($roomId)
-                ) {
+                // F143: la salud sale del estado único del radar para CUALQUIER
+                // sala con radar, no solo para las de F139.1. Así una trama
+                // cacheada mantiene el sensor vivo sin escribir en BD y la
+                // incertidumbre no queda bloqueada por un `stale` falso.
+                if ($this->radarAssessments !== null) {
                     $radarSnapshot = $this->radarAssessments->forRoom($roomId);
                     if ($radarSnapshot !== null) {
                         $radarSignal = \App\Domain\Radar\RadarOccupancySignal::fromArray($radarSnapshot);
@@ -1281,12 +1283,14 @@ final class IotSessionService
                             StandardOccupancyPolicy::HEALTH_STALE => StandardOccupancyPolicy::HEALTH_STALE,
                             default => StandardOccupancyPolicy::HEALTH_UNAVAILABLE,
                         };
-                        if ($radarSignal->isPresent()) {
-                            $presenceForPolicy = IotSession::PRESENCE_PRESENT;
-                        } elseif ($radarSignal->isAbsent()) {
-                            $presenceForPolicy = IotSession::PRESENCE_ABSENT;
+                        if (\App\Domain\Radar\RadarAuthority::enforces($roomId)) {
+                            if ($radarSignal->isPresent()) {
+                                $presenceForPolicy = IotSession::PRESENCE_PRESENT;
+                            } elseif ($radarSignal->isAbsent()) {
+                                $presenceForPolicy = IotSession::PRESENCE_ABSENT;
+                            }
                         }
-                    } else {
+                    } elseif (\App\Domain\Radar\RadarAuthority::enforces($roomId)) {
                         $radarHealth = StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
                     }
                 }
@@ -1311,6 +1315,7 @@ final class IotSessionService
                     'revert_window_ms' => StandardOccupancyConfig::revertWindowSeconds() * 1000,
                     'ghost_sustain_ms' => StandardOccupancyConfig::ghostSustainSeconds() * 1000,
                     'uncertain_resolve_ms' => StandardOccupancyConfig::uncertainResolveSeconds() * 1000,
+                    'exit_watch_ms' => StandardOccupancyConfig::exitWatchSeconds($night) * 1000,
                     'last_close_ms' => $this->mysqlToMs($session->lastCloseAt),
                     'last_open_ms' => $this->mysqlToMs($session->lastOpenAt),
                     'last_activity_ms' => $this->mysqlToMs($session->lastActivityAt),

@@ -145,7 +145,7 @@ final class StandardOccupancyEngine
         $recentClose = false;
         if ($session->lastCloseAt !== null) {
             $closeMs = self::toMs($session->lastCloseAt);
-            $exitCycleMax = self::envInt('STANDARD_EXIT_CYCLE_MAX_SECONDS', 30, 5, 300) * 1000;
+            $exitCycleMax = self::exitCycleLinkMs($night);
             $recentClose = $closeMs !== null && ($nowMs - $closeMs) <= $exitCycleMax;
         }
         $entryConfirmed = $activeStay !== null && $activeStay->entryConfirmedAt !== null;
@@ -194,7 +194,7 @@ final class StandardOccupancyEngine
             'revert_window_ms' => StandardOccupancyConfig::revertWindowSeconds() * 1000,
             'ghost_sustain_ms' => StandardOccupancyConfig::ghostSustainSeconds() * 1000,
             'uncertain_resolve_ms' => StandardOccupancyConfig::uncertainResolveSeconds() * 1000,
-            'exit_cycle_max_ms' => StandardOccupancyConfig::exitCycleMaxSeconds() * 1000,
+            'exit_cycle_max_ms' => self::exitCycleLinkMs($night),
             'last_close_ms' => self::toMs($session->lastCloseAt),
             'last_open_ms' => self::toMs($session->lastOpenAt),
             'last_activity_ms' => self::toMs($session->lastActivityAt),
@@ -451,6 +451,19 @@ final class StandardOccupancyEngine
             return $distance <= $range + 0.2;
         }
         return true;
+    }
+
+    /**
+     * F143: un ciclo de salida no puede caducar antes de la ventana de salida.
+     * El valor configurado (30 s por defecto) era más corto que el fading del
+     * radar y que la latencia humana, así que una ausencia real llegaba cuando
+     * el ciclo ya se había descartado.
+     */
+    private static function exitCycleLinkMs(bool $night): int
+    {
+        $configured = StandardOccupancyConfig::exitCycleMaxSeconds() * 1000;
+        $watch = StandardOccupancyConfig::exitWatchSeconds($night) * 1000;
+        return max($configured, $watch);
     }
 
     private static function envInt(string $key, int $default, int $min, int $max): int

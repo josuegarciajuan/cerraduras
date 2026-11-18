@@ -241,5 +241,40 @@ check('F142.2 conserva range_status sin barrera nueva', ($s7->presenceOutcome['r
 check('F142.2 conserva el eco bruto sin barrera nueva', ($s7->presenceOutcome['range_gate']['distance_m'] ?? null) === 3.21);
 check('F142.2 conserva la sesión vacía', $s7->occupancyState === StandardOccupancyPolicy::STATE_VACANT_CONFIRMED);
 
+// F143: el ciclo de salida no caduca antes de la ventana de salida.
+$s8 = session();
+$s8->occupancyState = StandardOccupancyPolicy::STATE_OCCUPIED;
+$s8->presenceState = IotSession::PRESENCE_PRESENT;
+$s8->lastOpenAt = '2026-11-13 16:00:00.000';
+$s8->lastCloseAt = '2026-11-13 16:01:00.000';
+$s8->lastPresenceEventAt = '2026-11-13 16:02:00.000';
+$s8->occupancyData = ['cycle_kind' => StandardOccupancyPolicy::CYCLE_EXIT];
+$r = StandardOccupancyEngine::apply(
+    $s8,
+    event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_ABSENT, '2026-11-13T16:02:10Z'),
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-13T16:02:10Z', new DateTimeZone('UTC'))
+);
+check('F143 ausencia 70 s tras el cierre → EXIT_VERIFY', $s8->occupancyState === StandardOccupancyPolicy::STATE_EXIT_VERIFY);
+check('F143 EXIT_VERIFY programa vacío', $s8->vacancyDeadlineAt !== null);
+check('F143 EXIT_VERIFY usa motivo de salida', ($r['reason'] ?? '') === StandardOccupancyPolicy::REASON_EXIT_CONFIRMED);
+
+$s9 = session();
+$s9->occupancyState = StandardOccupancyPolicy::STATE_OCCUPIED;
+$s9->presenceState = IotSession::PRESENCE_PRESENT;
+$s9->lastOpenAt = '2026-11-13 16:00:00.000';
+$s9->lastCloseAt = '2026-11-13 16:01:00.000';
+$s9->lastPresenceEventAt = '2026-11-13 16:04:10.000';
+$s9->occupancyData = ['cycle_kind' => StandardOccupancyPolicy::CYCLE_EXIT];
+$r = StandardOccupancyEngine::apply(
+    $s9,
+    event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_ABSENT, '2026-11-13T16:04:20Z'),
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-13T16:04:20Z', new DateTimeZone('UTC'))
+);
+check('F143 ausencia 200 s tras el cierre → UNCERTAIN', $s9->occupancyState === StandardOccupancyPolicy::STATE_OCCUPANCY_UNCERTAIN);
+
 echo "\nTotal: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

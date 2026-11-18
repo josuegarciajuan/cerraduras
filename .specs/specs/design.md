@@ -28099,6 +28099,42 @@ asignadas, así que tampoco se generan clips. Antes, F96 tomaba
 `SELECT ... FROM devices WHERE kind='RPI' LIMIT 1`, que resolvía al RPI real de
 PROTO2 y contaminaba una habitación de producción con ocupaciones y vídeos.
 
+## F143.3 — División histórica y cierre seguro de incertidumbre
+
+**División.** `OccupationBackfillPlanner` es una función pura que recibe la
+ocupación, sus eventos y una lista de cortes (`closed_at` de cada episodio) y
+devuelve los episodios con límites, origen, participantes y eventos de cámara.
+El último corte debe ser posterior al último evento: el cierre se confirma con
+la última ausencia, que no siempre genera un evento de ocupación.
+
+`bin/occupation-split-backfill.php` aplica el plan over `--apply`:
+- cierra la ocupación original como `COMPLETED` con `close_reason`;
+- crea las nuevas ocupaciones y reasigna eventos, participantes y
+  `hotel_camera_events.occupation_id`;
+- añade un `MANUAL_CLOSE` por episodio con `meta_json.evidence`;
+- escribe un snapshot JSON en `api/run/` y valida el resultado antes del commit;
+- sin `--apply` solo muestra el plan.
+
+No se inventan eventos de sensores ni accesos: la división es una reparación
+auditada de datos históricos.
+
+**Incertidumbre.** `OCCUPANCY_UNCERTAIN` no se resuelve por silencio puro: el
+radar puede estar mudo con una persona dentro. Se exige un ciclo de puerta real
+posterior a la incertidumbre (`last_open > uncertain_since`), cierre posterior a
+la apertura, ausencia sin actividad después del cierre, salud `ok` y la ventana
+de salida vigente (`90 s` de día / `180 s` de noche). La misma regla se aplica
+en v1 y v2.
+
+**Ventana de salida.** `StandardOccupancyEngine` usa
+`max(STANDARD_EXIT_CYCLE_MAX_SECONDS, STANDARD_V2_EXIT_WATCH_SECONDS)` para
+vincular la ausencia al ciclo. Antes, 30 s era más corto que el fading del radar
+y que la latencia humana, así que una salida real se descartaba.
+
+**Salud.** `exit-scan` selecciona las incertidumbres con ese ciclo y
+`IotSessionService::resolveStandardDeadlines()` toma la salud del
+`RadarStateStore` para cualquier sala con radar, no solo para las de F139.1.
+Las tramas cacheadas mantienen el sensor vivo sin escribir en BD.
+
 ## F144 — Pack grabado en el firmware
 
 `INSTALLATION_PACK` es una macro de compilación sin valor por defecto
