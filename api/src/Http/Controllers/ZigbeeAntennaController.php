@@ -100,6 +100,24 @@ final class ZigbeeAntennaController
             if ($byProfile !== null && $byProfile->id !== $id) {
                 throw new ApiException(409, 'profile_in_use', 'Ese perfil de pipeline ya está en uso');
             }
+            if ((string) $fields['pipeline_profile'] !== $antenna->pipelineProfile
+                && ($this->antennas->countDevices($id) > 0 || $this->antennas->countPacks($id) > 0)
+            ) {
+                throw new ApiException(
+                    409,
+                    'profile_locked',
+                    'La antena tiene dispositivos o packs; mueve el contenido antes de cambiar el perfil de pipeline'
+                );
+            }
+        }
+        if (isset($fields['topic_prefix']) && (string) $fields['topic_prefix'] !== $antenna->topicPrefix
+            && ($this->antennas->countDevices($id) > 0 || $this->antennas->countPacks($id) > 0)
+        ) {
+            throw new ApiException(
+                409,
+                'topic_prefix_locked',
+                'La antena tiene dispositivos o packs; mueve el contenido antes de cambiar el prefijo MQTT'
+            );
         }
         if (isset($fields['password_file'])) {
             $this->writePasswordIfGiven($body, (string) $fields['password_file']);
