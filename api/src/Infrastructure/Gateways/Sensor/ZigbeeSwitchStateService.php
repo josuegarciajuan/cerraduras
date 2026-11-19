@@ -37,8 +37,13 @@ final class ZigbeeSwitchStateService
         }
 
         // Z2M emits 2–3 state reports per command. Once the confirmed state is
-        // already the same, repeated reports must not rewrite meta (dedupe).
-        if (($meta['switch_state'] ?? null) === $state) {
+        // already the same, repeated reports must not rewrite meta (dedupe),
+        // unless there is a stale "unreachable" marker to clear.
+        $unchanged = ($meta['switch_state'] ?? null) === $state;
+        $wasUnreachable = ($meta['switch_unreachable'] ?? false) === true
+            || isset($meta['switch_unreachable_at'])
+            || isset($meta['last_error']);
+        if ($unchanged && !$wasUnreachable) {
             return [
                 'state' => $state,
                 'state_at' => (string) ($meta['switch_state_at'] ?? $occurredAt),
@@ -50,10 +55,19 @@ final class ZigbeeSwitchStateService
         $meta['switch_state_at'] = $occurredAt;
         $meta['switch_state_source'] = 'ZIGBEE2MQTT';
 
+        // Un reporte real demuestra que el dispositivo vuelve a estar
+        // alcanzable: se limpia el bloqueo de comandos.
+        unset(
+            $meta['switch_unreachable'],
+            $meta['switch_unreachable_at'],
+            $meta['last_error'],
+            $meta['last_error_at']
+        );
+
         $this->devices->update($device->id, [
             'meta_json' => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
-        return ['state' => $state, 'state_at' => $occurredAt, 'duplicate' => false];
+        return ['state' => $state, 'state_at' => $occurredAt, 'duplicate' => $unchanged];
     }
 }

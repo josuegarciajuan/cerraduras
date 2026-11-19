@@ -74,6 +74,9 @@ final class RadarAssessmentProvider implements RadarAssessmentProviderInterface
               WHERE r.id = :room
                 AND d.kind = 'PRESENCE'
                 AND d.transport = 'ZIGBEE2MQTT'
+                -- F147.1: un radar de banco (staging) no puede suplantar al
+                -- radar real de la sala en la proyección de frescura.
+                AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.meta_json, '$.staging')), 'false') <> 'true'
               ORDER BY d.id
               LIMIT 1"
         );

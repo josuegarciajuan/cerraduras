@@ -980,7 +980,13 @@ final class AccessKeyService
 
     private function normaliseProvider(string $provider): string
     {
-        return in_array($provider, ['TUYA', 'SIMULATED'], true) ? $provider : 'SIMULATED';
+        // F122 retiró Tuya; el cerrojo real es LOCAL/ESP32. Nunca convertir un
+        // acceso real en SIMULATED: eso enmascara actividad legítima en el
+        // registro y en la analítica.
+        $provider = strtoupper(trim($provider));
+        return in_array($provider, ['TUYA', 'ESP32', 'LOCAL', 'SIMULATED'], true)
+            ? $provider
+            : 'LOCAL';
     }
 
     private function normaliseValidUntil(string $value): string

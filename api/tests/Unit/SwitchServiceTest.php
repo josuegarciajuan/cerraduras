@@ -339,6 +339,59 @@ if ($deviceRepo3->lastUpdate === null) {
     fail('No switch should not call update(); got update for id=' . $deviceRepo3->lastUpdate['id']);
 }
 
+// ============================================================================
+// F134/F138: switch inalcanzable (bloqueo de comandos a ciegas)
+// ============================================================================
+
+echo "\n--- Switch unreachable ---\n";
+
+$mkUnreachable = function (int $roomId, int $packId, string $at): array {
+    $deviceRepo = new FakeDeviceRepoForSwitch();
+    $roomRepo   = new FakeRoomRepoForSwitch();
+    $deviceRepo->setRoomRepo($roomRepo);
+    $roomRepo->addRoom(new Room($roomId, (string) (100 + $roomId), 1, $packId, 'FREE', null, null, null));
+    $deviceRepo->addDevice(new Device(
+        500 + $roomId,
+        $packId,
+        Device::KIND_SWITCH,
+        'zb-luz-' . $roomId,
+        null,
+        null,
+        [
+            'model' => 'ZBMINIL2',
+            'switch_state' => 'ON',
+            'switch_unreachable' => true,
+            'switch_unreachable_at' => $at,
+        ]
+    ));
+    return [$deviceRepo, new SwitchService($deviceRepo, $roomRepo)];
+};
+
+// Recent marker → no publish, no meta rewrite.
+[$repoA, $svcA] = $mkUnreachable(4, 400, gmdate('Y-m-d\TH:i:s\Z'));
+$r = $svcA->turnOn(4);
+(($r['ok'] ?? true) === false && ($r['error'] ?? '') === 'switch_unreachable')
+    ? pass('turnOn con switch inalcanzable → no publica (switch_unreachable)')
+    : fail('turnOn unreachable', json_encode($r));
+($repoA->lastMetaJsonPersisted === null)
+    ? pass('turnOn inalcanzable → no reescribe meta')
+    : fail('turnOn unreachable reescribió meta', json_encode($repoA->lastMetaJsonPersisted));
+
+$r = $svcA->turnOff(4);
+(($r['ok'] ?? true) === false && ($r['error'] ?? '') === 'switch_unreachable')
+    ? pass('turnOff con switch inalcanzable → no publica (switch_unreachable)')
+    : fail('turnOff unreachable', json_encode($r));
+
+// Expired marker → one recheck attempt is allowed again.
+[$repoB, $svcB] = $mkUnreachable(5, 500, gmdate('Y-m-d\TH:i:s\Z', time() - 86400 * 2));
+$r = $svcB->turnOn(5);
+(($r['ok'] ?? false) === true)
+    ? pass('Ventana de recheck vencida → turnOn vuelve a delegar')
+    : fail('turnOn recheck', json_encode($r));
+($repoB->lastMetaJsonPersisted['last_command'] ?? null) === 'ON'
+    ? pass('Recheck → persiste last_command=ON')
+    : fail('Recheck sin last_command', json_encode($repoB->lastMetaJsonPersisted));
+
 echo "\n" . str_repeat("=", 60) . "\n";
 echo "Results: {$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

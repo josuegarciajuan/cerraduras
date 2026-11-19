@@ -128,5 +128,40 @@ try {
     pass('invalid state rejected');
 }
 
+// F134/F138: un reporte real limpia el bloqueo de switch inalcanzable,
+// incluso si repite el mismo estado.
+$unreachableRepo = new FakeDeviceRepoForZigbeeSwitch();
+$unreachableService = new ZigbeeSwitchStateService($unreachableRepo);
+$unreachableDevice = new Device(
+    441,
+    532,
+    Device::KIND_SWITCH,
+    '0xf044d3fffecd9e8e',
+    'Zigbee · Luz',
+    null,
+    [
+        'switch_state' => 'ON',
+        'switch_state_at' => '2026-10-27T09:00:00.000Z',
+        'switch_unreachable' => true,
+        'switch_unreachable_at' => '2026-10-27T09:30:00Z',
+        'last_error' => 'no_state_confirmation',
+        'last_error_at' => '2026-10-27T09:30:00Z',
+        'model' => 'ZBMINIL2',
+    ],
+    null,
+    false,
+    null,
+    null,
+    'ZIGBEE2MQTT'
+);
+$cleared = $unreachableService->apply($unreachableDevice, 'ON', '2026-10-27T10:00:00.000Z');
+same('reporte repetido limpia el bloqueo', $cleared['duplicate'], true);
+same('reporte de recuperación escribe meta', count($unreachableRepo->updates), 1);
+$recoveredMeta = json_decode($unreachableRepo->updates[0]['fields']['meta_json'], true);
+same('switch_unreachable eliminado', array_key_exists('switch_unreachable', $recoveredMeta), false);
+same('switch_unreachable_at eliminado', array_key_exists('switch_unreachable_at', $recoveredMeta), false);
+same('last_error eliminado', array_key_exists('last_error', $recoveredMeta), false);
+same('modelo preservado al recuperar', $recoveredMeta['model'], 'ZBMINIL2');
+
 echo "\nTotal: {$passed} passed, {$failed} failed\n\n";
 exit($failed === 0 ? 0 : 1);
