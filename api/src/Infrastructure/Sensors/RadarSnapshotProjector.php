@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Sensors;
 
+use App\Domain\Radar\RadarAssessmentProviderInterface;
 use App\Domain\Radar\RadarAuthority;
 use App\Domain\Radar\RadarTime;
 use PDO;
@@ -18,12 +19,12 @@ use PDO;
  */
 final class RadarSnapshotProjector
 {
-    private RadarAssessmentProvider $provider;
+    private RadarAssessmentProviderInterface $provider;
     private ?int $nowMs;
 
     public function __construct(
         PDO $pdo,
-        ?RadarAssessmentProvider $provider = null,
+        ?RadarAssessmentProviderInterface $provider = null,
         ?int $nowMs = null
     ) {
         $this->provider = $provider ?? RadarAssessmentProvider::make($pdo);
@@ -31,16 +32,24 @@ final class RadarSnapshotProjector
     }
 
     /**
+     * @param bool $requireAuthority true para el motor y Radar Studio (F139.1);
+     *   false para la frescura de `/live` y SSE, que debe reflejar el estado
+     *   del radar en cualquier sala, sin conceder autoridad de ocupación.
      * @return array<string,mixed>|null null cuando la sala no tiene autoridad
-     *   F139.1 (los consumidores conservan su comportamiento anterior).
+     *   F139.1 o no tiene un radar PRESENCE registrado.
      */
-    public function forRoom(int $roomId): ?array
+    public function forRoom(int $roomId, bool $requireAuthority = true): ?array
     {
-        if (!RadarAuthority::appliesTo($roomId)) {
+        if ($requireAuthority && !RadarAuthority::appliesTo($roomId)) {
             return null;
         }
         $assessment = $this->provider->forRoom($roomId);
         if ($assessment === null) {
+            if (!$requireAuthority) {
+                // Sin dispositivo PRESENCE no hay bloque de radar: los
+                // consumidores conservan su fallback anterior.
+                return null;
+            }
             return [
                 'source' => 'radar_state_store',
                 'revision' => 0,

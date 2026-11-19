@@ -88,7 +88,13 @@ final class PresenceView
         // F139.1/RF-453/460: en salas con autoridad, la señal y la frescura
         // salen del estado único del radar. El bloque `radar` es el mismo que
         // consumen /live, SSE y Radar Studio.
-        $radar = (new RadarSnapshotProjector($this->pdo))->forRoom($roomId);
+        //
+        // La frescura NO se limita a la allowlist de autoridad: F139 solo
+        // persiste transiciones, así que una sala estable en ABSENT dejaría
+        // `last_presence_event_at` congelado. El store sí recibe cada trama.
+        // Proyectamos el estado para cualquier sala con radar; la autoridad
+        // de ocupación sigue viviendo en el motor (RadarAuthority).
+        $radar = (new RadarSnapshotProjector($this->pdo))->forRoom($roomId, false);
         if ($radar !== null) {
             $rawState = RadarSnapshotProjector::legacyState((string) ($radar['level'] ?? 'unknown'));
             $rawAge = $radar['last_frame_age_seconds'] ?? null;
