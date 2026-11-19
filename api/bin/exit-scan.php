@@ -266,7 +266,9 @@ while ($running) {
 
                         $result = $switchSvc->turnOff($standardRoom);
                         $ok = (bool) ($result['ok'] ?? false);
-                        $paused = (string) ($result['error'] ?? '') === 'automation_paused';
+                        $err = (string) ($result['error'] ?? '');
+                        $paused = $err === 'automation_paused';
+                        $unreachable = $err === 'switch_unreachable';
 
                         // PUBACK no es confirmación física. Solo se marca
                         // confirmed_off si la telemetría es posterior a la orden
@@ -301,6 +303,12 @@ while ($running) {
                             $label = 'paused';
                             $nextOff = null;
                             $attempts = 0;
+                        } elseif ($unreachable) {
+                            // El switch ya está marcado como inalcanzable: no
+                            // se publica ni se acumulan reintentos.
+                            $label = 'unreachable';
+                            $nextOff = null;
+                            $attempts = 0;
                         } elseif ($ok && $freshOff) {
                             $label = 'confirmed_off';
                             $nextOff = null;
@@ -313,6 +321,29 @@ while ($running) {
                             $attempts++;
                             $label = $attempts >= 3 ? 'off_failed' : 'off_failed_retry';
                             $nextOff = $attempts >= 3 ? null : gmdate('Y-m-d H:i:s', time() + 5) . '.000';
+                        }
+
+                        // Tras 3 intentos sin confirmación física, el switch
+                        // está inalcanzable: se marca para que SwitchService
+                        // deje de publicar a ciegas. Un reporte real lo limpia.
+                        if ($attempts >= 3 && $nextOff === null) {
+                            $pdo->prepare(
+                                "UPDATE devices d
+                                   JOIN rooms r ON r.pack_id = d.pack_id
+                                    SET d.meta_json = JSON_SET(
+                                            COALESCE(d.meta_json, JSON_OBJECT()),
+                                            '$.switch_unreachable', true,
+                                            '$.last_error', :err,
+                                            '$.last_error_at', :now,
+                                            '$.switch_unreachable_at', :now
+                                        )
+                                  WHERE r.id = :room
+                                    AND d.kind = 'SWITCH'"
+                            )->execute([
+                                ':err' => $err !== '' ? substr($err, 0, 120) : 'no_state_confirmation',
+                                ':now' => gmdate('Y-m-d\TH:i:s\Z'),
+                                ':room' => $standardRoom,
+                            ]);
                         }
 
                         $pdo->prepare(

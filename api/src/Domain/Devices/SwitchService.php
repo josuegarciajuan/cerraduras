@@ -10,6 +10,7 @@ use App\Domain\Rooms\RoomRepositoryInterface;
 use App\Infrastructure\Gateways\Switch\SwitchGatewayFactory;
 use App\Infrastructure\Gateways\Switch\SwitchGatewayInterface;
 use App\Support\Clock;
+use App\Support\Config;
 use App\Support\Errors\ConflictException;/**
  * SwitchService: operations for the room light switch (Zigbee2MQTT) — RF-16/F122.
  *
@@ -50,6 +51,10 @@ final class SwitchService
         if ($this->automationPause !== null && $this->automationPause->isPaused($roomId)) {
             return ['ok' => false, 'provider' => 'PAUSED', 'error' => 'automation_paused'];
         }
+        $unreachable = $this->unreachableResult($roomId);
+        if ($unreachable !== null) {
+            return $unreachable;
+        }
         $gateway = $this->resolveGateway($roomId);
         if ($gateway === null) {
             return $this->noSwitchResult();
@@ -82,6 +87,10 @@ final class SwitchService
     {
         if ($this->automationPause !== null && $this->automationPause->isPaused($roomId)) {
             return ['ok' => false, 'provider' => 'PAUSED', 'error' => 'automation_paused'];
+        }
+        $unreachable = $this->unreachableResult($roomId);
+        if ($unreachable !== null) {
+            return $unreachable;
         }
         $gateway = $this->resolveGateway($roomId);
         if ($gateway === null) {
@@ -157,6 +166,43 @@ final class SwitchService
     public function getSwitchForRoom(int $roomId): ?Device
     {
         return $this->devices->findForRoomKind($roomId, Device::KIND_SWITCH);
+    }
+
+    /**
+     * F134/F138: un SWITCH marcado como inalcanzable no debe recibir comandos
+     * a ciegas (Z2M los entrega al broker pero fallan en el dispositivo y
+     * llenan el log). Se reintenta una vez cada
+     * SWITCH_UNREACHABLE_RECHECK_SECONDS; un reporte real limpia el flag en
+     * ZigbeeSwitchStateService.
+     *
+     * @return array{ok:bool,provider:string,error:string|null}|null
+     */
+    private function unreachableResult(int $roomId): ?array
+    {
+        try {
+            $device = $this->getSwitchForRoom($roomId);
+            if ($device === null || !is_array($device->meta)) {
+                return null;
+            }
+            if (($device->meta['switch_unreachable'] ?? false) !== true) {
+                return null;
+            }
+            $rawAt = $device->meta['switch_unreachable_at'] ?? null;
+            $at = is_string($rawAt) && $rawAt !== '' ? strtotime($rawAt) : false;
+            if ($at === false) {
+                // Flag sin marca temporal válida: no bloquear para siempre.
+                return null;
+            }
+            $recheck = max(0, (int) (Config::getInt('SWITCH_UNREACHABLE_RECHECK_SECONDS', 21600) ?? 21600));
+            if ((time() - $at) >= $recheck) {
+                // Ventana de recheck: se permite un único intento.
+                return null;
+            }
+            return ['ok' => false, 'provider' => 'ZIGBEE2MQTT', 'error' => 'switch_unreachable'];
+        } catch (\Throwable $e) {
+            error_log('[SwitchService] unreachable check failed room=' . $roomId . ': ' . $e->getMessage());
+            return null;
+        }
     }
 
     // -------------------------------------------------------------------------
