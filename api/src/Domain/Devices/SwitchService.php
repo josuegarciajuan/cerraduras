@@ -46,14 +46,16 @@ final class SwitchService
      *
      * @return array{ok:bool, provider:string, error:string|null}
      */
-    public function turnOn(int $roomId): array
+    public function turnOn(int $roomId, bool $force = false): array
     {
         if ($this->automationPause !== null && $this->automationPause->isPaused($roomId)) {
             return ['ok' => false, 'provider' => 'PAUSED', 'error' => 'automation_paused'];
         }
-        $unreachable = $this->unreachableResult($roomId);
-        if ($unreachable !== null) {
-            return $unreachable;
+        if (!$force) {
+            $unreachable = $this->unreachableResult($roomId);
+            if ($unreachable !== null) {
+                return $unreachable;
+            }
         }
         $gateway = $this->resolveGateway($roomId);
         if ($gateway === null) {
@@ -83,14 +85,16 @@ final class SwitchService
      *
      * @return array{ok:bool, provider:string, error:string|null}
      */
-    public function turnOff(int $roomId): array
+    public function turnOff(int $roomId, bool $force = false): array
     {
         if ($this->automationPause !== null && $this->automationPause->isPaused($roomId)) {
             return ['ok' => false, 'provider' => 'PAUSED', 'error' => 'automation_paused'];
         }
-        $unreachable = $this->unreachableResult($roomId);
-        if ($unreachable !== null) {
-            return $unreachable;
+        if (!$force) {
+            $unreachable = $this->unreachableResult($roomId);
+            if ($unreachable !== null) {
+                return $unreachable;
+            }
         }
         $gateway = $this->resolveGateway($roomId);
         if ($gateway === null) {
