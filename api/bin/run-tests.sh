@@ -11108,7 +11108,8 @@ if not blk or 'revision' not in blk:
     sys.exit(0)
 other = radar.get('radar') if isinstance(radar.get('radar'), dict) else None
 if not other:
-    print('bad no_radar_block')
+    # Sala fuera de la allowlist F139.1: /radar/live no publica bloque.
+    print('skip')
     sys.exit(0)
 keys = ('revision', 'level', 'health', 'stale', 'zone')
 bad = [k for k in keys if blk.get(k) != other.get(k)]

@@ -66,7 +66,7 @@ final class SwitchController
             );
         }
 
-        $result = $this->switchService->turnOn($roomId);
+        $result = $this->switchService->turnOn($roomId, true);
 
         $status = $result['ok'] ? 200 : 502;
         return Response::json($status, [
@@ -92,7 +92,7 @@ final class SwitchController
             );
         }
 
-        $result = $this->switchService->turnOff($roomId);
+        $result = $this->switchService->turnOff($roomId, true);
 
         $status = $result['ok'] ? 200 : 502;
         return Response::json($status, [

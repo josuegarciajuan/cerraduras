@@ -237,8 +237,8 @@ final class RoomControlController
         }
 
         $result = $state === 'ON'
-            ? $this->switches->turnOn($roomId)
-            : $this->switches->turnOff($roomId);
+            ? $this->switches->turnOn($roomId, true)
+            : $this->switches->turnOff($roomId, true);
 
         if (($result['ok'] ?? false) !== true) {
             $provider = (string) ($result['provider'] ?? 'UNKNOWN');

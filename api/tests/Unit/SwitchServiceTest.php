@@ -382,6 +382,15 @@ $r = $svcA->turnOff(4);
     ? pass('turnOff con switch inalcanzable → no publica (switch_unreachable)')
     : fail('turnOff unreachable', json_encode($r));
 
+// Comando manual explícito: se permite un intento aunque el flag esté activo.
+$r = $svcA->turnOn(4, true);
+(($r['ok'] ?? false) === true)
+    ? pass('Comando manual (force) → intenta aunque esté inalcanzable')
+    : fail('Comando manual (force)', json_encode($r));
+($repoA->lastMetaJsonPersisted['last_command'] ?? null) === 'ON'
+    ? pass('Comando manual (force) → persiste last_command=ON')
+    : fail('Comando manual (force) sin last_command', json_encode($repoA->lastMetaJsonPersisted));
+
 // Expired marker → one recheck attempt is allowed again.
 [$repoB, $svcB] = $mkUnreachable(5, 500, gmdate('Y-m-d\TH:i:s\Z', time() - 86400 * 2));
 $r = $svcB->turnOn(5);
