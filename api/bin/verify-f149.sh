@@ -313,7 +313,39 @@ phase3() {
   rooms=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'")
   expect_eq "las 60 habitaciones siguen intactas" "60" "$rooms"
 }
-phase4() { not_implemented "FASE 4 (edición de asignaciones)"; }
+phase4() {
+  title "FASE 4 — Edición de asignaciones"
+
+  for t in MapAssignmentServiceTest CameraLinkSyncTest; do
+    if out=$(cd "$API" && php "tests/Unit/${t}.php" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+      pass "unit ${t}"
+    else
+      fail "unit ${t}"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
+
+  local http_out
+  if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=4 2>&1); then
+    pass "edición, concurrencia, permisos, SSE y sync ($(printf '%s\n' "$http_out" | grep -c '^PASS') ok)"
+  else
+    fail "edición de asignaciones (fase 4)"
+    printf '%s\n' "$http_out" | grep -E '^FAIL' | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # La edición no debe haber tocado el layout real.
+  local assignments
+  assignments=$(mysql_q "SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='viavalentia'")
+  expect_eq "el layout real sigue con 75 asignaciones" "75" "$assignments"
+
+  local leftovers
+  leftovers=$(mysql_q "SELECT COUNT(*) FROM map_layouts WHERE code IN ('t149e','t149u','t149c')")
+  expect_eq "sin layouts temporales de prueba" "0" "$leftovers"
+
+  local history
+  history=$(mysql_q "SELECT COUNT(*) FROM map_assignment_history h JOIN map_layouts l ON l.id=h.layout_id WHERE l.code='viavalentia'")
+  expect_eq "el layout real no acumula historial de pruebas" "0" "$history"
+}
 phase5() { not_implemented "FASE 5 (acceso: gate, /viavalentia y panel)"; }
 phase6() { not_implemented "FASE 6 (maqueta 3D estática)"; }
 phase7() { not_implemented "FASE 7 (estado en vivo en 3D)"; }

@@ -552,6 +552,170 @@ function phase3(string $admin): void
     check(true, 'F149: datos temporales de la fase 3 limpiados');
 }
 
+
+// ─────────────────────────────────────────────────────────────────────
+// Fase 4 — edición de asignaciones (RF-574, RF-575, RF-581, RF-587)
+// ─────────────────────────────────────────────────────────────────────
+function phase4(string $admin): void
+{
+    if ($admin === '') {
+        f('F149: ADMIN-CLI no disponible');
+        return;
+    }
+    $pdo = db();
+    if ($pdo === null) {
+        f('F149: sin base de datos no se puede probar la edición');
+        return;
+    }
+    $layout = 't149e';
+    $cleanup = static function (PDO $pdo, string $layout): void {
+        $pdo->exec("DELETE FROM map_assignment_history WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$layout}')");
+        $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$layout}')");
+        $pdo->exec("DELETE FROM map_layouts WHERE code='{$layout}'");
+    };
+    $cleanup($pdo, $layout);
+    $pdo->exec("INSERT INTO map_layouts (code, name, template_file, template_version, template_sha256, revision)
+                VALUES ('{$layout}', 'Edición F149', 'viavalentia.v1.json', 1, '" . str_repeat('e', 64) . "', 0)");
+
+    $room101 = (int) $pdo->query("SELECT id FROM rooms WHERE code='101' LIMIT 1")->fetchColumn();
+    $room102 = (int) $pdo->query("SELECT id FROM rooms WHERE code='102' LIMIT 1")->fetchColumn();
+    $camera = (int) $pdo->query('SELECT id FROM hotel_cameras WHERE archived_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
+    check($room101 > 0 && $room102 > 0 && $camera > 0, 'F149: recursos de prueba disponibles');
+
+    // ── Inventario ──────────────────────────────────────────────────
+    $inv = http('GET', '/api/v1/map/layouts/' . $layout . '/inventory', ['key' => $admin]);
+    check($inv['code'] === 200, 'F149: inventory responde 200', 'HTTP ' . $inv['code']);
+    $invCodes = array_map(static fn($r) => $r['code'] ?? '', $inv['json']['rooms'] ?? []);
+    check(in_array('101', $invCodes, true) && in_array('102', $invCodes, true), 'F149: inventory lista las salas libres');
+    check(count($inv['json']['cameras'] ?? []) >= 1, 'F149: inventory lista las cámaras libres');
+
+    // ── Asignar (revisión 0) ────────────────────────────────────────
+    $put = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+        'key' => $admin,
+        'body' => ['revision' => 0, 'changes' => [
+            ['floor' => 2, 'slot_key' => 'H01', 'kind' => 'ROOM', 'room_id' => $room101],
+            ['floor' => 2, 'slot_key' => 'C1', 'kind' => 'CAMERA', 'camera_id' => $camera],
+        ]],
+    ]);
+    check($put['code'] === 200 && (int) ($put['json']['revision'] ?? -1) === 1, 'F149: asignar sube la revisión a 1', 'HTTP ' . $put['code'] . ' ' . substr($put['body'], 0, 200));
+
+    // ── Concurrencia ────────────────────────────────────────────────
+    $conflict = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+        'key' => $admin,
+        'body' => ['revision' => 0, 'changes' => [
+            ['floor' => 2, 'slot_key' => 'H02', 'kind' => 'ROOM', 'room_id' => $room102],
+        ]],
+    ]);
+    check($conflict['code'] === 409 && str_contains($conflict['body'], 'revision_conflict'), 'F149: revisión antigua → 409 revision_conflict', 'HTTP ' . $conflict['code']);
+
+    // ── Tipo de posición ────────────────────────────────────────────
+    $kind = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+        'key' => $admin,
+        'body' => ['revision' => 1, 'changes' => [
+            ['floor' => 2, 'slot_key' => 'C2', 'kind' => 'ROOM', 'room_id' => $room102],
+        ]],
+    ]);
+    check($kind['code'] === 422 && str_contains($kind['body'], 'slot_kind_mismatch'), 'F149: sala en posición de cámara → 422', 'HTTP ' . $kind['code']);
+
+    // ── Duplicado ───────────────────────────────────────────────────
+    $dup = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+        'key' => $admin,
+        'body' => ['revision' => 1, 'changes' => [
+            ['floor' => 2, 'slot_key' => 'H02', 'kind' => 'ROOM', 'room_id' => $room101],
+        ]],
+    ]);
+    check($dup['code'] === 422 && str_contains($dup['body'], 'duplicate_assignment'), 'F149: sala duplicada → 422', 'HTTP ' . $dup['code']);
+
+    // ── Permisos: VB6-MAIN tiene map:read pero no map:write ─────────
+    $vb6 = apiKey('VB6-MAIN');
+    if ($vb6 !== '') {
+        $forbidden = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+            'key' => $vb6,
+            'body' => ['revision' => 1, 'changes' => [
+                ['floor' => 2, 'slot_key' => 'H02', 'kind' => 'ROOM', 'room_id' => $room102],
+            ]],
+        ]);
+        check($forbidden['code'] === 403, 'F149: sin map:write → 403', 'HTTP ' . $forbidden['code']);
+    } else {
+        f('F149: VB6-MAIN no disponible para probar el 403');
+    }
+
+    // ── Evento `layout` por SSE ─────────────────────────────────────
+    $slotsDir = dirname(__DIR__) . '/run/map-sse';
+    for ($try = 0; $try < 40; $try++) {
+        $busy = 0;
+        foreach (glob($slotsDir . '/slot-*.json') ?: [] as $slotFile) {
+            $slotData = json_decode((string) @file_get_contents($slotFile), true);
+            if (is_array($slotData) && (int) ($slotData['expires_at'] ?? 0) > time()) {
+                $busy++;
+            }
+        }
+        if ($busy === 0) {
+            break;
+        }
+        sleep(1);
+    }
+    $base = rtrim(getenv('API_BASE') ?: 'http://127.0.0.1:8080', '/');
+    $sseFile = sys_get_temp_dir() . '/f149-layout-' . bin2hex(random_bytes(3)) . '.txt';
+    $proc = proc_open(
+        ['curl', '-sN', '-m', '14', '-H', 'X-API-Key: ' . $admin, $base . '/api/v1/map/event-stream?layout=' . $layout],
+        [1 => ['file', $sseFile, 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes
+    );
+    usleep(2_500_000);
+    $move = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+        'key' => $admin,
+        'body' => ['revision' => 1, 'changes' => [
+            ['floor' => 2, 'slot_key' => 'H02', 'kind' => 'ROOM', 'room_id' => $room102],
+        ]],
+    ]);
+    check($move['code'] === 200 && (int) ($move['json']['revision'] ?? -1) === 2, 'F149: segundo cambio sube a revisión 2', 'HTTP ' . $move['code']);
+    usleep(3_000_000);
+    if (is_resource($proc)) {
+        proc_terminate($proc);
+        proc_close($proc);
+    }
+    $sse = (string) @file_get_contents($sseFile);
+    @unlink($sseFile);
+    check(str_contains($sse, 'event: layout'), 'F149: el SSE emite el evento layout', substr($sse, 0, 300));
+    if (preg_match_all('/event: layout\ndata: \{"revision":(\d+)\}/', $sse, $m)) {
+        $revisions = array_map('intval', $m[1]);
+        $maxRev = max($revisions);
+        check($maxRev >= 2, 'F149: el evento layout trae la revisión nueva', (string) $maxRev);
+    } else {
+        f('F149: el evento layout no trae la revisión');
+    }
+
+    // ── Liberar el hueco ────────────────────────────────────────────
+    $free = http('PUT', '/api/v1/map/layouts/' . $layout . '/assignments', [
+        'key' => $admin,
+        'body' => ['revision' => 2, 'changes' => [
+            ['floor' => 2, 'slot_key' => 'H01', 'kind' => 'ROOM', 'room_id' => null],
+        ]],
+    ]);
+    check($free['code'] === 200, 'F149: liberar el hueco responde 200', 'HTTP ' . $free['code']);
+    $left = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='{$layout}' AND a.slot_key='H01'")->fetchColumn();
+    check($left === 0, 'F149: el hueco queda vacío');
+    $inv2 = http('GET', '/api/v1/map/layouts/' . $layout . '/inventory', ['key' => $admin]);
+    $codes2 = array_map(static fn($r) => $r['code'] ?? '', $inv2['json']['rooms'] ?? []);
+    check(in_array('101', $codes2, true), 'F149: la sala liberada vuelve al inventario');
+
+    // ── Historial y sincronización ──────────────────────────────────
+    $history = (int) $pdo->query("SELECT COUNT(*) FROM map_assignment_history h JOIN map_layouts l ON l.id=h.layout_id WHERE l.code='{$layout}'")->fetchColumn();
+    check($history === 3, 'F149: el historial guarda las 3 revisiones con cambios', (string) $history);
+    $origin = (string) $pdo->query("SELECT origin FROM map_assignment_history h JOIN map_layouts l ON l.id=h.layout_id WHERE l.code='{$layout}' ORDER BY h.id DESC LIMIT 1")->fetchColumn();
+    check(in_array($origin, ['map', 'cli'], true), 'F149: el historial guarda el origen', $origin);
+
+    $sync = http('POST', '/api/v1/map/layouts/viavalentia/camera-links/sync', ['key' => $admin, 'body' => []]);
+    check($sync['code'] === 200, 'F149: sync de vínculos responde 200', 'HTTP ' . $sync['code']);
+    check(($sync['json']['to_create'] ?? null) === [], 'F149: el layout real no necesita vínculos nuevos');
+    check(($sync['json']['created'] ?? -1) === 0, 'F149: el dry-run no crea vínculos');
+    check(is_array($sync['json']['extra'] ?? null), 'F149: el sync informa de los vínculos extra');
+
+    $cleanup($pdo, $layout);
+    check(true, 'F149: layout temporal de la fase 4 limpiado');
+}
+
 // ─────────────────────────────────────────────────────────────────────
 switch ($phase) {
     case 1:
@@ -562,6 +726,9 @@ switch ($phase) {
         break;
     case 3:
         phase3($admin);
+        break;
+    case 4:
+        phase4($admin);
         break;
     default:
         f('F149: fase HTTP ' . $phase . ' no implementada todavía');

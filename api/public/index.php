@@ -2385,6 +2385,28 @@ $router->get(
     $authFactory(['map:read'])
 );
 $router->get(
+    '/api/v1/map/layouts/{code}/inventory',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->inventory($request);
+    },
+    $authFactory(['map:read'])
+);
+$router->put(
+    '/api/v1/map/layouts/{code}/assignments',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->putAssignments($request);
+    },
+    $authFactory(['map:write'])
+);
+$router->post(
+    '/api/v1/map/layouts/{code}/camera-links/sync',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->cameraLinkSync($request);
+    },
+    $authFactory(['map:write'])
+);
+
+$router->get(
     '/api/v1/map/event-stream',
     function () use ($pdoProvider) {
         (new \App\Http\Controllers\HotelMapStreamController($pdoProvider()))->stream();
