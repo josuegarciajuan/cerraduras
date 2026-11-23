@@ -133,3 +133,70 @@ test('sin violaciones graves de accesibilidad', async () => {
   const serious = results.violations.filter((v) => ['serious', 'critical'].includes(v.impact));
   expect(serious.map((v) => v.id)).toEqual([]);
 });
+
+/** Proyecta el centro de un objeto 3D a coordenadas de pantalla. */
+async function screenPoint(name) {
+  return page.evaluate((wanted) => {
+    const v = window.__vv;
+    let obj = null;
+    v.scene.traverse((o) => {
+      if (o.name === wanted) {
+        let node = o;
+        let visible = true;
+        while (node) { if (node.visible === false) visible = false; node = node.parent; }
+        if (visible) obj = o;
+      }
+    });
+    if (!obj) return null;
+    const p = obj.getWorldPosition(new v.THREE.Vector3());
+    p.project(v.camera);
+    return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight };
+  }, name);
+}
+
+test('al cambiar de planta aparecen solo los números de la planta activa', async () => {
+  await boot('?floor=2');
+  const floor2 = await page.evaluate(() => [...document.querySelectorAll('.vv-label--room')]
+    .filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent));
+  expect(floor2).toHaveLength(20);
+  expect(floor2.every((c) => c.startsWith('2'))).toBe(true);
+
+  await page.evaluate(() => window.__vv.setFloor(3));
+  await page.waitForFunction(() => {
+    const visible = [...document.querySelectorAll('.vv-label--room')]
+      .filter((e) => getComputedStyle(e).display !== 'none');
+    return visible.length === 20 && visible.every((e) => e.textContent.startsWith('3'));
+  }, null, { timeout: 6000 });
+  const floor3 = await page.evaluate(() => [...document.querySelectorAll('.vv-label--room')]
+    .filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.textContent));
+  expect(floor3).toHaveLength(20);
+  expect(floor3.every((c) => c.startsWith('3'))).toBe(true);
+
+  // El árbol accesible también cambia de planta.
+  await expect(page.locator('.vv-a11y [data-room]').first()).toHaveAttribute('data-room', /^3/);
+});
+
+test('clicar el núcleo del ascensor abre la botonera', async () => {
+  await boot('?floor=2');
+  const point = await screenPoint('elevator-core');
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator('.vv-elevator--open')).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('clicar una habitación abre su ficha con la información completa', async () => {
+  await boot('?floor=2');
+  // Cambia la cámara a la vista general para que la puerta de 201 sea clicable.
+  const point = await screenPoint('door-201');
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator('.vv-sheet--open')).toBeVisible();
+  await expect(page.locator('.vv-sheet__head h2')).toHaveText('201');
+  const text = await page.locator('.vv-sheet__body').innerText();
+  expect(text).toMatch(/Habitación estándar/);
+  expect(text).toMatch(/Planta 2/);
+  expect(text).toMatch(/Dispositivos/);
+  expect(text).toMatch(/Cámaras que la cubren/);
+  await page.locator('.vv-sheet [data-close]').click();
+});

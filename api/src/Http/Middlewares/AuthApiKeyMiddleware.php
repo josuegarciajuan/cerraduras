@@ -141,6 +141,9 @@ final class AuthApiKeyMiddleware implements Middleware
                 'rooms:read',
                 'switches:write',
                 'locks:open',
+                // La ficha del plano muestra la cronología de la sala; el
+                // gate de patrón ya protege esta sesión de solo lectura.
+                'audit:read',
             ],
             null,
             true

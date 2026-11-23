@@ -70,8 +70,8 @@ for (const floor of [2, 3, 4]) {
     const bad = info.coverage.filter((c) => c.floor === floor && !c.ok);
     expect(bad).toEqual([]);
 
-    // 20 rótulos de habitación + ASC.
-    await expect(page.locator('.vv-label--room')).toHaveCount(20);
+    // 20 rótulos visibles de habitación (las otras plantas están ocultas).
+    await expect(page.locator('.vv-label--room:visible')).toHaveCount(20);
 
     const shot = path.join(SHOTS, `floor-${floor}.png`);
     await page.screenshot({ path: shot });

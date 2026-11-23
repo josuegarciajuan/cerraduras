@@ -148,7 +148,7 @@ export function buildFloor(floorPlan, materials, options) {
   });
 
   // ── Puertas y habitaciones ─────────────────────────────────────────
-  floorPlan.rooms.forEach((room) => {
+  floorPlan.rooms.forEach((room, roomIndex) => {
     const hingeSign = room.hinge === 'R' ? -1 : 1;
     const alongX = room.door.along === 'x';
 
@@ -185,8 +185,13 @@ export function buildFloor(floorPlan, materials, options) {
 
     if (opts.showLabels !== false) {
       const tag = label(room.code, 'vv-label vv-label--room');
-      tag.position.set(room.door.x + room.door.nx * 0.6, CUT + 0.25, room.door.z + room.door.nz * 0.6);
-      tag.userData = { room: room.code };
+      // Encima del muro cortado y algo retirado de la puerta para que no se
+      // solape con el rótulo de estado que vive a ras de suelo. Las salas
+      // impares suben un poco para que dos números vecinos no se pisen.
+      const lift = CUT + 0.45 + (roomIndex % 2 ? 0.34 : 0);
+      tag.position.set(room.door.x + room.door.nx * 0.9, lift, room.door.z + room.door.nz * 0.9);
+      tag.userData = { room: room.code, kind: 'room-label' };
+      tag.center.set(0.5, 0.5);
       group.add(tag);
     }
   });

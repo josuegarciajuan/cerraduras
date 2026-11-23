@@ -81,16 +81,19 @@ function buildRoomAssets(plan, group, materials) {
     group.add(person.group);
 
     const leaf = group.children.find((c) => c.name === 'door-' + room.code);
+    const roomLabel = group.children.find((c) => c.isCSS2DObject
+      && c.userData && c.userData.room === room.code && c.userData.kind === 'room-label');
     if (leaf) {
       state.assets[room.code] = {
         room,
         lantern,
         person,
+        roomLabel: roomLabel || null,
         door: createDoorController(leaf, { width: room.door.width, openAngleDeg: room.door.openAngle }),
         leaf,
       };
     } else {
-      state.assets[room.code] = { room, lantern, person, door: null, leaf: null };
+      state.assets[room.code] = { room, lantern, person, roomLabel: roomLabel || null, door: null, leaf: null };
     }
   });
 }
@@ -107,6 +110,20 @@ function applyRoom(view) {
   asset.person.set(visual.monigote.pos, visual.monigote.face, visual.monigote.opacity);
   asset.person.setVisible(visual.monigote.visible);
   if (asset.door) asset.door.setOpen(visual.door.open);
+  if (asset.roomLabel) {
+    const el = asset.roomLabel.element;
+    if (el) {
+      el.classList.toggle('vv-label--no-devices', Boolean(visual.noDevices));
+      el.classList.toggle('vv-label--alert', Boolean(visual.flags && visual.flags.anomaly));
+      el.classList.toggle('vv-label--occupied', Boolean(visual.flags && visual.flags.guestInside));
+    }
+  }
+}
+
+/** id interno de la sala a partir del código real (vista viva o layout). */
+function roomIdFor(code) {
+  const view = state.views[code];
+  return (view && view.room_id) || state.roomIdByCode[code] || null;
 }
 
 function applySnapshot(payload) {
@@ -155,7 +172,10 @@ function setFloor(nextFloor) {
   if (state.navUi) {
     state.navUi.setFloorActive(target);
     state.navUi.renderMinimap();
+    // El árbol accesible y la búsqueda solo listan la planta activa.
+    state.navUi.renderRoomsList();
   }
+  applyFilter(state.navUi ? state.navUi.filter() : '');
   updateStatus();
   const url = new URL(location.href);
   url.searchParams.set('floor', String(target));
@@ -207,6 +227,9 @@ function applyFilter(filter) {
     if (asset.lantern) {
       asset.lantern.shell.material.opacity = dim ? 0.12 : 0.42;
       asset.lantern.tag.element.classList.toggle('vv-dim', dim);
+    }
+    if (asset.roomLabel && asset.roomLabel.element) {
+      asset.roomLabel.element.classList.toggle('vv-dim', dim);
     }
     if (asset.person) asset.person.setVisible(!dim && asset.person.isVisible());
   });
@@ -263,8 +286,8 @@ function wireKeyboard() {
       const hit = { code: state.selected };
       if (id === 'unlock') state.interaction.openMenu(hit, null, state.visuals[state.selected] || { noDevices: false });
       if (id === 'light') state.interaction.toggleLight(hit);
-      if (id === 'info') state.interaction.openSheet(state.selected, state.views[state.selected] ? state.views[state.selected].room_id : null);
-      if (id === 'occupations') state.interaction.openOccupations(state.views[state.selected] ? state.views[state.selected].room_id : null, state.selected);
+      if (id === 'info') state.interaction.openSheet(state.selected, roomIdFor(state.selected));
+      if (id === 'occupations') state.interaction.openOccupations(roomIdFor(state.selected), state.selected);
     }
   });
 }
@@ -317,10 +340,23 @@ function build(floors, layout) {
   const rig = createRig(viewport.camera, viewport.renderer.domElement, viewport.requestRender);
   state.rig = rig;
   state.floors = floors;
+  state.layout = layout;
+  // Código real → id interno, disponible desde el primer render (antes de que
+  // llegue el primer snapshot en vivo). Evita fichas vacías al hacer clic muy
+  // pronto.
+  state.roomIdByCode = {};
+  (layout.assignments || []).forEach((a) => {
+    if (a.kind === 'ROOM' && a.room_code && a.room_id) {
+      state.roomIdByCode[a.room_code] = Number(a.room_id);
+    }
+  });
 
   floors.forEach((plan) => {
     const active = plan.floor === state.floor;
-    const group = buildFloor(plan, materials, { active, showLabels: active });
+    // Los rótulos se crean en todas las plantas: el renderer CSS2D oculta los
+    // de la planta que no está visible, así que al cambiar de piso aparecen
+    // los suyos y desaparecen los anteriores.
+    const group = buildFloor(plan, materials, { active, showLabels: true });
     group.position.y = (plan.floor - 2) * (plan.dimensions.floor_height || 3.3);
     group.visible = active;
     viewport.scene.add(group);
@@ -375,10 +411,9 @@ function build(floors, layout) {
     cameraPopup,
     root: container,
     readOnly: mode === 'embed' && false,
-    roomIdFor: (code) => {
-      const view = state.views[code];
-      return view ? view.room_id : null;
-    },
+    roomIdFor,
+    viewFor: (code) => state.views[code] || null,
+    visualFor: (code) => state.visuals[code] || null,
     capabilitiesFor: (code) => {
       const view = state.views[code];
       return view ? Object.assign({}, view.capabilities) : null;
@@ -425,8 +460,12 @@ function build(floors, layout) {
       }
       if (hit.kind === 'room') {
         state.selected = hit.code;
+        const view = state.views[hit.code];
         interaction.setVisual(state.visuals[hit.code] || { noDevices: false });
-        interaction.openMenu(hit, event, state.visuals[hit.code] || { noDevices: false });
+        // Un clic en la habitación abre su ficha completa (estado, reserva,
+        // ocupación, cámaras y acciones); el menú en arco sigue disponible
+        // desde la propia ficha y con el teclado.
+        interaction.openSheet(hit.code, roomIdFor(hit.code));
       }
     },
   });
@@ -456,7 +495,7 @@ function build(floors, layout) {
       if (room) {
         state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetX: 3, offsetY: 2.4, offsetZ: 4 });
         state.selected = code;
-        interaction.openSheet(code, state.views[code] ? state.views[code].room_id : null);
+        interaction.openSheet(code, roomIdFor(code));
       }
     },
     onFilter: (filter) => applyFilter(filter),
@@ -515,7 +554,7 @@ function build(floors, layout) {
     transport: () => state.live.transport(),
     interaction: () => state.interaction,
     openMenu: (code) => state.interaction && state.interaction.openMenu({ code }, null, state.visuals[code] || { noDevices: false }),
-    openSheet: (code) => state.interaction && state.interaction.openSheet(code, state.views[code] ? state.views[code].room_id : null),
+    openSheet: (code) => state.interaction && state.interaction.openSheet(code, roomIdFor(code)),
     select: (code) => {
       const plan = floors.find((f) => String(f.floor) === String(code).substring(0, 1)) || activePlan;
       const room = plan.rooms.find((r) => r.code === code);

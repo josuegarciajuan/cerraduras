@@ -32,40 +32,103 @@ export function createSheet(root, options) {
     return isFinite(d.getTime()) ? d.toLocaleString('es-ES', { hour12: false }) : String(value);
   }
 
+  function humanStatus(value) {
+    const map = {
+      FREE: 'Libre', OCCUPIED: 'Ocupada', RESERVED: 'Reservada', CLEANING: 'Limpieza',
+      OUT_OF_SERVICE: 'Fuera de servicio', MAINTENANCE: 'Mantenimiento', BLOCKED: 'Bloqueada',
+    };
+    return value ? (map[String(value).toUpperCase()] || String(value)) : null;
+  }
+
   function renderLoading() {
     el.innerHTML = '<div class="vv-sheet__head"><h2>Cargando…</h2></div><div class="vv-sheet__body"><div class="vv-skeleton"></div></div>';
   }
 
-  function render(room, status, events) {
+  /** Salida de la vista agregada del plano (`/api/v1/map/state`). */
+  function render(room, status, events, view) {
     currentRoom = room;
+    const v = view || {};
+    const roomInfo = status.room || {};
     const stay = status.reservation || {};
     const occ = status.occupancy || {};
+    const live = v.live || {};
+    const occState = (v.occupancy || {}) || {};
     const door = status.door || {};
-    const light = status.light || {};
+    const light = status.light || v.light || {};
     const lock = status.lock || {};
-    const caps = status.capabilities || {};
+    const caps = status.capabilities || v.capabilities || {};
     const anomalies = status.anomalies || [];
-    const cameras = (status.cameras || status.hotel_cameras || []);
+    const cameras = (v.cameras && v.cameras.length ? v.cameras : (status.cameras || status.hotel_cameras || []));
     const devices = status.devices || [];
+    const workers = Array.isArray(occ.workers_inside) ? occ.workers_inside : [];
+    const workerCount = Number(occ.workers_inside_count || workers.length || 0);
+    const qr = status.qr || v.qr || {};
+    const noDevices = v.noDevices === true || v.device_state === 'NO_DEVICES';
+
+    const stateName = v.stateName || humanStatus(roomInfo.status || (room && room.status));
+    const code = (room && room.code) || roomInfo.code || '—';
+    const typeName = roomInfo.room_type || (room && room.room_type) || '—';
+    const floor = v.floor || roomInfo.floor || (room && room.floor) || null;
+    const packName = roomInfo.pack_name || (room && room.pack_name) || null;
 
     const rows = [];
-    rows.push(['Estado', badge(status.room_status || (room && room.status) || '—', 'neutral')]);
+    rows.push(['Estado', badge(stateName || '—', stateName === 'OCUPADA' ? 'ok' : 'neutral')]);
+    rows.push(['Tipo', esc(typeName)]);
+    rows.push(['Planta', floor ? 'Planta ' + esc(floor) : '—']);
+    rows.push(['Dispositivos', noDevices
+      ? badge('sin dispositivos', 'danger') + ' <span class="vv-muted">sala aún sin pack</span>'
+      : (packName ? esc(packName) : badge('configurada', 'ok'))]);
     rows.push(['Reserva', stay.active
-      ? `${badge(stay.status || 'RESERVED', 'ok')} ${esc(fmtTime(stay.started_at || stay.reserved_at))}`
+      ? `${badge(stay.status || 'RESERVED', 'ok')} ${esc(fmtTime(stay.reserved_at || stay.started_at))}`
+        + (stay.duracion_minutos ? ` <span class="vv-muted">${esc(stay.duracion_minutos)} min</span>` : '')
       : '—']);
-    rows.push(['Ocupación', occ.state ? badge(occ.state, occ.state === 'OCCUPIED' ? 'ok' : 'neutral') : '—']);
-    rows.push(['Personas dentro', (occ.guest_inside ? '👤 huésped' : '') + (occ.workers_inside ? ' 🧹 ' + occ.workers_inside : '') || '—']);
-    rows.push(['Puerta', `${badge(door.state || '—', door.state === 'OPEN' ? 'warn' : 'neutral')}${door.stale ? ' <span class="vv-muted">sin datos</span>' : ''}`]);
+    rows.push(['Entrada', stay.entry_confirmed_at ? esc(fmtTime(stay.entry_confirmed_at)) : '—']);
+    rows.push(['Salida', stay.exit_detected_at ? esc(fmtTime(stay.exit_detected_at)) : '—']);
+    rows.push(['Tiempo', stay.remaining_minutes !== undefined && stay.remaining_minutes !== null
+      ? `${esc(stay.elapsed_minutes || 0)} min dentro · ${esc(stay.remaining_minutes)} min restantes`
+        + (stay.overstay_minutes ? ` · ${badge(stay.overstay_minutes + ' min de exceso', 'danger')}` : '')
+      : (occState.since ? 'Desde ' + esc(fmtTime(occState.since)) : '—')]);
+    const occName = occState.state || live.occupancy_state || null;
+    rows.push(['Ocupación', occName ? badge(occName, occName === 'OCCUPIED' ? 'ok' : 'neutral') : '—']);
+    rows.push(['Personas dentro', [
+      occ.guest_inside || (v.stay && v.stay.guest_inside) ? '👤 huésped' : '',
+      workerCount ? '🧹 ' + workerCount + ' trabajador' + (workerCount > 1 ? 'es' : '')
+        + (workers.length ? ': ' + workers.map((w) => esc(w.worker_name || ('#' + w.worker_id))).join(', ') : '') : '',
+    ].filter(Boolean).join(' · ') || '—']);
+    rows.push(['Puerta', `${badge(door.state || live.door_state || '—', (door.state || live.door_state) === 'OPEN' ? 'warn' : 'neutral')}`
+      + (door.stale || live.door_stale ? ' <span class="vv-muted">sin datos recientes</span>' : '')
+      + (door.last_open_at ? `<br><span class="vv-muted">Última apertura ${esc(fmtTime(door.last_open_at))}</span>` : '')]);
     rows.push(['Luz', light.installed
       ? badge(light.state || (light.pending_confirmation ? 'pendiente' : 'sin datos'), light.state === 'ON' ? 'warn' : 'neutral')
         + (light.unreachable ? ' <span class="vv-muted">inalcanzable</span>' : '')
       : '—']);
-    rows.push(['Presencia', occ.presence_state ? badge(occ.presence_state, 'neutral') : '—']);
-    rows.push(['Cerradura', lock.online === true ? badge('online', 'ok') : (lock.online === false ? badge('offline', 'danger') : '—')
-      + (lock.firmware ? ' <span class="vv-muted">' + esc(lock.firmware) + '</span>' : '')]);
-    rows.push(['Anomalías', anomalies.length ? badge(String(anomalies.length) + ' abiertas', 'danger') : '—']);
-    if (status.debt && status.debt.amount) {
-      rows.push(['Deuda', badge(status.debt.amount + ' €', 'danger')]);
+    rows.push(['Presencia', (occ.presence_state || live.presence_state)
+      ? badge(occ.presence_state || live.presence_state, 'neutral')
+        + (occ.presence_age_seconds !== undefined && occ.presence_age_seconds !== null
+          ? ` <span class="vv-muted">hace ${esc(occ.presence_age_seconds)} s</span>` : '')
+        + (occ.presence_stale ? ' <span class="vv-muted">señal vieja</span>' : '')
+      : '—']);
+    rows.push(['Cerradura', lock.installed === false ? '—'
+      : (lock.online === true ? badge('online', 'ok') : (lock.online === false ? badge('offline', 'danger') : '—'))
+        + (lock.firmware ? ' <span class="vv-muted">' + esc(lock.firmware) + '</span>' : '')]);
+    if (qr.status && qr.status !== 'NONE') {
+      rows.push(['QR de huésped', badge(qr.status, 'ok')
+        + (qr.valid_until ? ` <span class="vv-muted">válido hasta ${esc(fmtTime(qr.valid_until))}</span>` : '')]);
+    }
+    rows.push(['Anomalías', anomalies.length
+      ? badge(String(anomalies.length) + ' abiertas', 'danger')
+        + ' <span class="vv-muted">' + esc(anomalies.slice(0, 3).map((a) => a.type).join(', ')) + '</span>'
+      : '—']);
+    if (status.debt && (status.debt.open_count || status.debt.amount)) {
+      rows.push(['Deuda', badge((status.debt.amount || (status.debt.open_count + ' pendientes')), 'danger')
+        + (status.debt.overstay_minutes ? ` <span class="vv-muted">${esc(status.debt.overstay_minutes)} min de exceso</span>` : '')]);
+    }
+    if (v.last_access) {
+      rows.push(['Último acceso', badge(v.last_access.result || '—', v.last_access.result === 'OK' ? 'ok' : 'danger')
+        + ` <span class="vv-muted">${esc(v.last_access.kind || '')} · ${esc(fmtTime(v.last_access.occurred_at))}</span>`]);
+    }
+    if (roomInfo.notes) {
+      rows.push(['Notas', esc(roomInfo.notes)]);
     }
 
     const eventItems = (events && events.items ? events.items : []).slice(0, 10).map((e) => `
@@ -83,13 +146,15 @@ export function createSheet(root, options) {
     el.innerHTML = `
       <header class="vv-sheet__head">
         <div>
-          <h2>${esc(room ? room.code : '')}</h2>
-          <p class="vv-muted">${esc((room && room.floor ? 'Planta ' + room.floor : ''))}</p>
+          <h2>${esc(code)}</h2>
+          <p class="vv-muted">
+            ${esc([floor ? 'Planta ' + floor : '', typeName !== '—' ? typeName : '', packName || ''].filter(Boolean).join(' · '))}
+          </p>
         </div>
         <button class="vv-btn vv-btn--icon" data-close aria-label="Cerrar ficha">✕</button>
       </header>
       <div class="vv-sheet__actions">
-        <button class="vv-btn" data-act="unlock" ${caps.lock === false ? 'disabled title="Sala sin cerradura"' : ''}>🔓 Abrir</button>
+        <button class="vv-btn" data-act="unlock" ${(caps.lock === false || caps.unlock === false) ? 'disabled title="Sala sin cerradura"' : ''}>🔓 Abrir</button>
         <button class="vv-btn" data-act="light" ${caps.light === false ? 'disabled title="Sala sin luz"' : ''}>💡 Luz</button>
         <button class="vv-btn" data-act="occupations">👥 Ocupaciones</button>
       </div>

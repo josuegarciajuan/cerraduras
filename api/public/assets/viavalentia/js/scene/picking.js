@@ -21,13 +21,24 @@ export function createPicking(camera, domElement, scene, options) {
     pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   }
 
+  /** Un objeto es visible si él y todos sus ancestros lo son. */
+  function isVisible(obj) {
+    let node = obj;
+    while (node) {
+      if (node.visible === false) return false;
+      node = node.parent;
+    }
+    return true;
+  }
+
   function candidates() {
     const list = [];
     scene.traverse((obj) => {
-      if (!obj.isMesh) return;
+      if (!obj.isMesh || !isVisible(obj)) return;
       const name = obj.name || '';
       if (name.startsWith('door-') || name.startsWith('room-') || name.startsWith('camera-')
-        || name.startsWith('lantern-') || name.startsWith('person-') || name === 'elevator-core') {
+        || name.startsWith('lantern-') || name.startsWith('person-')
+        || name === 'elevator-core' || name.startsWith('elevator-door-')) {
         list.push(obj);
       }
     });
@@ -43,6 +54,9 @@ export function createPicking(camera, domElement, scene, options) {
     let node = obj;
     while (node && !node.name) node = node.parent;
     const name = (node && node.name) || obj.name || '';
+    if (name === 'elevator-core' || name.startsWith('elevator-door-')) {
+      return { kind: 'elevator', object: obj };
+    }
     if (name.startsWith('camera-')) {
       return { kind: 'camera', slot: name.replace('camera-', ''), object: node };
     }

@@ -179,16 +179,36 @@ export function createInteraction(deps) {
 
   async function openSheet(code, roomId) {
     sheet.renderLoading();
+    // La vista agregada del plano ya trae planta, tipo, cámaras, reserva,
+    // ocupación y último acceso: se usa como base y se completa con el estado
+    // de control de la sala.
+    const rawView = deps.viewFor ? deps.viewFor(code) : null;
+    const visual = deps.visualFor ? deps.visualFor(code) : null;
+    const view = rawView
+      ? Object.assign({}, rawView, {
+        stateName: visual && visual.stateName ? visual.stateName : null,
+        noDevices: Boolean(visual && visual.noDevices),
+      })
+      : null;
     try {
       const [status, events] = await Promise.all([
         api.status(roomId),
         api.events(roomId, 10).catch(() => ({ items: [] })),
       ]);
-      const room = { code, roomId, room_id: roomId, floor: (status.room && status.room.floor) || null };
-      sheet.render(room, Object.assign({}, status, { room_status: status.room ? status.room.status : undefined }), events);
+      const room = {
+        code,
+        roomId,
+        room_id: roomId,
+        floor: (view && view.floor) || null,
+        room_type: status.room ? status.room.room_type : null,
+        pack_name: status.room ? status.room.pack_name : null,
+      };
+      sheet.render(room, Object.assign({}, status, {
+        room_status: status.room ? status.room.status : undefined,
+      }), events, view);
       onRoomAction('sheet', { code, roomId });
     } catch (err) {
-      sheet.render({ code, roomId }, { capabilities: {} }, { items: [] });
+      sheet.render({ code, roomId, floor: view ? view.floor : null }, { capabilities: {} }, { items: [] }, view);
       showToast('No se pudo cargar la ficha: ' + traduirError(err), 'error');
     }
   }

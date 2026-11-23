@@ -134,7 +134,7 @@ final class RoomControlStatusService
     public function status(int $roomId): array
     {
         $room = $this->row(
-            "SELECT r.id, r.code, r.status, r.pack_id, r.room_type_id, r.notes,
+            "SELECT r.id, r.code, r.status, r.pack_id, r.room_type_id, r.notes, r.floor,
                     rt.code AS room_type_code, rt.name AS room_type,
                     p.name AS pack_name, p.code AS pack_code
              FROM rooms r
@@ -239,6 +239,7 @@ final class RoomControlStatusService
                 'id' => (int) $room['id'],
                 'code' => (string) $room['code'],
                 'status' => (string) $room['status'],
+                'floor' => $room['floor'] !== null ? (int) $room['floor'] : null,
                 'room_type_id' => (int) $room['room_type_id'],
                 'room_type' => $room['room_type'] !== null ? (string) $room['room_type'] : null,
                 'room_type_code' => $room['room_type_code'] !== null ? (string) $room['room_type_code'] : null,

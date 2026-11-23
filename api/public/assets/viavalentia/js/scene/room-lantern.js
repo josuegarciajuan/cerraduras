@@ -162,7 +162,9 @@ export function createRoomLantern(room, materials) {
     const badges = visual.badges || {};
     let text = '';
     if (visual.noDevices) {
-      text = 'sin dispositivos';
+      // El número de habitación ya se marca en gris discontinuo; no se añade
+      // otro rótulo que se solape con él.
+      text = '';
     } else if (visual.flags && visual.flags.stale) {
       text = 'sin datos';
     } else if (visual.countdown) {
