@@ -12407,10 +12407,10 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-20: paridad `/live` ↔ `/map/state`, units y BLOCK 112C. → RF-576
 
 ## Fase 4 — Edición backend
-- [ ] TSK-F149-21: `MapAssignmentService` transaccional con revisión e historial. → RF-574, RF-581, RF-587
-- [ ] TSK-F149-22: `GET inventory` y `POST camera-links/sync` (nunca borra). → RF-574, RF-575
-- [ ] TSK-F149-23: evento SSE `layout` al cambiar la revisión. → RF-576, RF-581
-- [ ] TSK-F149-24: units y BLOCK 112D. → RF-574, RF-575, RF-581
+- [x] TSK-F149-21: `MapAssignmentService` transaccional con revisión e historial. → RF-574, RF-581, RF-587
+- [x] TSK-F149-22: `GET inventory` y `POST camera-links/sync` (nunca borra). → RF-574, RF-575
+- [x] TSK-F149-23: evento SSE `layout` al cambiar la revisión. → RF-576, RF-581
+- [x] TSK-F149-24: units y BLOCK 112D. → RF-574, RF-575, RF-581
 
 ## Fase 5 — Acceso
 - [ ] TSK-F149-25: `viavalentia-gate` (8096, `vv_session`, token secreto, solo `/viavalentia*`). → RF-582
