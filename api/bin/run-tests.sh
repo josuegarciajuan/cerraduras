@@ -12095,6 +12095,24 @@ if [ "$F149D_RC" -ne 0 ] && ! printf '%s\n' "$F149D_OUT" | grep -q '^FAIL'; then
 fi
 
 # =============================================================================
+# BLOCK 112E — F149 fase 5: acceso al plano (gate, sesión y embebido)
+# Trazabilidad: F149 (RF-582, RF-583)
+# =============================================================================
+block "BLOCK 112E — F149: acceso al plano"
+
+F149E_OUT=$(php bin/f149-http-checks.php --phase=5 2>&1)
+F149E_RC=$?
+while IFS= read -r line; do
+    case "$line" in
+        PASS\ *) pass "${line#PASS }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+    esac
+done < <(printf '%s\n' "$F149E_OUT" | grep -E '^(PASS|FAIL) ')
+if [ "$F149E_RC" -ne 0 ] && ! printf '%s\n' "$F149E_OUT" | grep -q '^FAIL'; then
+    fail "F149: comprobaciones de la fase 5" "el script terminó con código $F149E_RC"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

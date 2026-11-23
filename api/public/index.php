@@ -1145,6 +1145,9 @@ $authFactory = static function (array $requiredScopes) use ($pdoProvider, $dashb
     return [$apiKey, new AuthScopeMiddleware($requiredScopes)];
 };
 
+// F149: doble envío para las escrituras autenticadas con `map_session`.
+$csrfMw = new \App\Http\Middlewares\CsrfMiddleware();
+
 $idempotencyFactory = static function (string $scope, bool $required = true, int $ttl = 86400) use ($pdoProvider): Middleware {
     static $store = null;
     static $pdo = null;
@@ -2396,14 +2399,14 @@ $router->put(
     function (\App\Http\Request $request) use ($pdoProvider) {
         return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->putAssignments($request);
     },
-    $authFactory(['map:write'])
+    array_merge($authFactory(['map:write']), [$csrfMw])
 );
 $router->post(
     '/api/v1/map/layouts/{code}/camera-links/sync',
     function (\App\Http\Request $request) use ($pdoProvider) {
         return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->cameraLinkSync($request);
     },
-    $authFactory(['map:write'])
+    array_merge($authFactory(['map:write']), [$csrfMw])
 );
 
 $router->get(
@@ -3431,6 +3434,13 @@ $router->patch('/api/v1/crm/users/{id}',  [$crmController, 'updateUser'], $authF
 $router->delete('/api/v1/crm/users/{id}', [$crmController, 'deleteUser'], $authFactory(['audit:read']));
 
 // --- Protected CRM panel HTML pages (session cookie) ---
+// F149: plano 3D «Vía Valentia» — acceso independiente (gate de patrón) y
+// embebido en el panel (sesión CRM, sin patrón).
+$viavalentiaPage = new \App\Http\Controllers\ViaValentiaPageController();
+$router->get('/viavalentia', [$viavalentiaPage, 'page']);
+$router->get('/viavalentia/{path}', [$viavalentiaPage, 'asset']);
+$router->get('/panel/map-frame', [$viavalentiaPage, 'panelFrame'], [$crmSessionMw, $panelAccessMw]);
+
 $router->get('/panel',            [$crmController, 'panel'],      [$crmSessionMw, $panelAccessMw]);
 $router->get('/panel/{path}',     [$crmController, 'panelAsset'], [$crmSessionMw, $panelAccessMw]);
 

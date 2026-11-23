@@ -716,6 +716,144 @@ function phase4(string $admin): void
     check(true, 'F149: layout temporal de la fase 4 limpiado');
 }
 
+
+// ─────────────────────────────────────────────────────────────────────
+// Fase 5 — acceso (RF-582, RF-583)
+// ─────────────────────────────────────────────────────────────────────
+function httpWeb(string $method, string $url, array $opts = []): array
+{
+    $ch = curl_init($url);
+    $headers = $opts['headers'] ?? [];
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HEADER => true,
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_FOLLOWLOCATION => false,
+    ]);
+    if (array_key_exists('body', $opts)) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, (string) $opts['body']);
+    }
+    $raw = (string) curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $headerSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+    curl_close($ch);
+    return [
+        'code' => $code,
+        'headers' => substr($raw, 0, $headerSize),
+        'body' => substr($raw, $headerSize),
+    ];
+}
+
+function phase5(string $admin): void
+{
+    $web = rtrim(getenv('F149_WEB_BASE') ?: 'https://cerraduras.duckdns.org', '/');
+    $root = dirname(__DIR__);            // api/
+    $gateDir = getenv('VV_GATE_DIR') ?: '/root/viavalentia-gate';
+
+    // ── Gate inactivo o mal instalado ───────────────────────────────
+    check(is_dir($gateDir), 'F149: el gate está instalado en ' . $gateDir, $gateDir);
+    check(is_file($gateDir . '/.env'), 'F149: el gate tiene .env');
+
+    // ── Página sin sesión de gate ───────────────────────────────────
+    $anon = httpWeb('GET', $web . '/viavalentia');
+    check($anon['code'] === 200, 'F149: /viavalentia sin cookie responde la pantalla de patrón', 'HTTP ' . $anon['code']);
+    check(str_contains($anon['body'], '__gate/static'), 'F149: la pantalla carga los assets del gate');
+    check(!str_contains($anon['body'], 'vv-mode'), 'F149: sin gate no se sirve la página del plano');
+
+    // ── Puerto interno: no se puede saltar el gate ─────────────────
+    $fake = http('GET', '/viavalentia', ['headers' => ['X-Panel-Gate: 1', 'X-VV-Gate-Token: falso']]);
+    check($fake['code'] === 403, 'F149: :8080 con token falso → 403', 'HTTP ' . $fake['code']);
+    $none = http('GET', '/viavalentia');
+    check($none['code'] === 403, 'F149: :8080 sin token → 403', 'HTTP ' . $none['code']);
+
+    // ── Sesión del gate válida → página + map_session ──────────────
+    $issuer = $gateDir . '/bin/test-issue.js';
+    check(is_file($issuer), 'F149: existe el emisor de sesión de pruebas');
+    $vvSession = '';
+    if (is_file($issuer)) {
+        $vvSession = trim((string) shell_exec('node ' . escapeshellarg($issuer) . ' 2>/dev/null'));
+    }
+    check(strlen($vvSession) > 40, 'F149: se emite una sesión vv_session de prueba', 'len=' . strlen($vvSession));
+
+    $page = httpWeb('GET', $web . '/viavalentia', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
+    check($page['code'] === 200, 'F149: /viavalentia con sesión del gate → 200', 'HTTP ' . $page['code']);
+    check(str_contains($page['body'], 'vv-mode" content="standalone"'), 'F149: la página llega en modo standalone');
+    check((bool) preg_match('/frame-ancestors \'none\'/i', $page['headers']), 'F149: CSP frame-ancestors none');
+    check((bool) preg_match('/Set-Cookie:\s*map_session=[^;]+/i', $page['headers']), 'F149: emite la cookie map_session');
+    check((bool) preg_match('/Set-Cookie:\s*map_session=[^\r\n]*HttpOnly/i', $page['headers']), 'F149: map_session es HttpOnly');
+    check((bool) preg_match('/Set-Cookie:\s*map_session=[^\r\n]*SameSite=Strict/i', $page['headers']), 'F149: map_session es SameSite=Strict');
+
+    // Cookie de la sesión del plano.
+    $mapCookie = '';
+    if (preg_match('/Set-Cookie:\s*(map_session=[^;]+)/i', $page['headers'], $m)) {
+        $mapCookie = $m[1];
+    }
+    check($mapCookie !== '', 'F149: se captura la cookie map_session');
+    if ($mapCookie !== '') {
+        // ── API con map_session ──────────────────────────────────
+        $state = httpWeb('GET', $web . '/api/v1/map/state', ['headers' => ['Cookie: ' . $mapCookie]]);
+        check($state['code'] === 200, 'F149: /map/state con map_session → 200', 'HTTP ' . $state['code']);
+        $stateJson = json_decode($state['body'], true);
+        check((count($stateJson['rooms'] ?? []) === 60), 'F149: el plano ve las 60 salas', (string) count($stateJson['rooms'] ?? []));
+
+        $csrf = '';
+        if (preg_match('/name="vv-csrf" content="([^"]+)"/', $page['body'], $m)) {
+            $csrf = $m[1];
+        }
+        check(strlen($csrf) === 32, 'F149: la página expone el token CSRF');
+
+        $putBody = json_encode(['revision' => -1, 'changes' => []]);
+        $noCsrf = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
+            'headers' => ['Cookie: ' . $mapCookie, 'Content-Type: application/json'],
+            'body' => $putBody,
+        ]);
+        check($noCsrf['code'] === 403 && str_contains($noCsrf['body'], 'csrf_required'), 'F149: escritura sin X-CSRF → 403 csrf_required', 'HTTP ' . $noCsrf['code']);
+
+        $withCsrf = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
+            'headers' => ['Cookie: ' . $mapCookie, 'Content-Type: application/json', 'X-CSRF: ' . $csrf],
+            'body' => $putBody,
+        ]);
+        check($withCsrf['code'] !== 403, 'F149: con X-CSRF ya no es 403 de seguridad', 'HTTP ' . $withCsrf['code']);
+        check(!str_contains($withCsrf['body'], 'csrf_required'), 'F149: la petición pasa el CSRF');
+
+        // La misma cookie sirve para las acciones de sala (scopes mínimos).
+        $controls = httpWeb('GET', $web . '/api/v1/rooms/controls', ['headers' => ['Cookie: ' . $mapCookie]]);
+        check($controls['code'] === 200, 'F149: map_session puede leer el control de salas', 'HTTP ' . $controls['code']);
+    }
+
+    // ── Assets de la página ────────────────────────────────────────
+    $asset = httpWeb('GET', $web . '/viavalentia/js/main.js', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
+    check($asset['code'] === 200, 'F149: se sirve /viavalentia/js/main.js', 'HTTP ' . $asset['code']);
+    check(stripos($asset['headers'], 'javascript') !== false, 'F149: con content-type JavaScript');
+    $traversal = httpWeb('GET', $web . '/viavalentia/../../api/.env', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
+    check($traversal['code'] >= 400, 'F149: traversal de assets bloqueado', 'HTTP ' . $traversal['code']);
+
+    // ── Embebido en el panel ───────────────────────────────────────
+    $frameAnon = httpWeb('GET', $web . '/panel/map-frame');
+    check($frameAnon['code'] === 302, 'F149: /panel/map-frame sin sesión → 302 al login', 'HTTP ' . $frameAnon['code']);
+
+    $login = httpWeb('POST', $web . '/api/v1/crm/login', [
+        'headers' => ['Content-Type: application/json'],
+        'body' => json_encode(['username' => 'admin', 'password' => 'admin123']),
+    ]);
+    $crmCookie = '';
+    if (preg_match('/Set-Cookie:\s*(crm_session=[^;]+)/i', $login['headers'], $m)) {
+        $crmCookie = $m[1];
+    }
+    check($login['code'] === 200 && $crmCookie !== '', 'F149: login CRM del runner', 'HTTP ' . $login['code']);
+    if ($crmCookie !== '') {
+        $frame = httpWeb('GET', $web . '/panel/map-frame', ['headers' => ['Cookie: ' . $crmCookie]]);
+        check($frame['code'] === 200, 'F149: /panel/map-frame con CRM → 200', 'HTTP ' . $frame['code']);
+        check(str_contains($frame['body'], 'vv-mode" content="embed"'), 'F149: la página llega en modo embed');
+        check(!str_contains($frame['body'], '__gate/static'), 'F149: el embebido no muestra el patrón');
+        check((bool) preg_match('/frame-ancestors \'self\'/i', $frame['headers']), 'F149: CSP frame-ancestors self');
+    } else {
+        f('F149: no se pudo iniciar sesión CRM para el embebido');
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────
 switch ($phase) {
     case 1:
@@ -729,6 +867,9 @@ switch ($phase) {
         break;
     case 4:
         phase4($admin);
+        break;
+    case 5:
+        phase5($admin);
         break;
     default:
         f('F149: fase HTTP ' . $phase . ' no implementada todavía');

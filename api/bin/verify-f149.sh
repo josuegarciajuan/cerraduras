@@ -348,7 +348,62 @@ phase4() {
   history=$(mysql_q "SELECT COUNT(*) FROM map_assignment_history h JOIN map_layouts l ON l.id=h.layout_id WHERE l.code='viavalentia'")
   expect_eq "el layout real no acumula historial de pruebas" "0" "$history"
 }
-phase5() { not_implemented "FASE 5 (acceso: gate, /viavalentia y panel)"; }
+phase5() {
+  title "FASE 5 — Acceso: gate, /viavalentia y panel"
+
+  for t in MapSessionServiceTest ViaValentiaGateTokenTest; do
+    if out=$(cd "$API" && php "tests/Unit/${t}.php" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+      pass "unit ${t}"
+    else
+      fail "unit ${t}"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
+
+  # ── Servicio y puerto ──────────────────────────────────────────────
+  if systemctl is-active --quiet viavalentia-gate; then
+    pass "viavalentia-gate activo"
+  else
+    fail "viavalentia-gate no está activo"
+  fi
+
+  local listen
+  listen=$(ss -ltn 2>/dev/null | awk '$4 ~ /:8096$/ {print $4}')
+  if [ "$listen" = "127.0.0.1:8096" ]; then
+    pass "el gate escucha solo en loopback (127.0.0.1:8096)"
+  else
+    fail "el gate no escucha solo en loopback ($listen)"
+  fi
+
+  if ufw status 2>/dev/null | grep -q '8096'; then
+    fail "el cortafuegos expone el 8096"
+  else
+    pass "el cortafuegos no expone el 8096"
+  fi
+
+  # ── Comprobaciones HTTP + Playwright ───────────────────────────────
+  local http_out
+  if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=5 2>&1); then
+    pass "gate, sesión, CSRF, assets y embebido ($(printf '%s\n' "$http_out" | grep -c '^PASS') ok)"
+  else
+    fail "acceso de la fase 5"
+    printf '%s\n' "$http_out" | grep -E '^FAIL' | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  if ( cd "$E2E" && ./node_modules/.bin/playwright test access.spec.js >/tmp/f149-access.log 2>&1 ); then
+    pass "Playwright access.spec.js (patrón, standalone y embed)"
+  else
+    fail "Playwright access.spec.js"
+    tail -12 /tmp/f149-access.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Las rutas existentes no cambian ────────────────────────────────
+  local code
+  code=$(http_code "https://cerraduras.duckdns.org/panel/login")
+  expect_eq "el login del panel sigue disponible" "200" "$code"
+  code=$(http_code "$API_BASE/api/v1/health")
+  expect_eq "la API sigue sana" "200" "$code"
+}
 phase6() { not_implemented "FASE 6 (maqueta 3D estática)"; }
 phase7() { not_implemented "FASE 7 (estado en vivo en 3D)"; }
 phase8() { not_implemented "FASE 8 (interacción y control)"; }

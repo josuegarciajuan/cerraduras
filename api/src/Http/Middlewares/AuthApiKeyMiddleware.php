@@ -57,6 +57,13 @@ final class AuthApiKeyMiddleware implements Middleware
             return $next($request);
         }
 
+        // Priority 1b: sesión propia del plano (F149, tras el gate de patrón).
+        $mapClient = $this->tryMapSession($request);
+        if ($mapClient !== null) {
+            $request->withAttr('api_client', $mapClient);
+            return $next($request);
+        }
+
         // Priority 2: dashboard LAN cookie (F127, limited scopes).
         $dashboardClient = $this->tryDashboardSession($request);
         if ($dashboardClient !== null) {
@@ -98,6 +105,46 @@ final class AuthApiKeyMiddleware implements Middleware
 
         $request->withAttr('api_client', $client);
         return $next($request);
+    }
+
+    /**
+     * F149 / RF-582: sesión del plano (`map_session`), emitida tras el gate de
+     * patrón. Scopes mínimos; nunca `locks:override`.
+     *
+     * @return ApiClient|null
+     */
+    private function tryMapSession(Request $request): ?ApiClient
+    {
+        $raw = $request->cookie('map_session');
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        try {
+            $session = new \App\Domain\HotelMap\MapSessionService();
+        } catch (\Throwable $e) {
+            // Sin secreto configurado la cookie no puede validarse: no autentica.
+            return null;
+        }
+        $claims = $session->validate($raw);
+        if ($claims === null) {
+            return null;
+        }
+        $request->withAttr('map_session', $claims);
+
+        return new ApiClient(
+            0,
+            'MAP-VIEW',
+            'MAP',
+            [
+                'map:read',
+                'map:write',
+                'rooms:read',
+                'switches:write',
+                'locks:open',
+            ],
+            null,
+            true
+        );
     }
 
     /**
