@@ -91,15 +91,26 @@ php api/bin/hotel-camera-sync.php            # todas
 php api/bin/hotel-camera-sync.php --camera=1
 ```
 
-## 6. Ficheros y borrado
+## 6. Ficheros y retención
 
 ```text
 api/data/hotel-cameras/<camera_id>/<YYYYMMDD>/<clip_id>.mp4
 api/data/hotel-cameras/<camera_id>/<YYYYMMDD>/<clip_id>.poster.jpg
 ```
 
-**No hay retención automática.** Los clips se borran desde el reproductor del
-panel o con:
+**Retención automática: 24 h.** El timer `cerraduras-video-retention.timer`
+ejecuta cada hora `api/bin/video-retention.php --hours=24`, que purga las
+grabaciones terminadas más antiguas de un día en las tres familias (almacén,
+timbre y hotel), borra MP4 + póster y barre huérfanos dentro de
+`data/cameras` y `data/hotel-cameras`.
+
+- Los clips del hotel se marcan `DELETED` (se conserva la fila de auditoría).
+- El desfase máximo real es de ~25 h porque el barrido es horario.
+- `video.retention_hours` en `system_settings` ajusta las horas; `0` desactiva.
+- Ensayo sin borrar: `php api/bin/video-retention.php --dry-run`.
+- Ajuste puntual: `php api/bin/video-retention.php --hours=48 --dry-run`.
+
+El borrado manual desde el panel sigue disponible:
 
 ```bash
 curl -X DELETE -H "X-Api-Key: $ADMIN_KEY" \
