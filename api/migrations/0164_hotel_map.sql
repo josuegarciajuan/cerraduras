@@ -68,12 +68,11 @@ CREATE TABLE IF NOT EXISTS `map_slot_assignments` (
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT `fk_map_slot_camera`
         FOREIGN KEY (`hotel_camera_id`) REFERENCES `hotel_cameras` (`id`)
-        ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT `chk_map_slot_kind`
-        CHECK (
-            (`kind` = 'ROOM'   AND `room_id` IS NOT NULL AND `hotel_camera_id` IS NULL)
-         OR (`kind` = 'CAMERA' AND `hotel_camera_id` IS NOT NULL AND `room_id` IS NULL)
-        )
+        ON DELETE CASCADE ON UPDATE CASCADE
+    -- La coherencia kind↔id (ROOM exige room_id y CAMERA exige hotel_camera_id)
+    -- se valida en MapAssignmentService: MariaDB no permite un CHECK sobre
+    -- columnas con clave foránea (error 1901). Los UNIQUE de arriba impiden
+    -- que una sala o cámara esté en dos posiciones.
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ─────────────────────────────────────────────────────────────────────

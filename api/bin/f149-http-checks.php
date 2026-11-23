@@ -198,12 +198,12 @@ function phase1(string $admin): void
     check($marked, 'F149: analytics/rooms marca kpi_eligible=false');
 
     $ov = http('GET', '/api/v1/analytics/overview?days=7', ['key' => $admin]);
-    $oc = $ov['json']['counts'] ?? [];
+    $oc = $ov['json']['kpis'] ?? [];
     check(array_key_exists('rooms_no_devices', $oc) && (int) $oc['rooms_no_devices'] >= 1, 'F149: overview cuenta las salas sin dispositivos');
     check(isset($oc['rooms_total']), 'F149: overview mantiene rooms_total');
 
     // Panel: campo de planta y KPI propio.
-    $root = dirname(__DIR__, 2);
+    $root = dirname(__DIR__); // api/
     $panelIndex = (string) file_get_contents($root . '/public/panel/index.html');
     $panelJs = (string) file_get_contents($root . '/public/panel/assets/panel-v2.js');
     check(str_contains($panelIndex, 'id="rmf_floor"'), 'F149: el formulario de sala tiene «Planta»');
@@ -233,6 +233,15 @@ function phase1(string $admin): void
         }
         $pdo->prepare('DELETE FROM rooms WHERE id = :id')->execute([':id' => $roomId]);
         $pdo->commit();
+        // Cualquier residuo de corridas previas (incluidas salas que sí se crearon).
+        foreach (['T149-A', 'T149-NEG', 'T149-TXT'] as $code) {
+            $stmt = $pdo->prepare('SELECT id FROM rooms WHERE code = :c');
+            $stmt->execute([':c' => $code]);
+            $rid = (int) ($stmt->fetchColumn() ?: 0);
+            if ($rid > 0) {
+                try { $pdo->prepare('DELETE FROM rooms WHERE id = :id')->execute([':id' => $rid]); } catch (\Throwable $e) {}
+            }
+        }
         $left = (int) $pdo->query('SELECT COUNT(*) FROM rooms WHERE code IN ("T149-A","T149-NEG","T149-TXT")')->fetchColumn();
         check($left === 0, 'F149: sala sintética purgada', 'quedan ' . $left);
     }

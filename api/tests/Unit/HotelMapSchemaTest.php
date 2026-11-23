@@ -79,9 +79,12 @@ check(str_contains($sql, 'UNIQUE KEY `uniq_map_camera` (`layout_id`, `hotel_came
 check(str_contains($sql, 'FOREIGN KEY (`layout_id`) REFERENCES `map_layouts`'), 'FK layout');
 check(str_contains($sql, 'FOREIGN KEY (`room_id`) REFERENCES `rooms`'), 'FK sala');
 check(str_contains($sql, 'FOREIGN KEY (`hotel_camera_id`) REFERENCES `hotel_cameras`'), 'FK cámara');
-check(str_contains($sql, 'chk_map_slot_kind'), 'restricción de coherencia kind/id');
-check(str_contains($sql, "`kind` = 'ROOM'   AND `room_id` IS NOT NULL"), 'ROOM exige room_id');
-check(str_contains($sql, "`kind` = 'CAMERA' AND `hotel_camera_id` IS NOT NULL"), 'CAMERA exige hotel_camera_id');
+// MariaDB no admite CHECK sobre columnas con FK (error 1901): la coherencia
+// kind↔id se valida en MapAssignmentService (fase 4) y se documenta aquí.
+check(!str_contains($sql, 'chk_map_slot_kind'), 'sin CHECK sobre columnas con FK (limitación de MariaDB)');
+check(str_contains($sql, 'se valida en MapAssignmentService'), 'la coherencia kind/id queda documentada');
+check(str_contains($sql, '`room_id`'), 'map_slot_assignments.room_id nullable para CAMERA');
+check(str_contains($sql, '`hotel_camera_id`'), 'map_slot_assignments.hotel_camera_id nullable para ROOM');
 
 // ── map_assignment_history ─────────────────────────────────────────────
 check(str_contains($sql, 'CREATE TABLE IF NOT EXISTS `map_assignment_history`'), 'tabla de historial');

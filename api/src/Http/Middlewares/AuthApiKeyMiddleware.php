@@ -237,7 +237,6 @@ final class AuthApiKeyMiddleware implements Middleware
                     'worker-roles:read',
                     'rooms:read',
                     'keys:read', 'keys:write',
-                    'map:read',
                 ];
             default:
                 return [];

@@ -108,7 +108,8 @@ final class RoomController
         if ($floor !== null && !is_int($floor) && !is_string($floor)) {
             throw new BadRequestException('floor must be an integer between 0 and 99');
         }
-        $room = $this->rooms->create($code, $rtId, $sim, $notes, $floor === null ? null : (int) $floor);
+        // Se pasa el valor sin convertir: RoomService valida y normaliza (422).
+        $room = $this->rooms->create($code, $rtId, $sim, $notes, $floor);
         return Response::json(201, $room->toArray());
     }
 
