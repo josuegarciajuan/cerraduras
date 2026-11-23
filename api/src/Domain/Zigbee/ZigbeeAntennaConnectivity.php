@@ -22,10 +22,16 @@ final class ZigbeeAntennaConnectivity
     public const ONLINE = 'online';
 
     private int $staleSeconds;
+    /** Umbral para ingestas antiguas que aún no publican `heartbeat_at`. */
+    private int $legacyStaleSeconds;
 
-    public function __construct(?int $staleSeconds = null)
+    public function __construct(?int $staleSeconds = null, ?int $legacyStaleSeconds = null)
     {
+        // F150.1: el latido del proceso llega cada 15 s; 45 s da tres latidos de
+        // margen. El umbral antiguo (180 s) se conserva para ficheros sin latido.
         $this->staleSeconds = $staleSeconds
+            ?? max(15, (int) (Config::get('ZIGBEE_ANTENNA_HEARTBEAT_STALE_SECONDS', '45') ?? 45));
+        $this->legacyStaleSeconds = $legacyStaleSeconds
             ?? max(30, (int) (Config::get('ZIGBEE_ANTENNA_STALE_SECONDS', '180') ?? 180));
     }
 
@@ -72,6 +78,10 @@ final class ZigbeeAntennaConnectivity
             'ingress_connected' => (bool) ($ingress['connected'] ?? false),
             'unit_active' => $unitActive,
             'last_seen_at' => null,
+            'last_traffic_at' => null,
+            'heartbeat_at' => null,
+            'heartbeat_age_seconds' => null,
+            'traffic_age_seconds' => null,
             'age_seconds' => null,
             'checked_at' => gmdate('Y-m-d\TH:i:s\Z', $now),
         ];
@@ -81,13 +91,22 @@ final class ZigbeeAntennaConnectivity
             $payload['coordinator_matches'] = strcasecmp($expected, (string) $payload['coordinator_ieee']) === 0;
         }
 
-        $lastSeen = $this->latest([
+        // Tráfico real (solo informativo): una antena sin dispositivos puede no
+        // publicar nada en horas y sigue estando perfectamente conectada.
+        $lastTraffic = $this->latest([
             $ingress['last_received_at'] ?? null,
-            $bridge['updated_at'] ?? null,
             $bridge['state_at'] ?? null,
         ]);
-        $payload['last_seen_at'] = $lastSeen;
-        $payload['age_seconds'] = $this->ageSeconds($lastSeen, $now);
+        $payload['last_seen_at'] = $lastTraffic;
+        $payload['last_traffic_at'] = $lastTraffic;
+        $payload['traffic_age_seconds'] = $this->ageSeconds($lastTraffic, $now);
+
+        // Salud del proceso: latido si existe; si no, el volcado de estado.
+        $heartbeatAt = $ingress['heartbeat_at'] ?? null;
+        $processAt = $heartbeatAt ?? ($ingress['updated_at'] ?? null);
+        $payload['heartbeat_at'] = $heartbeatAt;
+        $payload['heartbeat_age_seconds'] = $this->ageSeconds($processAt, $now);
+        $payload['age_seconds'] = $payload['heartbeat_age_seconds'];
 
         if (!$enabled) {
             return array_merge($payload, [
@@ -110,8 +129,9 @@ final class ZigbeeAntennaConnectivity
                 'detail' => 'La antena no ha reportado estado todavía',
             ]);
         }
-        $ingressAge = $this->ageSeconds($ingress['updated_at'] ?? null, $now);
-        if ($ingressAge === null || $ingressAge > $this->staleSeconds) {
+        $threshold = $heartbeatAt !== null ? $this->staleSeconds : $this->legacyStaleSeconds;
+        $ingressAge = $payload['heartbeat_age_seconds'];
+        if ($ingressAge === null || $ingressAge > $threshold) {
             return array_merge($payload, [
                 'state' => 'ingress_stale',
                 'reason' => 'ingress_stale',

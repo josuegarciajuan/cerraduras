@@ -109,5 +109,20 @@ foreach (['verify_state', 'source_cleanup_state', 'verified_at', 'joined_at', 'i
 check('tabla de eventos', str_contains($sql, 'zigbee_pack_transfer_events'));
 check('events JSONL del ingress', is_file($root . '/bin/zigbee-ingress/bridge-watch.js'));
 
+// ── F150.1 latido de la ingesta ───────────────────────────────────────────
+$ingressJs = (string) file_get_contents($root . '/bin/zigbee-ingress/index.js');
+$ingressModule = (string) file_get_contents($root . '/bin/zigbee-ingress/ingress.js');
+$policy = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeeAntennaConnectivity.php');
+check('latido configurable por entorno', str_contains($ingressJs, 'ZIGBEE_INGRESS_HEARTBEAT_SECONDS'));
+check('el latido usa setInterval', str_contains($ingressJs, 'setInterval('));
+check('el latido se cancela al parar', str_contains($ingressJs, 'clearInterval(heartbeatTimer)'));
+check('el snapshot publica heartbeat_at', str_contains($ingressModule, 'heartbeat_at: nowIso(now)'));
+check('el snapshot publica uptime_s', str_contains($ingressModule, 'uptime_s:'));
+check('flush fuerza el volcado', str_contains($ingressModule, 'flush: emit'));
+check('los cambios de conexión vuelcan estado', str_contains($ingressJs, 'ingress.flush()'));
+check('umbral de latido configurable', str_contains($policy, 'ZIGBEE_ANTENNA_HEARTBEAT_STALE_SECONDS'));
+check('compatibilidad sin latido', str_contains($policy, '$legacyStaleSeconds'));
+check('el tráfico no decide la salud', str_contains($policy, 'traffic_age_seconds'));
+
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

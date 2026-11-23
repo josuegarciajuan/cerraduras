@@ -44,6 +44,7 @@ function createIngress(options) {
   const onStatus = typeof options.onStatus === 'function' ? options.onStatus : () => {};
   const topicFilter = typeof options.topicFilter === 'function' ? options.topicFilter : () => true;
 
+  const startedAt = clock();
   let seq = 0;
   // F108/RF-239: el total histórico solo se reconcilia al arrancar/reconectar.
   // El camino crítico usa pendingStats().
@@ -69,7 +70,8 @@ function createIngress(options) {
   }
 
   function snapshot() {
-    const current = spool.pendingStats(spoolDir, clock());
+    const now = clock();
+    const current = spool.pendingStats(spoolDir, now);
     return {
       ...counters,
       stats_mode: 'pending',
@@ -81,7 +83,12 @@ function createIngress(options) {
       total_bytes: totals.total_bytes,
       oldest_pending_age_seconds: current.oldest_pending_age_seconds,
       disk_free_bytes: spool.diskFreeBytes(spoolDir),
-      updated_at: nowIso(clock()),
+      // F150.1: `updated_at` es el último volcado del estado, no el último
+      // mensaje. El latido del proceso lo mantiene fresco aunque la antena no
+      // tenga dispositivos y no publique nada.
+      updated_at: nowIso(now),
+      heartbeat_at: nowIso(now),
+      uptime_s: Math.max(0, Math.round((now.getTime() - startedAt.getTime()) / 1000)),
     };
   }
 
@@ -190,7 +197,8 @@ function createIngress(options) {
     }
   }
 
-  return { handle, stats: snapshot, reconcile, limits, spoolDir };
+  // `flush` fuerza un volcado del estado (latido y cambios de conexión).
+  return { handle, stats: snapshot, flush: emit, reconcile, limits, spoolDir };
 }
 
 module.exports = { createIngress, MAX_PAYLOAD_BYTES };
