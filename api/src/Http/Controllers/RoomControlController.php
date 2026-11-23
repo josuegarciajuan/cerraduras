@@ -74,6 +74,16 @@ final class RoomControlController
         ]);
     }
 
+    /**
+     * F148: light-only snapshot for the panel room listing. Cheap, read-only
+     * and local (no MQTT/network calls); the panel polls it to reflect changes
+     * made from outside the panel.
+     */
+    public function lightStates(Request $request): Response
+    {
+        return Response::json(200, $this->status->lightStates());
+    }
+
     public function status(Request $request): Response
     {
         $roomId = $this->resolveRoomId($request);

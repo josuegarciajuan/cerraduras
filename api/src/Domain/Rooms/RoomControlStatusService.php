@@ -108,11 +108,10 @@ final class RoomControlStatusService
                         || $doorAge === null
                         || $doorAge > $doorStaleSeconds,
                 ],
-                'light'        => [
-                    'installed' => (int) ($r['light_installed'] ?? 0) > 0,
-                    'state'     => $this->normalizeSwitchState($lightMeta['switch_state'] ?? null),
-                    'state_at'  => $lightMeta['switch_state_at'] ?? null,
-                ],
+                'light'        => array_merge(
+                    ['installed' => (int) ($r['light_installed'] ?? 0) > 0],
+                    $this->lightViewFromMeta($lightMeta)
+                ),
                 'anomalies_open' => (int) ($r['anomalies_open'] ?? 0),
                 'capabilities' => [
                     'light'  => (int) ($r['light_installed'] ?? 0) > 0,
@@ -375,31 +374,76 @@ final class RoomControlStatusService
                 continue;
             }
             $meta = $this->decodeJson($d['meta_json'] ?? null);
-            $state = $this->normalizeSwitchState($meta['switch_state'] ?? null);
-            $lastCommand = strtoupper((string) ($meta['last_command'] ?? ''));
-            $pending = in_array($lastCommand, ['ON', 'OFF'], true) && $lastCommand !== $state;
-            return [
-                'installed' => true,
-                'device_id' => (int) $d['id'],
-                'transport' => $d['transport'] !== null ? (string) $d['transport'] : null,
-                'state' => $state,
-                'state_at' => $meta['switch_state_at'] ?? null,
-                'last_command' => in_array($lastCommand, ['ON', 'OFF'], true) ? $lastCommand : null,
-                'commanded_at' => $meta['commanded_at'] ?? null,
-                'pending_confirmation' => $pending,
-                'confirmed' => in_array($state, ['ON', 'OFF'], true),
-                'unreachable' => ($meta['switch_unreachable'] ?? false) === true,
-                'last_error' => $meta['last_error'] ?? null,
-                'last_error_at' => $meta['last_error_at'] ?? null,
-            ];
+            return array_merge(
+                [
+                    'installed' => true,
+                    'device_id' => (int) $d['id'],
+                    'transport' => $d['transport'] !== null ? (string) $d['transport'] : null,
+                ],
+                $this->lightViewFromMeta($meta)
+            );
         }
+        return array_merge(
+            ['installed' => false, 'device_id' => null, 'transport' => null],
+            $this->lightViewFromMeta([])
+        );
+    }
+
+    /**
+     * Switch view fields derived from the device metadata. Shared by the room
+     * listing, the single-room status and the light-only poll used by the panel.
+     *
+     * @param array<string,mixed> $meta
+     * @return array<string,mixed>
+     */
+    private function lightViewFromMeta(array $meta): array
+    {
+        $state = $this->normalizeSwitchState($meta['switch_state'] ?? null);
+        $lastCommand = strtoupper((string) ($meta['last_command'] ?? ''));
+        $hasCommand = in_array($lastCommand, ['ON', 'OFF'], true);
         return [
-            'installed' => false, 'device_id' => null, 'transport' => null,
-            'state' => 'UNKNOWN', 'state_at' => null, 'last_command' => null,
-            'commanded_at' => null, 'pending_confirmation' => false,
-            'confirmed' => false, 'unreachable' => false,
-            'last_error' => null, 'last_error_at' => null,
+            'state' => $state,
+            'state_at' => $meta['switch_state_at'] ?? null,
+            'last_command' => $hasCommand ? $lastCommand : null,
+            'commanded_at' => $meta['commanded_at'] ?? null,
+            'pending_confirmation' => $hasCommand && $lastCommand !== $state,
+            'confirmed' => in_array($state, ['ON', 'OFF'], true),
+            'unreachable' => ($meta['switch_unreachable'] ?? false) === true,
+            'last_error' => $meta['last_error'] ?? null,
+            'last_error_at' => $meta['last_error_at'] ?? null,
         ];
+    }
+
+    /**
+     * Light-only snapshot for every room (F148).
+     *
+     * Cheap single query used by the panel room listing to keep the light
+     * indicator in sync when the bulb is switched from outside the panel.
+     *
+     * @return array{items:list<array<string,mixed>>,server_ts:string}
+     */
+    public function lightStates(): array
+    {
+        $rows = $this->rows(
+            "SELECT r.id AS room_id,
+                    (SELECT COUNT(*) FROM devices d
+                      WHERE d.pack_id = r.pack_id AND d.kind = 'SWITCH') AS installed,
+                    (SELECT d.meta_json FROM devices d
+                      WHERE d.pack_id = r.pack_id AND d.kind = 'SWITCH'
+                      ORDER BY d.id LIMIT 1) AS light_meta
+             FROM rooms r
+             ORDER BY r.id ASC"
+        );
+        $items = [];
+        foreach ($rows as $r) {
+            $installed = (int) ($r['installed'] ?? 0) > 0;
+            $meta = $installed ? $this->decodeJson($r['light_meta'] ?? null) : [];
+            $items[] = array_merge(
+                ['room_id' => (int) $r['room_id'], 'installed' => $installed],
+                $this->lightViewFromMeta($meta)
+            );
+        }
+        return ['items' => $items, 'server_ts' => Clock::nowIsoUtcMillis()];
     }
 
     /** @param list<array<string,mixed>> $devices */

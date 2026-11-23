@@ -28215,3 +28215,42 @@ asignación.
 - `Packs` muestra la antena, el estado parcial y el botón `📡 Antena`.
 - El modal de cambio sigue las fases elegir → aviso → progreso → resultado, con
   "Reintentar los que faltan".
+
+---
+
+# Fase 148 — Indicador de luz en el listado de habitaciones
+
+## Problema
+
+La columna **Luz** del listado usaba `F.badge('online'|'offline', 'ON'|'OFF')`.
+`online` y `offline` no existen en el catálogo `STATUS` de `format.js`, así que
+ambos caían al valor por defecto (gris): encendida y apagada eran
+visualmente idénticas. El botón de acción era un `💡` neutro y, tras pulsarlo,
+la única recarga ocurría antes de que llegase la confirmación por push.
+
+## Diseño
+
+- `RoomControlStatusService::lightViewFromMeta()` es la única derivación del
+  bloque de luz (`state`, `state_at`, `last_command`, `commanded_at`,
+  `pending_confirmation`, `confirmed`, `unreachable`, `last_error`). La usan
+  `controls()`, `lightState()` y el nuevo `lightStates()`.
+- `GET /api/v1/rooms/light-states` devuelve la foto de luz de todas las salas
+  en **una** consulta (pack → dispositivo `SWITCH` → `meta_json`). Es lectura
+  local: no publica MQTT ni consulta dispositivos.
+- El panel mantiene `lightView` **fuera** del estado reactivo de Alpine. El
+  poller (4 s, solo con la página de habitaciones visible) compara firmas y
+  parchea la celda afectada (`class`, `title`, `aria-label`, `aria-pressed`,
+  `disabled`). Así una bombilla que cambia desde fuera no provoca un
+  `x-html` completo: no se pierde el foco de la búsqueda ni salta el scroll.
+- Al pulsar el indicador se aplica un estado optimista (`pending_confirmation`)
+  y después se revalida con el servidor en 0 s, 1,8 s y 5 s.
+- `loadRoomControlsV2()` firma el payload y evita reasignar `roomControls` si
+  nada cambió; el refresco de 20 s ya no re-renderiza la tabla en vacío.
+- El color/forma es la señal principal (encendida = amarillo con halo, apagada
+  = gris mate, sin datos = borde discontinuo); el icono y el texto accesible
+  acompañan para no depender solo del color.
+
+## Límites
+
+- Sin migración, sin Tuya, sin pollers de sistema y sin cambios en la
+  calibración del radar, la ocupación o las reglas de luz de F137/F138.

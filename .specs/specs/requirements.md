@@ -15108,3 +15108,35 @@ smoke funcional con credencial, participantes, movimiento, vacío y reentrada.
 - RF-565. `zigbee-pack-status` permite revisar sin escribir: BD ↔ mapas ↔ broker.
 - RF-566. Todo el módulo es Zigbee2MQTT local, sin Tuya, sin pollers y sin
   cambios en la lógica de cerradura, QR, ocupación o luz.
+
+---
+
+# Fase 148 — Indicador de luz en el listado de habitaciones (RF-567…RF-570)
+
+## Contexto
+
+`/panel → Habitaciones` permite encender y apagar la luz de cada sala. La
+columna usaba un badge con los estados `ON`/`OFF` que no existían en el catálogo
+visual, así que encendida y apagada se pintaban iguales (gris) y el operador no
+sabía si la orden había surtido efecto. Además, un cambio hecho desde fuera del
+panel (pulsador físico, Zigbee2MQTT, otra pestaña) tardaba hasta 20 s en
+reflejarse.
+
+## Requisitos
+
+- RF-567. La columna **Luz** muestra un indicador inequívoco por icono y color:
+  encendida (bombilla amarilla con halo), apagada (bombilla gris mate), sin
+  datos (borde discontinuo) y sin luz instalada (`—`). El texto no es la única
+  señal: color, relleno y forma cambian por estado.
+- RF-568. Una orden enviada pero no confirmada por el dispositivo se muestra
+  como **pendiente** (marca de reloj) hasta que llega el push de Zigbee2MQTT.
+  Un dispositivo marcado inalcanzable se muestra con aviso y su motivo en el
+  `title`/`aria-label`.
+- RF-569. El propio indicador es el control: pulsarlo enciende o apaga la luz
+  de esa habitación, con `aria-pressed` y `aria-label` que describen el estado
+  actual y la acción resultante.
+- RF-570. El listado se actualiza solo cuando la luz cambia por cualquier vía
+  (pulsador físico, Zigbee2MQTT, otra sesión del panel), en segundos y sin
+  recargar la página: la celda se refresca sin re-renderizar la tabla y sin
+  perder el foco de la búsqueda. Sin polling a Tuya ni llamadas de red a los
+  dispositivos: solo lectura local de la BD.

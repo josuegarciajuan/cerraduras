@@ -276,6 +276,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F142.4 Veredicto único de zona calibrada** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: 3 DP9 frescas deciden por mediana estricta; distancia visible exterior nunca muestra «TE DETECTA»; croquis y banner comparten veredicto; gracia interior y caducidad protegidas; sin migración ni Tuya** |
 | **F145 Sensores por pack HOTEL1/2/3 (puerta y presencia)** | **`DoorSensorProvisioningTest` + `PresenceProvisioningTest` + `DeviceIntegrationStatusTest`** | **Implementado: `bin/provision-door.php` (alta/movimiento con dry-run y `--move`), `bin/radar-provision.php` (`--move`/`--friendly`, herencia de `mqtt_profile`, `transport` en el alta), `publish-request.js` (permit_join/rename confirmados), estado de integración por canal MQTT y cuarentena reciente, runner con sala de radar dinámica. Puertas: HOTEL1 `0x983268fffe99107b` (movido), HOTEL2 `0x403802fffe02f33d`, HOTEL3 `0xc09b9efffef2e5f1`. Radares `wz-m100`: HOTEL1 `0xa4c1388a2b7269af` (movido desde DEVELOPMENTROOM), HOTEL2 `0xa4c1389fb9b6362c`, HOTEL3 `0xa4c138a8ac9af583`, los tres en la antena de oficina con perfil `dev`. Polaridad de puerta y calibración de radar pendientes en `/sensores` tras el montaje** |
 | **F147 Servidores y antenas Zigbee + vinculación de packs** | **units F147 + BLOCK 111** | **Implementado: `zigbee_servers`/`zigbee_antennas`, `device_packs.antenna_id` + `pending_antenna_id` + `antenna_state`, `devices.antenna_id` y transferencias por dispositivo; seed de `hotel`/`hotel-1` (prod, coordinador `0xf044d3fffe487a3c`) y `oficina`/`oficina-1` (dev, `0xf044d3fffe47dae4`); asignación PACK_ZIGBEE→hotel-1 y HOTEL1/2/3/DEVELOPMENT→oficina-1; `zigbee-antenna-seed/sync`, `zigbee-pack-status`, `zigbee-pack-transfer`; modal «Cambiar de antena» con aviso, progreso, parcial y reintento solo de faltantes; health y estado de integración por antena; mapa v2 vacío; sin Tuya ni pollers** |
+| **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -1242,6 +1243,36 @@ para Tuya cloud.
   `PACK_ZIGBEE` / `oficina-1` en banco; los tres dispositivos del pack siguen
   en `hotel-1`; pipeline dev `ok`.
 - **Sin migración, sin Tuya y sin pollers.**
+
+### F148 — Indicador de luz en el listado de habitaciones (RF-567…RF-570)
+
+- **Motivo**: en `/panel → Habitaciones` la columna **Luz** usaba
+  `F.badge('online'|'offline', 'ON'|'OFF')`; `online`/`offline` no existen en el
+  catálogo `STATUS` de `format.js`, así que ambos estados caían al gris por
+  defecto y encendida/apagada se veían igual. El `💡` de acciones era neutro y
+  la recarga tras la orden ocurría antes de la confirmación por push.
+- **UI**: la celda es el propio control. Encendida = bombilla amarilla con halo;
+  apagada = bombilla gris mate; sin datos = borde discontinuo; sin luz = `—`.
+  La orden sin confirmar añade `⏳`; un switch inalcanzable añade aviso y el
+  motivo en `title`/`aria-label`. `aria-pressed`/`aria-label` describen estado y
+  acción. Desaparece el `💡` duplicado de acciones.
+- **Actualización sola**: `GET /api/v1/rooms/light-states` (scope `rooms:read`,
+  una consulta local, ruta estática antes de `/rooms/{id}`) devuelve la luz de
+  todas las salas. El panel la consulta cada 4 s solo con la pestaña visible y
+  en la página de habitaciones, compara firmas y parchea únicamente la celda
+  (`class`/`title`/`aria-*`/`disabled`); nunca re-renderiza la tabla.
+- **Estado fuera de Alpine**: `lightView` vive fuera del estado reactivo para no
+  disparar `x-html`; `loadRoomControlsV2()` firma el payload y evita reasignar
+  `roomControls` si nada cambió (el refresco de 20 s ya no roba el foco).
+- **Optimista**: al pulsar se muestra `pending_confirmation` al instante y se
+  revalida con el servidor a 0 s, 1,8 s y 5 s; si la orden falla vuelve al
+  último estado conocido.
+- **Servicio**: `lightViewFromMeta()` centraliza `state`, `state_at`,
+  `last_command`, `commanded_at`, `pending_confirmation`, `confirmed`,
+  `unreachable`, `last_error`; `controls()` añade esos campos de forma aditiva.
+- **Sin migración, sin Tuya y sin pollers de sistema.**
+- **Verificación**: `php api/tests/Unit/RoomControlTest.php` (26),
+  `PanelV2UiTest`, `F127ApiUnificationTest`, `DashboardSessionTest`, `PanelV21Test`.
 
 ## Operaciones
 

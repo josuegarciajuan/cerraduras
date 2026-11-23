@@ -12,6 +12,32 @@
   var C = window.PanelCharts;
   var AI = window.AnomalyInfo || { catalog: {}, info: function () { return { title: '', desc: '', action: '' }; }, title: function (x) { return x; }, severityLabel: function (x) { return x; }, stateLabel: function (x) { return x; }, cell: function (x) { return x; } };
 
+  /* ── F148 — luz del listado de habitaciones ─────────────────────────
+     `lightView` guarda la última foto de la luz por sala. Vive fuera del
+     estado reactivo de Alpine a propósito: el poller actualiza este cache y
+     parchea solo las celdas afectadas, así una bombilla que cambia desde
+     fuera no re-renderiza toda la página ni roba el foco.            */
+  var LIGHT_POLL_MS = 4000;
+  var lightView = {};
+
+  function lightSnapshot(light) {
+    var l = light || {};
+    var snap = {
+      installed: !!l.installed,
+      state: l.state === 'ON' || l.state === 'OFF' ? l.state : 'UNKNOWN',
+      state_at: l.state_at || null,
+      last_command: l.last_command || null,
+      commanded_at: l.commanded_at || null,
+      pending_confirmation: !!l.pending_confirmation,
+      confirmed: !!l.confirmed,
+      unreachable: !!l.unreachable,
+      last_error: l.last_error || null,
+      last_error_at: l.last_error_at || null
+    };
+    snap._sig = JSON.stringify(snap);
+    return snap;
+  }
+
   var TITLES = {
     db: ['Dashboard', 'Resumen operativo en tiempo real'],
     ro: ['Habitaciones', 'Estado, ocupación y actividad por sala'],
@@ -413,20 +439,117 @@
 
     // F126 — resumen remoto por sala para el listado y los botones.
     o.loadRoomControlsV2 = async function () {
+      var changed = [];
       try {
         var d = await this.api('/api/v1/rooms/controls');
-        this.roomControlsList = (d && d.items) || [];
+        var list = (d && d.items) || [];
         var map = {};
-        for (var i = 0; i < this.roomControlsList.length; i++) {
-          map[this.roomControlsList[i].room_id] = this.roomControlsList[i];
+        for (var i = 0; i < list.length; i++) {
+          var item = list[i];
+          map[item.room_id] = item;
+          // F148: el dato del servidor manda y refresca el cache del poller.
+          var snap = lightSnapshot(item.light);
+          var prev = lightView[item.room_id];
+          lightView[item.room_id] = snap;
+          if (prev && prev._sig !== snap._sig) changed.push(item.room_id);
         }
-        this.roomControls = map;
+        // F148: si nada cambió, no se reasigna el estado (evita un re-render
+        // completo de la página cada 20 s que robaría el foco de la búsqueda).
+        var sig = JSON.stringify(list);
+        if (sig !== this._roomControlsSig) {
+          this._roomControlsSig = sig;
+          this.roomControlsList = list;
+          this.roomControls = map;
+        }
       } catch (e) {
         this.roomControlsList = [];
         this.roomControls = {};
+        this._roomControlsSig = null;
       }
+      var that = this;
+      changed.forEach(function (id) { that.patchLightCell(id, lightView[id]); });
     };
     o.roomControl = function (id) { return this.roomControls ? this.roomControls[id] : null; };
+
+    /* ── F148 — indicador de luz ─────────────────────────────────────── */
+    o.roomLightView = function (id) {
+      if (lightView[id]) return lightView[id];
+      var s = this.roomStatus;
+      if (s && s.light && s.room && Number(s.room.id) === Number(id)) return lightSnapshot(s.light);
+      var c = this.roomControl(id);
+      return lightSnapshot(c && c.light);
+    };
+    o.lightChipClass = function (light) {
+      if (!light || !light.installed) return 'light-chip lc-none';
+      var cls = 'light-chip lc-' + (light.state === 'ON' ? 'on' : (light.state === 'OFF' ? 'off' : 'unk'));
+      if (light.pending_confirmation) cls += ' is-pending';
+      if (light.unreachable) cls += ' is-unreachable';
+      return cls;
+    };
+    o.lightChipTitle = function (light) {
+      if (!light || !light.installed) return 'Sin luz instalada';
+      var parts = [light.state === 'ON' ? 'Luz encendida' : (light.state === 'OFF' ? 'Luz apagada' : 'Luz sin datos')];
+      if (light.pending_confirmation && light.last_command) {
+        parts.push('orden ' + light.last_command + ' enviada, esperando confirmación');
+      }
+      if (light.state_at) {
+        var at = F.dateTime(light.state_at);
+        if (at && at !== '—') parts.push('desde ' + at);
+      }
+      if (light.unreachable) {
+        parts.push('sin conexión' + (light.last_error ? ': ' + light.last_error : ''));
+      }
+      parts.push(light.state === 'ON' ? 'clic para apagar' : 'clic para encender');
+      return parts.join(' · ');
+    };
+    o.roomLightChip = function (id) {
+      var light = this.roomLightView(id);
+      if (!light || !light.installed) return '<span class="muted">—</span>';
+      var title = this.lightChipTitle(light);
+      return '<button type="button" class="' + this.lightChipClass(light) + '" data-light-chip="' + id + '"'
+        + ' title="' + F.escape(title) + '" aria-label="' + F.escape(title) + '"'
+        + ' aria-pressed="' + (light.state === 'ON' ? 'true' : 'false') + '"'
+        + ' @click="toggleRoomLight(' + id + ')"' + (this.roomBusy(id, 'light') ? ' disabled' : '') + '>'
+        + '<span class="lc-ic" aria-hidden="true">💡</span>'
+        + '</button>';
+    };
+    /** Parchea la celda sin re-renderizar la página (mantiene foco y scroll). */
+    o.patchLightCell = function (id, light) {
+      var el = document.querySelector('[data-light-chip="' + id + '"]');
+      if (!el) return;
+      var title = this.lightChipTitle(light);
+      el.className = this.lightChipClass(light);
+      el.title = title;
+      el.setAttribute('aria-label', title);
+      el.setAttribute('aria-pressed', light.state === 'ON' ? 'true' : 'false');
+      el.disabled = this.roomBusy(id, 'light');
+    };
+    o.startLightWatch = function () {
+      if (this._lightWatch) { this.pollLightStates(); return; }
+      var that = this;
+      this.pollLightStates();
+      this._lightWatch = setInterval(function () { that.pollLightStates(); }, LIGHT_POLL_MS);
+    };
+    o.stopLightWatch = function () {
+      if (this._lightWatch) { clearInterval(this._lightWatch); this._lightWatch = null; }
+    };
+    o.pollLightStates = async function () {
+      if (document.hidden || this.p !== 'ro' || this._lightPolling) return;
+      this._lightPolling = true;
+      try {
+        var d = await this.api('/api/v1/rooms/light-states');
+        var items = (d && d.items) || [];
+        for (var i = 0; i < items.length; i++) {
+          var next = lightSnapshot(items[i]);
+          var prev = lightView[items[i].room_id];
+          if (prev && prev._sig === next._sig) continue;
+          lightView[items[i].room_id] = next;
+          this.patchLightCell(items[i].room_id, next);
+        }
+      } catch (e) { /* silencio: la columna conserva el último estado conocido */ }
+      this._lightPolling = false;
+    };
+
     o.roomLightText = function (id) {
       var c = this.roomControl(id);
       if (!c || !c.light || !c.light.installed) return '—';
@@ -587,6 +710,7 @@
       if (this.parseHash().page !== p) history.replaceState(null, '', '#' + p);
       baseNav.call(this, p);
       if (p === 'ev') this.enterEventsV2();
+      if (p === 'ro') this.startLightWatch(); else this.stopLightWatch();
       if (p === 'st') this.loadOccupationsV2();
       if (p === 'db') this.refreshAll();
       if (p === 'ana') this.refreshAll();
@@ -1218,7 +1342,6 @@
         var res = ctl.reservation || {};
         var occ = ctl.occupancy || {};
         var door = ctl.door || {};
-        var light = ctl.light || {};
         var caps = ctl.capabilities || {};
         var reserveText = res.active
           ? (F.statusMeta(res.status || 'RESERVED')[0] + (res.started ? ' · iniciada' : ' · pendiente'))
@@ -1228,9 +1351,7 @@
         var doorText = door.state && door.state !== 'UNKNOWN'
           ? (F.badge(door.state === 'OPEN' ? 'OVERSTAY' : 'FREE', door.state === 'OPEN' ? 'Abierta' : 'Cerrada') + (door.stale ? ' <span class="small muted">sin datos</span>' : ''))
           : '<span class="muted">—</span>';
-        var lightText = light.installed
-          ? F.badge(light.state === 'ON' ? 'online' : 'offline', light.state || 'UNKNOWN')
-          : '<span class="muted">—</span>';
+        var lightText = this.roomLightChip(r.id);
         return '<tr><td><button class="link-cell" @click="openRoomDrawer(' + r.id + ')"><strong>' + F.escape(r.code) + '</strong></button><div class="small muted">' + F.escape(r.room_type || '—') + (r.pack_name ? ' · ' + F.escape(r.pack_name) : '') + '</div></td>'
           + '<td>' + F.badge(r.status) + '</td>'
           + '<td class="small">' + reserveText + '</td>'
@@ -1239,7 +1360,6 @@
           + '<td class="small">' + lightText + '</td>'
           + '<td><button class="link-cell" @click="openRoomAnomalies(' + r.id + ')">' + (ctl.anomalies_open || 0) + '</button></td>'
           + '<td><div class="row-actions">'
-          + (caps.light ? '<button class="btn btn-o btn-sm" title="Encender/apagar luz" @click="toggleRoomLight(' + r.id + ')" ' + (this.roomBusy(r.id, 'light') ? 'disabled' : '') + '>💡</button> ' : '')
           + (caps.unlock ? '<button class="btn btn-o btn-sm" title="Abrir cerradura" @click="openRoomLock(' + r.id + ')" ' + (this.roomBusy(r.id, 'lock') ? 'disabled' : '') + '>🔓</button> ' : '')
           + '<button class="btn btn-o btn-sm" title="Ver ocupaciones físicas" aria-label="Ver ocupaciones de la sala ' + F.escape(r.code) + '" @click="openRoomOccupations(' + r.id + ')">👥 Ocupaciones' + (r.occupations_today ? ' (' + r.occupations_today + ')' : '') + '</button> '
           + '<button class="btn btn-o btn-sm" title="Ver estado completo" @click="openRoomDrawer(' + r.id + ')">🧾</button> '
@@ -1567,17 +1687,43 @@
     };
     o.toggleRoomLight = async function (id) {
       if (this.roomBusy(id, 'light')) return;
-      var c = this.roomControl(id);
-      var target = (c && c.light && c.light.state === 'ON') ? 'off' : 'on';
+      var light = this.roomLightView(id);
+      var target = light && light.state === 'ON' ? 'off' : 'on';
+      var nextState = target === 'on' ? 'ON' : 'OFF';
       this.setRoomBusy(id, 'light', true);
+      // Optimista: la orden enviada se ve al instante; el poller la sustituye
+      // por el estado real (o por el pendiente) sin re-renderizar la página.
+      lightView[id] = lightSnapshot({
+        installed: light.installed !== false,
+        state: light.state,
+        state_at: light.state_at,
+        last_command: nextState,
+        commanded_at: new Date().toISOString(),
+        pending_confirmation: true,
+        confirmed: light.confirmed,
+        unreachable: false,
+        last_error: null,
+        last_error_at: null
+      });
+      this.patchLightCell(id, lightView[id]);
       try {
         var r = await this.api('/api/v1/rooms/' + id + '/light/' + target, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
         });
-        this.toastOk('Luz ' + target.toUpperCase() + (r.confirmed ? ' confirmada' : ' enviada; esperando confirmación'));
+        this.toastOk('Luz ' + nextState + (r.confirmed ? ' confirmada' : ' enviada · esperando confirmación'));
+        var that = this;
+        [0, 1800, 5000].forEach(function (ms) {
+          setTimeout(function () { that.pollLightStates(); }, ms);
+        });
         await this.reloadRoomControlV2(id);
-      } catch (e) { this.toastErr('Luz: ' + e.message); }
+      } catch (e) {
+        delete lightView[id];
+        this.toastErr('Luz: ' + e.message);
+        this.pollLightStates();
+      }
       this.setRoomBusy(id, 'light', false);
+      var cur = lightView[id];
+      if (cur) this.patchLightCell(id, cur);
     };
     o.openRoomLock = async function (id) {
       if (this.roomBusy(id, 'lock')) return;
@@ -1794,7 +1940,7 @@
         + this.v2Kpi('Reserva', stayText, timeText, res.started ? '#16a34a' : '#2563eb', '📅')
         + this.v2Kpi('Dentro', peopleText, 'presencia ' + (occ.presence_state || 'UNKNOWN') + (occ.presence_stale ? ' · sin datos' : ''), occ.any_inside ? '#16a34a' : '#64748b', '👤')
         + this.v2Kpi('Puerta', door.state || 'UNKNOWN', door.stale ? 'sin datos frescos' : (door.age_seconds != null ? door.age_seconds + ' s' : '—'), door.state === 'OPEN' ? '#dc2626' : '#0ea5e9', '🚪')
-        + this.v2Kpi('Luz', light.installed ? (light.state || 'UNKNOWN') : 'Sin luz', light.pending_confirmation ? 'pendiente de confirmar' : (light.state_at ? F.dateTime(light.state_at) : '—'), light.state === 'ON' ? '#eab308' : '#64748b', '💡')
+        + this.v2Kpi('Luz', light.installed ? (light.state === 'ON' ? 'Encendida' : (light.state === 'OFF' ? 'Apagada' : 'Sin datos')) : 'Sin luz', light.pending_confirmation ? 'orden ' + (light.last_command || '') + ' sin confirmar' : (light.state_at ? F.dateTime(light.state_at) : '—'), light.state === 'ON' ? '#eab308' : '#64748b', '💡')
         + '</div>'
         + '<div class="row-actions" style="flex-wrap:wrap;gap:6px">'
         + (s.capabilities && s.capabilities.light
