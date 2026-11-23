@@ -50,12 +50,24 @@ final class AnalyticsController
         [$from, $to, $days, $granularity, $fromLocal, $toLocal] = $this->range($request);
         $today = $this->todayUtc();
 
-        $statusRows = $this->rows('SELECT status, COUNT(*) AS c FROM rooms GROUP BY status');
+        // F149 / RF-584: las salas STANDARD sin pack no cuentan en los KPIs.
+        $noDevicesSql = \App\Domain\Rooms\RoomKpiScope::sqlNoDevices('r', 'rt');
+        $statusRows = $this->rows(
+            "SELECT r.status, COUNT(*) AS c
+               FROM rooms r
+               JOIN room_types rt ON rt.id = r.room_type_id
+              WHERE NOT {$noDevicesSql}
+              GROUP BY r.status"
+        );
         $statusCounts = [];
         foreach ($statusRows as $row) {
             $statusCounts[(string) $row['status']] = (int) $row['c'];
         }
         $roomsTotal = array_sum($statusCounts);
+        $roomsNoDevices = (int) $this->scalar(
+            "SELECT COUNT(*) FROM rooms r JOIN room_types rt ON rt.id = r.room_type_id
+              WHERE {$noDevicesSql}"
+        );
         $occupied = ($statusCounts['OCCUPIED'] ?? 0) + ($statusCounts['OVERSTAY'] ?? 0);
 
         $workersInside = $this->scalar('SELECT COUNT(DISTINCT worker_id) FROM worker_sessions WHERE exited_at IS NULL');
@@ -113,6 +125,7 @@ final class AnalyticsController
                 'rooms_cleaning' => $statusCounts['CLEANING'] ?? 0,
                 'rooms_reserved' => $statusCounts['RESERVED'] ?? 0,
                 'rooms_out_of_service' => $statusCounts['OUT_OF_SERVICE'] ?? 0,
+                'rooms_no_devices' => $roomsNoDevices,
                 'occupancy_pct' => $roomsTotal > 0 ? round($occupied / $roomsTotal * 100, 1) : 0.0,
                 'workers_inside' => $workersInside,
                 'sessions_today' => $sessionsToday,
@@ -151,8 +164,8 @@ final class AnalyticsController
     {
         $offset = $this->tzOffset();
         $rooms = $this->rows(
-            "SELECT r.id, r.code, r.status, r.pack_id,
-                    rt.name AS room_type,
+            "SELECT r.id, r.code, r.status, r.pack_id, r.floor,
+                    rt.name AS room_type, rt.code AS room_type_code,
                     p.name AS pack_name,
                     i.door_state, i.presence_state,
                     i.last_door_event_at, i.last_presence_event_at,
@@ -182,7 +195,20 @@ final class AnalyticsController
         $presenceStale = max(1, Config::getInt('PRESENCE_STALE_SECONDS', 180) ?? 180);
         $now = time();
 
+        $roomsKpi = 0;
+        $roomsNoDevices = 0;
         foreach ($rooms as &$room) {
+            // F149 / RF-584: estado mínimo de dispositivos por sala.
+            $packId = isset($room['pack_id']) && $room['pack_id'] !== null ? (int) $room['pack_id'] : null;
+            $room['device_state'] = \App\Domain\Rooms\RoomKpiScope::deviceState($packId, $room['room_type_code'] ?? null);
+            $room['kpi_eligible'] = \App\Domain\Rooms\RoomKpiScope::countsInKpis($packId, $room['room_type_code'] ?? null);
+            if ($room['kpi_eligible']) {
+                $roomsKpi++;
+            } else {
+                $roomsNoDevices++;
+            }
+            $room['pack_id'] = $packId;
+            $room['floor'] = isset($room['floor']) ? (int) $room['floor'] : 0;
             $room['door_age_seconds'] = $this->ageSeconds($room['last_door_event_at'] ?? null, $now);
             $room['presence_age_seconds'] = $this->ageSeconds($room['last_presence_event_at'] ?? null, $now);
             $room['door_stale'] = $room['door_age_seconds'] !== null && $room['door_age_seconds'] > $doorStale;
@@ -224,6 +250,8 @@ final class AnalyticsController
             'alerts' => $alerts,
             'counts' => [
                 'rooms' => count($rooms),
+                'rooms_kpi' => $roomsKpi,
+                'rooms_no_devices' => $roomsNoDevices,
                 'workers_inside' => count($workersInside),
                 'door_open' => $doorOpen,
                 'presence_present' => $presencePresent,
@@ -449,6 +477,9 @@ final class AnalyticsController
         $q = trim((string) ($request->query('q') ?? ''));
         $status = trim((string) ($request->query('status') ?? ''));
         $typeId = (int) ($request->query('room_type_id') ?? 0);
+        // F149 / RF-571: filtro por planta.
+        $floorParam = $request->query('floor');
+        $floor = ($floorParam === null || $floorParam === '') ? null : (int) $floorParam;
 
         $where = [];
         $params = [
@@ -471,10 +502,15 @@ final class AnalyticsController
             $where[] = 'r.room_type_id = :type_id';
             $params[':type_id'] = $typeId;
         }
+        if ($floor !== null) {
+            $where[] = 'r.floor = :floor';
+            $params[':floor'] = $floor;
+        }
         $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
         $rows = $this->rows(
-            "SELECT r.id, r.code, r.status, r.room_type_id, rt.name AS room_type,
+            "SELECT r.id, r.code, r.status, r.room_type_id, r.floor,
+                    rt.name AS room_type, rt.code AS room_type_code,
                     r.pack_id, p.name AS pack_name,
                     (SELECT COUNT(*) FROM worker_sessions ws
                       WHERE ws.room_id = r.id AND ws.entered_at BETWEEN :from1 AND :to1) AS sessions,
@@ -506,6 +542,11 @@ final class AnalyticsController
 
         foreach ($rows as &$row) {
             $row['id'] = (int) $row['id'];
+            $row['floor'] = isset($row['floor']) ? (int) $row['floor'] : 0;
+            $packId = isset($row['pack_id']) && $row['pack_id'] !== null ? (int) $row['pack_id'] : null;
+            $row['pack_id'] = $packId;
+            $row['device_state'] = \App\Domain\Rooms\RoomKpiScope::deviceState($packId, $row['room_type_code'] ?? null);
+            $row['kpi_eligible'] = \App\Domain\Rooms\RoomKpiScope::countsInKpis($packId, $row['room_type_code'] ?? null);
             $row['room_type_id'] = (int) $row['room_type_id'];
             $row['sessions'] = (int) $row['sessions'];
             $row['accesses'] = (int) $row['accesses'];
@@ -532,7 +573,8 @@ final class AnalyticsController
         $id = (int) $request->routeParam('id');
 
         $roomRows = $this->rows(
-            "SELECT r.id, r.code, r.status, r.room_type_id, rt.name AS room_type,
+            "SELECT r.id, r.code, r.status, r.room_type_id, r.floor,
+                    rt.name AS room_type, rt.code AS room_type_code,
                     r.pack_id, p.name AS pack_name, r.notes
              FROM rooms r
              LEFT JOIN room_types rt ON rt.id = r.room_type_id
@@ -2211,6 +2253,11 @@ final class AnalyticsController
         );
         foreach ($rows as &$row) {
             $row['id'] = (int) $row['id'];
+            $row['floor'] = isset($row['floor']) ? (int) $row['floor'] : 0;
+            $packId = isset($row['pack_id']) && $row['pack_id'] !== null ? (int) $row['pack_id'] : null;
+            $row['pack_id'] = $packId;
+            $row['device_state'] = \App\Domain\Rooms\RoomKpiScope::deviceState($packId, $row['room_type_code'] ?? null);
+            $row['kpi_eligible'] = \App\Domain\Rooms\RoomKpiScope::countsInKpis($packId, $row['room_type_code'] ?? null);
             $row['sessions'] = (int) $row['sessions'];
             $row['minutes'] = (int) $row['minutes'];
         }
@@ -2233,6 +2280,11 @@ final class AnalyticsController
         );
         foreach ($rows as &$row) {
             $row['id'] = (int) $row['id'];
+            $row['floor'] = isset($row['floor']) ? (int) $row['floor'] : 0;
+            $packId = isset($row['pack_id']) && $row['pack_id'] !== null ? (int) $row['pack_id'] : null;
+            $row['pack_id'] = $packId;
+            $row['device_state'] = \App\Domain\Rooms\RoomKpiScope::deviceState($packId, $row['room_type_code'] ?? null);
+            $row['kpi_eligible'] = \App\Domain\Rooms\RoomKpiScope::countsInKpis($packId, $row['room_type_code'] ?? null);
             $row['sessions'] = (int) $row['sessions'];
             $row['accesses'] = (int) $row['accesses'];
         }

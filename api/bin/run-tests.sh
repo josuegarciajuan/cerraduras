@@ -12014,6 +12014,27 @@ PY
 fi
 
 # =============================================================================
+# BLOCK 112A — F149 fase 1: planta de la habitación y KPIs sin dispositivos
+# Trazabilidad: F149 (RF-571 planta, RF-584 KPIs)
+#
+# La implementación vive en bin/f149-http-checks.php para que el runner y
+# api/bin/verify-f149.sh ejecuten exactamente las mismas comprobaciones.
+# =============================================================================
+block "BLOCK 112A — F149: planta de habitación y KPIs"
+
+F149A_OUT=$(php bin/f149-http-checks.php --phase=1 2>&1)
+F149A_RC=$?
+while IFS= read -r line; do
+    case "$line" in
+        PASS\ *) pass "${line#PASS }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+    esac
+done < <(printf '%s\n' "$F149A_OUT" | grep -E '^(PASS|FAIL) ')
+if [ "$F149A_RC" -ne 0 ] && ! printf '%s\n' "$F149A_OUT" | grep -q '^FAIL'; then
+    fail "F149: comprobaciones HTTP (fase 1)" "el script terminó con código $F149A_RC"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

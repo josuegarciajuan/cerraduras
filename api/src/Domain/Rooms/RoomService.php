@@ -58,10 +58,11 @@ final class RoomService
         return $room;
     }
 
-    public function create(string $code, int $roomTypeId, ?bool $simulatedOverride, ?string $notes = null): Room
+    public function create(string $code, int $roomTypeId, ?bool $simulatedOverride, ?string $notes = null, mixed $floor = null): Room
     {
         $code = trim($code);
         $this->validateCode($code);
+        $floor = $this->normalizeFloor($floor);
         if ($this->roomTypes->findById($roomTypeId) === null) {
             throw new NotFoundException('Room type not found', ['room_type_id' => $roomTypeId]);
         }
@@ -72,7 +73,7 @@ final class RoomService
                 ['code' => $code]
             );
         }
-        $id = $this->rooms->insert($code, $roomTypeId, $simulatedOverride, $notes);
+        $id = $this->rooms->insert($code, $roomTypeId, $simulatedOverride, $notes, $floor);
         return $this->getOrFail($id);
     }
 
@@ -120,6 +121,9 @@ final class RoomService
         }
         if (array_key_exists('pack_id', $fields)) {
             $updates['pack_id'] = $fields['pack_id'];
+        }
+        if (array_key_exists('floor', $fields)) {
+            $updates['floor'] = $this->normalizeFloor($fields['floor']);
         }
         if (array_key_exists('presence_check_seconds', $fields)) {
             $v = $fields['presence_check_seconds'];
@@ -170,5 +174,32 @@ final class RoomService
         if (mb_strlen($code) > 32) {
             throw new UnprocessableException('invalid_code', 'code must be <= 32 chars');
         }
+    }
+
+    /**
+     * F149 / RF-571: valida la planta de la habitación.
+     * 0 = sin planta real (salas existentes y de pruebas); 1..99 = planta.
+     */
+    private function normalizeFloor(mixed $value): int
+    {
+        if ($value === null || $value === '') {
+            return 0;
+        }
+        if (!is_numeric($value)) {
+            throw new UnprocessableException(
+                'invalid_floor',
+                'floor must be an integer between 0 and 99',
+                ['field' => 'floor', 'allowed' => '0..99']
+            );
+        }
+        $floor = (int) $value;
+        if ($floor < 0 || $floor > 99) {
+            throw new UnprocessableException(
+                'invalid_floor',
+                'floor must be an integer between 0 and 99',
+                ['field' => 'floor', 'allowed' => '0..99']
+            );
+        }
+        return $floor;
     }
 }

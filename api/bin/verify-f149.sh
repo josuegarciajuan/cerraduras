@@ -59,7 +59,7 @@ pm_read() { # clave-valor de api/.env
 }
 
 mysql_q() { # consulta SQL contra la BD del proyecto
-  MYSQL_PWD="$(pm_read DB_PASSWORD)" mysql -h"$(pm_read DB_HOST)" -P"$(pm_read DB_PORT)" \
+  MYSQL_PWD="$(pm_read DB_PASS)" mysql -h"$(pm_read DB_HOST)" -P"$(pm_read DB_PORT)" \
     -u"$(pm_read DB_USER)" "$(pm_read DB_NAME)" -N -B -e "$1" 2>/dev/null
 }
 
@@ -106,7 +106,70 @@ phase0() {
   fi
 }
 
-phase1() { not_implemented "FASE 1 (modelo de datos y planta)"; }
+phase1() {
+  title "FASE 1 — Modelo de datos y planta"
+
+  # ── Units (sin BD) ─────────────────────────────────────────────────
+  for t in HotelMapSchemaTest RoomFloorTest RoomKpiScopeTest; do
+    if out=$(cd "$API" && php "tests/Unit/${t}.php" 2>&1); then
+      if printf '%s' "$out" | grep -q 'Failed: 0'; then
+        pass "unit ${t}"
+      else
+        fail "unit ${t}: hay fallos"
+        printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+      fi
+    else
+      fail "unit ${t} terminó con error"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
+
+  # ── Esquema en la BD ───────────────────────────────────────────────
+  local floor_col
+  floor_col=$(mysql_q "SELECT COUNT(*) FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='rooms' AND COLUMN_NAME='floor'")
+  expect_eq "rooms.floor existe" "1" "$floor_col"
+
+  local existing0
+  existing0=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE floor IS NULL")
+  expect_eq "ninguna sala con floor NULL" "0" "$existing0"
+
+  for t in map_layouts map_slot_assignments map_assignment_history; do
+    local n
+    n=$(mysql_q "SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='${t}'")
+    expect_eq "tabla ${t} existe" "1" "$n"
+  done
+
+  local cov
+  cov=$(mysql_q "SELECT COUNT(*) FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='hotel_camera_rooms' AND COLUMN_NAME='coverage'")
+  expect_eq "hotel_camera_rooms.coverage existe" "1" "$cov"
+
+  local manual
+  manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
+  local total_links
+  total_links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms")
+  expect_eq "vínculos previos quedan en manual" "$total_links" "$manual"
+
+  # ── HTTP (misma implementación que BLOCK 112A) ─────────────────────
+  local http_out
+  if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=1 2>&1); then
+    local ok_line
+    ok_line=$(printf '%s\n' "$http_out" | grep -c '^PASS' || true)
+    pass "comprobaciones HTTP de la fase 1 (${ok_line} ok)"
+  else
+    fail "comprobaciones HTTP de la fase 1"
+    printf '%s\n' "$http_out" | grep -E '^(FAIL|PASS)' | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Panel ──────────────────────────────────────────────────────────
+  if grep -q 'id="rmf_floor"' "$API/public/panel/index.html"; then
+    pass "el formulario de sala expone la planta"
+  else
+    fail "el formulario de sala no tiene el campo Planta"
+  fi
+}
 phase2() { not_implemented "FASE 2 (plantilla y seed)"; }
 phase3() { not_implemented "FASE 3 (estado agregado en vivo)"; }
 phase4() { not_implemented "FASE 4 (edición de asignaciones)"; }

@@ -92,6 +92,8 @@
     o.workerQ = '';
     o.roomQ = '';
     o.roomStatusFilter = '';
+    // F149: filtro por planta del hotel ('' = todas).
+    o.roomFloorFilter = '';
     o.roomControls = {};
     o.roomControlsList = [];
     o.roomStatus = null;
@@ -432,7 +434,8 @@
       try {
         this.roomsAnalytics = await this.api('/api/v1/analytics/rooms?days=' + this.analyticsDays
           + (this.roomQ ? '&q=' + encodeURIComponent(this.roomQ) : '')
-          + (this.roomStatusFilter ? '&status=' + encodeURIComponent(this.roomStatusFilter) : ''));
+          + (this.roomStatusFilter ? '&status=' + encodeURIComponent(this.roomStatusFilter) : '')
+          + (this.roomFloorFilter !== '' && this.roomFloorFilter !== null && this.roomFloorFilter !== undefined ? '&floor=' + encodeURIComponent(this.roomFloorFilter) : ''));
       } catch (e) { this.roomsAnalytics = null; }
       await this.loadRoomControlsV2();
     };
@@ -1009,6 +1012,17 @@
           + '<td>' + F.relative(r.last_access_at) + '</td>'
           + '<td><button class="btn btn-o btn-sm" @click="openRoomDrawer(' + r.id + ')">Ver</button></td></tr>';
       }.bind(this)).join('');
+      // F149: filtro por planta del hotel.
+      var floorList = [{ v: '', t: 'Todas las plantas' }, { v: '0', t: 'Sin planta' }];
+      var seenFloors = {};
+      items.forEach(function (x) {
+        var f = Number(x.floor || 0);
+        if (f > 0 && !seenFloors[f]) { seenFloors[f] = true; floorList.push({ v: String(f), t: 'Planta ' + f }); }
+      });
+      floorList.sort(function (a, b) { return (a.v === '' ? -1 : a.v === '0' ? 0 : 1) - (b.v === '' ? -1 : b.v === '0' ? 0 : 1) || Number(a.v) - Number(b.v); });
+      var floorOpts = floorList.map(function (o) {
+        return '<option value="' + o.v + '"' + (String(this.roomFloorFilter || '') === o.v ? ' selected' : '') + '>' + F.escape(o.t) + '</option>';
+      }.bind(this)).join('');
       var statusOpts = ['', 'FREE', 'OCCUPIED', 'OVERSTAY', 'RESERVED', 'CLEANING', 'OUT_OF_SERVICE'].map(function (s) {
         var m = s ? F.statusMeta(s) : ['Todos los estados'];
         return '<option value="' + s + '"' + (this.roomStatusFilter === s ? ' selected' : '') + '>' + F.escape(m[0]) + '</option>';
@@ -1019,7 +1033,9 @@
         + this.v2Kpi('Accesos', items.reduce(function (a, x) { return a + x.accesses; }, 0), 'en el periodo', '#0ea5e9', '📷')
         + this.v2Kpi('Anomalías', items.reduce(function (a, x) { return a + x.anomalies; }, 0), 'detectadas', '#dc2626', '⚠️')
         + '</div>'
-        + '<div class="fbar"><input class="grow" type="search" placeholder="Buscar sala o tipo…" x-model="roomQ" @keydown.enter="loadRoomsAnalyticsV2()"><select x-model="roomStatusFilter" @change="loadRoomsAnalyticsV2()">' + statusOpts + '</select><button class="btn btn-o" @click="loadRoomsAnalyticsV2()">Aplicar</button></div>'
+        + '<div class="fbar"><input class="grow" type="search" placeholder="Buscar sala o tipo…" x-model="roomQ" @keydown.enter="loadRoomsAnalyticsV2()"><select x-model="roomStatusFilter" @change="loadRoomsAnalyticsV2()">' + statusOpts + '</select>'
+        + '<select x-model="roomFloorFilter" @change="loadRoomsAnalyticsV2()" aria-label="Filtrar por planta">' + floorOpts + '</select>'
+        + '<button class="btn btn-o" @click="loadRoomsAnalyticsV2()">Aplicar</button></div>'
         + this.v2Table(['Sala', 'Estado', 'Pack', 'Sesiones', 'Accesos', 'Deneg.', 'Anomalías', 'Visitas', 'Último'], rows, 'Sin habitaciones');
     };
 
@@ -1332,12 +1348,29 @@
         var t = this.roomTypes.find(function (x) { return x.id === r.room_type_id; });
         return { id: r.id, code: r.code, status: r.status, room_type: t ? t.name : null, pack_name: null, sessions: 0, accesses: 0, denied: 0, anomalies: 0, visits: 0, last_access_at: null };
       }.bind(this));
+      // F149: filtro por planta del hotel.
+      var floorList = [{ v: '', t: 'Todas las plantas' }, { v: '0', t: 'Sin planta' }];
+      var seenFloors = {};
+      items.forEach(function (x) {
+        var f = Number(x.floor || 0);
+        if (f > 0 && !seenFloors[f]) { seenFloors[f] = true; floorList.push({ v: String(f), t: 'Planta ' + f }); }
+      });
+      floorList.sort(function (a, b) { return (a.v === '' ? -1 : a.v === '0' ? 0 : 1) - (b.v === '' ? -1 : b.v === '0' ? 0 : 1) || Number(a.v) - Number(b.v); });
+      var floorOpts = floorList.map(function (o) {
+        return '<option value="' + o.v + '"' + (String(this.roomFloorFilter || '') === o.v ? ' selected' : '') + '>' + F.escape(o.t) + '</option>';
+      }.bind(this)).join('');
       var statusOpts = ['', 'FREE', 'OCCUPIED', 'OVERSTAY', 'RESERVED', 'CLEANING', 'OUT_OF_SERVICE'].map(function (s) {
         var m = s ? F.statusMeta(s) : ['Todos los estados'];
         return '<option value="' + s + '"' + (this.roomStatusFilter === s ? ' selected' : '') + '>' + F.escape(m[0]) + '</option>';
       }.bind(this)).join('');
+      // F149 / RF-584: los KPIs no cuentan las salas STANDARD sin dispositivos;
+      // se muestran aparte para no ocultar que existen.
+      var kpiItems = items.filter(function (x) { return x.kpi_eligible !== false; });
+      var noDevices = items.length - kpiItems.length;
       var rows = items.map(function (r) {
         var panelUrl = this.panelUrlForRoom(r.id);
+        var floorTag = (r.floor && Number(r.floor) > 0) ? '🏢 ' + Number(r.floor) + ' · ' : '';
+        var noDevTag = !r.kpi_eligible ? ' <span class="small muted">sin dispositivos</span>' : '';
         var ctl = this.roomControl(r.id) || {};
         var res = ctl.reservation || {};
         var occ = ctl.occupancy || {};
@@ -1352,7 +1385,7 @@
           ? (F.badge(door.state === 'OPEN' ? 'OVERSTAY' : 'FREE', door.state === 'OPEN' ? 'Abierta' : 'Cerrada') + (door.stale ? ' <span class="small muted">sin datos</span>' : ''))
           : '<span class="muted">—</span>';
         var lightText = this.roomLightChip(r.id);
-        return '<tr><td><button class="link-cell" @click="openRoomDrawer(' + r.id + ')"><strong>' + F.escape(r.code) + '</strong></button><div class="small muted">' + F.escape(r.room_type || '—') + (r.pack_name ? ' · ' + F.escape(r.pack_name) : '') + '</div></td>'
+        return '<tr><td><button class="link-cell" @click="openRoomDrawer(' + r.id + ')"><strong>' + F.escape(r.code) + '</strong></button><div class="small muted">' + floorTag + F.escape(r.room_type || '—') + (r.pack_name ? ' · ' + F.escape(r.pack_name) : '') + noDevTag + '</div></td>'
           + '<td>' + F.badge(r.status) + '</td>'
           + '<td class="small">' + reserveText + '</td>'
           + '<td class="small">' + insideText + '</td>'
@@ -1370,18 +1403,23 @@
       }.bind(this)).join('');
       var tiles = (this.live && this.live.rooms ? this.live.rooms : []).map(function (r) {
         var m = F.statusMeta(r.status);
-        return '<div class="room-tile" style="--rc:' + m[1] + '" @click="openRoomDrawer(' + r.id + ')"><div class="rt-code">' + F.escape(r.code) + '</div><div class="rt-type">' + F.escape(r.room_type || '') + '</div><div class="rt-foot"><span class="rt-status">' + F.escape(m[0]) + '</span><span class="rt-people">' + (r.workers_inside ? '👤' + r.workers_inside : '') + '</span></div></div>';
+        var tileLabel = (r.device_state === 'NO_DEVICES') ? 'Sin dispositivos' : m[0];
+        var tileColor = (r.device_state === 'NO_DEVICES') ? '#94a3b8' : m[1];
+        return '<div class="room-tile" style="--rc:' + tileColor + '" @click="openRoomDrawer(' + r.id + ')" title="' + F.escape(tileLabel) + '"><div class="rt-code">' + F.escape(r.code) + '</div><div class="rt-type">' + F.escape(r.room_type || '') + '</div><div class="rt-foot"><span class="rt-status">' + F.escape(tileLabel) + '</span><span class="rt-people">' + (r.workers_inside ? '👤' + r.workers_inside : '') + '</span></div></div>';
       }).join('');
       return '<div class="ph"><div><h1>Habitaciones</h1><p>' + items.length + ' salas · estado, ocupación y actividad</p></div>'
         + '<div class="page-actions"><button class="btn btn-p" @click="openRoomForm()">+ Nueva sala</button></div></div>'
         + '<div class="kpi-grid">'
-        + this.v2Kpi('Total', items.length, 'salas', '#2563eb', '🚪')
-        + this.v2Kpi('Ocupadas', items.filter(function (x) { return x.status === 'OCCUPIED' || x.status === 'OVERSTAY'; }).length, 'ahora', '#16a34a', '🟢')
-        + this.v2Kpi('Libres', items.filter(function (x) { return x.status === 'FREE'; }).length, 'disponibles', '#0ea5e9', '🔓')
-        + this.v2Kpi('Anomalías', items.reduce(function (a, x) { return a + (x.anomalies || 0); }, 0), 'en el periodo', '#dc2626', '⚠️')
+        + this.v2Kpi('Total', kpiItems.length, 'salas', '#2563eb', '🚪')
+        + this.v2Kpi('Ocupadas', kpiItems.filter(function (x) { return x.status === 'OCCUPIED' || x.status === 'OVERSTAY'; }).length, 'ahora', '#16a34a', '🟢')
+        + this.v2Kpi('Libres', kpiItems.filter(function (x) { return x.status === 'FREE'; }).length, 'disponibles', '#0ea5e9', '🔓')
+        + this.v2Kpi('Sin dispositivos', noDevices, 'sin pack', '#94a3b8', '🚧')
+        + this.v2Kpi('Anomalías', kpiItems.reduce(function (a, x) { return a + (x.anomalies || 0); }, 0), 'en el periodo', '#dc2626', '⚠️')
         + '</div>'
         + (tiles ? '<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>Mapa en vivo</h3><p>Estado actual</p></div><div class="card-body"><div class="room-grid">' + tiles + '</div></div></div>' : '')
-        + '<div class="fbar"><input class="grow" type="search" placeholder="Buscar sala o tipo…" x-model="roomQ" @keydown.enter="loadRoomsAnalyticsV2()"><select x-model="roomStatusFilter" @change="loadRoomsAnalyticsV2()">' + statusOpts + '</select><button class="btn btn-o" @click="loadRoomsAnalyticsV2()">Aplicar</button></div>'
+        + '<div class="fbar"><input class="grow" type="search" placeholder="Buscar sala o tipo…" x-model="roomQ" @keydown.enter="loadRoomsAnalyticsV2()"><select x-model="roomStatusFilter" @change="loadRoomsAnalyticsV2()">' + statusOpts + '</select>'
+        + '<select x-model="roomFloorFilter" @change="loadRoomsAnalyticsV2()" aria-label="Filtrar por planta">' + floorOpts + '</select>'
+        + '<button class="btn btn-o" @click="loadRoomsAnalyticsV2()">Aplicar</button></div>'
         + this.v2Table(['Sala', 'Estado', 'Reserva', 'Dentro', 'Puerta', 'Luz', 'Anomalías', 'Acciones'], rows, 'Sin habitaciones');
     };
 
