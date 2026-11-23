@@ -278,6 +278,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F145 Sensores por pack HOTEL1/2/3 (puerta y presencia)** | **`DoorSensorProvisioningTest` + `PresenceProvisioningTest` + `DeviceIntegrationStatusTest`** | **Implementado: `bin/provision-door.php` (alta/movimiento con dry-run y `--move`), `bin/radar-provision.php` (`--move`/`--friendly`, herencia de `mqtt_profile`, `transport` en el alta), `publish-request.js` (permit_join/rename confirmados), estado de integración por canal MQTT y cuarentena reciente, runner con sala de radar dinámica. Puertas: HOTEL1 `0x983268fffe99107b` (movido), HOTEL2 `0x403802fffe02f33d`, HOTEL3 `0xc09b9efffef2e5f1`. Radares `wz-m100`: HOTEL1 `0xa4c1388a2b7269af` (movido desde DEVELOPMENTROOM), HOTEL2 `0xa4c1389fb9b6362c`, HOTEL3 `0xa4c138a8ac9af583`, los tres en la antena de oficina con perfil `dev`. Polaridad de puerta y calibración de radar pendientes en `/sensores` tras el montaje** |
 | **F147 Servidores y antenas Zigbee + vinculación de packs** | **units F147 + BLOCK 111** | **Implementado: `zigbee_servers`/`zigbee_antennas`, `device_packs.antenna_id` + `pending_antenna_id` + `antenna_state`, `devices.antenna_id` y transferencias por dispositivo; seed de `hotel`/`hotel-1` (prod, coordinador `0xf044d3fffe487a3c`) y `oficina`/`oficina-1` (dev, `0xf044d3fffe47dae4`); asignación PACK_ZIGBEE→hotel-1 y HOTEL1/2/3/DEVELOPMENT→oficina-1; `zigbee-antenna-seed/sync`, `zigbee-pack-status`, `zigbee-pack-transfer`; modal «Cambiar de antena» con aviso, progreso, parcial y reintento solo de faltantes; health y estado de integración por antena; mapa v2 vacío; sin Tuya ni pollers** |
 | **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
+| **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` + `tools/spec-trace-check.sh`** | **Fase 0 completada: spec F149 (RF-571…RF-587, design, contracts, tasks), línea base del runner (1837/7/18 con 7 fallos ambientales), verificador acumulativo por fases y Playwright headless con smoke. Fases 1–11 pendientes; plan en `/root/.opencode/plan/viavalentia-f149.md`** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -2275,3 +2276,21 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   concreto; un OTA lo impondría a otras placas.
 - **OTA**: hasta que exista una release por pack, las placas con pack no deben
   actualizarse por OTA con el catálogo genérico.
+
+
+### F149 — Plano 3D en vivo del hotel «Vía Valentia» (fase 0)
+
+- **Objetivo**: plano 3D en vivo de las 3 plantas (201–220, 301–320, 401–420),
+  embebido en `/panel#ro` (sustituye «Mapa en vivo») y en `/viavalentia` detrás
+  del login de patrón. Monigote, puerta, luz y ocupación como en `/dashboard`,
+  control de luz/cerradura, directo de cámara y editor de posiciones.
+- **Spec**: `.specs/specs/{requirements,design,contracts,tasks}.md`, sección
+  «Fase 149» (RF-571…RF-587, TSK-F149-01…54).
+- **Verificación**: `bash api/bin/verify-f149.sh --phase=N` (acumulativa; se
+  detiene en la primera fase con fallo) y `bash tools/spec-trace-check.sh F149`.
+  El log va a `api/logs/verify-f149.log`.
+- **Línea base**: `tools/map3d-e2e/baseline/f149-runner-baseline.txt`
+  (1837 passed, 7 failed ambientales, 18 skipped). La fase final exige 0 fallos
+  nuevos.
+- **E2E**: `tools/map3d-e2e` (Playwright 1.55 + Chromium headless, SwiftShader).
+- **Sin migración, sin cambios en la API y sin tocar puertos ni `ufw`.**
