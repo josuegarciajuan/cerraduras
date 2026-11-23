@@ -12379,18 +12379,18 @@ Cada tarea es pequeña, verificable y trazable a los RF de la fase 149.
 La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 
 ## Fase 0 — Spec y andamiaje
-- [ ] TSK-F149-01: requisitos F149 (RF-571…RF-587), diseño, contratos y tareas. → RF-571…587
-- [ ] TSK-F149-02: línea base del runner en `api/logs/f149-baseline.txt`. → RF-585
-- [ ] TSK-F149-03: `api/bin/verify-f149.sh` con verificaciones acumulativas y `tools/spec-trace-check.sh F149`. → RF-571…587
-- [ ] TSK-F149-04: `tools/map3d-e2e/` (Playwright + Chromium instalado) y `smoke.spec.js`. → RF-585, RF-586
+- [x] TSK-F149-01: requisitos F149 (RF-571…RF-587), diseño, contratos y tareas. → RF-571…587
+- [x] TSK-F149-02: línea base del runner en `api/logs/f149-baseline.txt`. → RF-585
+- [x] TSK-F149-03: `api/bin/verify-f149.sh` con verificaciones acumulativas y `tools/spec-trace-check.sh F149`. → RF-571…587
+- [x] TSK-F149-04: `tools/map3d-e2e/` (Playwright + Chromium instalado) y `smoke.spec.js`. → RF-585, RF-586
 
 ## Fase 1 — Datos y plantas
-- [ ] TSK-F149-05: migración `0164_hotel_map.sql`. → RF-571, RF-574, RF-575
-- [ ] TSK-F149-06: `floor` en modelo, servicio, repositorio, controlador y filtro de listado. → RF-571
-- [ ] TSK-F149-07: campo y filtro de planta en el panel. → RF-571
-- [ ] TSK-F149-08: `RoomKpiScope` y KPIs sin salas sin pack. → RF-584
-- [ ] TSK-F149-09: scopes `map:read`/`map:write`. → RF-582, RF-583
-- [ ] TSK-F149-10: units de esquema, planta y KPIs + BLOCK 112A. → RF-571, RF-584
+- [x] TSK-F149-05: migración `0164_hotel_map.sql`. → RF-571, RF-574, RF-575
+- [x] TSK-F149-06: `floor` en modelo, servicio, repositorio, controlador y filtro de listado. → RF-571
+- [x] TSK-F149-07: campo y filtro de planta en el panel. → RF-571
+- [x] TSK-F149-08: `RoomKpiScope` y KPIs sin salas sin pack. → RF-584
+- [x] TSK-F149-09: scopes `map:read`/`map:write`. → RF-582, RF-583
+- [x] TSK-F149-10: units de esquema, planta y KPIs + BLOCK 112A. → RF-571, RF-584
 
 ## Fase 2 — Plantilla y seed
 - [ ] TSK-F149-11: `api/config/map/viavalentia.v1.json` (geometría, coberturas, canales, mobiliario). → RF-573, RF-575
