@@ -12140,7 +12140,7 @@ else
     fail "F149: vendor de Three.js ausente o alterado"
 fi
 
-if [ -f "$PROJECT_DIR/public/viavalentia/js/main.js" ] && grep -q 'importmap' "$PROJECT_DIR/public/viavalentia/index.html"; then
+if [ -f "$PROJECT_DIR/public/assets/viavalentia/js/main.js" ] && grep -q 'importmap' "$PROJECT_DIR/public/viavalentia/index.html"; then
     pass "F149: página 3D con importmap y módulo de arranque"
 else
     fail "F149: página 3D incompleta"
@@ -12166,7 +12166,7 @@ else
     fail "F149: el dashboard no usa la tabla compartida"
 fi
 
-if [ -f public/viavalentia/js/net/live.js ] && [ -f public/viavalentia/js/model/room-visual.js ]; then
+if [ -f public/assets/viavalentia/js/net/live.js ] && [ -f public/assets/viavalentia/js/model/room-visual.js ]; then
     pass "F149: cliente en vivo y derivación visual presentes"
 else
     fail "F149: faltan módulos del estado en vivo"
@@ -12192,7 +12192,7 @@ else
     fail "F149: la apertura no registra el origen"
 fi
 
-if [ -f public/viavalentia/js/ui/interaction.js ] && [ -f public/viavalentia/js/ui/commands.js ]; then
+if [ -f public/assets/viavalentia/js/ui/interaction.js ] && [ -f public/assets/viavalentia/js/ui/commands.js ]; then
     pass "F149: menú, ficha, ocupaciones y cámara presentes"
 else
     fail "F149: faltan módulos de interacción"
@@ -12212,16 +12212,73 @@ else
     printf '%s\n' "$F149I_OUT" | grep -E '❌' | head -6 | sed 's/^/        /' | tee -a "$LOG_FILE"
 fi
 
-if [ -f public/viavalentia/js/ui/elevator.js ] && [ -f public/viavalentia/js/ui/nav-ui.js ]; then
+if [ -f public/assets/viavalentia/js/ui/elevator.js ] && [ -f public/assets/viavalentia/js/ui/nav-ui.js ]; then
     pass "F149: ascensor, búsqueda, filtros y minimapa presentes"
 else
     fail "F149: faltan piezas de navegación"
 fi
 
-if grep -q 'prefers-reduced-motion' public/viavalentia/js/ui/elevator.js; then
+if grep -q 'prefers-reduced-motion' public/assets/viavalentia/js/ui/elevator.js; then
     pass "F149: respeta las animaciones reducidas"
 else
     fail "F149: no respeta prefers-reduced-motion"
+fi
+
+# =============================================================================
+# BLOCK 112J — F149 fase 10: editor de posiciones
+# Trazabilidad: F149 (RF-574, RF-581)
+# =============================================================================
+block "BLOCK 112J — F149: editor de posiciones"
+
+if F149J_OUT=$(node tests/Unit/editor-drafts.test.js 2>&1); then
+    F149J_SUM=$(printf '%s\n' "$F149J_OUT" | grep -E '^Passed:' | tail -1)
+    pass "F149: borrador del editor ($F149J_SUM)"
+else
+    fail "F149: borrador del editor"
+    printf '%s\n' "$F149J_OUT" | grep -E '❌' | head -6 | sed 's/^/        /' | tee -a "$LOG_FILE"
+fi
+
+if [ -f public/assets/viavalentia/js/editor/editor.js ] && [ -f public/assets/viavalentia/js/editor/drafts.js ]; then
+    pass "F149: editor y borrador presentes"
+else
+    fail "F149: faltan piezas del editor"
+fi
+
+if grep -q "'/api/v1/map/layouts/{code}/assignments'" public/index.php; then
+    pass "F149: ruta de publicación del plano"
+else
+    fail "F149: falta la ruta de publicación"
+fi
+
+# =============================================================================
+# BLOCK 112K — F149 fase 11: integración en el panel y cierre
+# Trazabilidad: F149 (RF-583, RF-584, RF-585, RF-586)
+# =============================================================================
+block "BLOCK 112K — F149: integración en el panel y cierre"
+
+if grep -q 'id="vv-map-frame"' public/panel/index.html && grep -q 'vv-open-room' public/panel/index.html; then
+    pass "F149: el panel embebe el plano y abre el cajón"
+else
+    fail "F149: el panel no integra el plano"
+fi
+
+if ! grep -q '<h3>Mapa en vivo</h3>' public/panel/assets/panel-v2.js; then
+    pass "F149: sustituida la tarjeta antigua de «Mapa en vivo»"
+else
+    fail "F149: sigue la tarjeta antigua de «Mapa en vivo»"
+fi
+
+if [ -f ../docs/ops-viavalentia.md ]; then
+    pass "F149: guía de operación del plano"
+else
+    fail "F149: falta la guía de operación"
+fi
+
+F149K_ROOMS=$(eval "$MYSQL -N -B -e \\"SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'\\"" 2>/dev/null)
+if [ "$F149K_ROOMS" = "60" ]; then
+    pass "F149: 60 habitaciones del hotel"
+else
+    fail "F149: faltan habitaciones del hotel ($F149K_ROOMS)"
 fi
 
 # =============================================================================

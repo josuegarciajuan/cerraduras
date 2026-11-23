@@ -24,11 +24,13 @@ import { createInteraction } from './ui/interaction.js';
 import { createElevator } from './ui/elevator.js';
 import { createNavUi } from './ui/nav-ui.js';
 import { createNav } from './net/nav-bridge.js';
+import { createEditor } from './editor/editor.js';
 
 const VVGeometry = window.VVGeometry;
 const VVRoomVisual = window.VVRoomVisual;
 const VVCommands = window.VVCommands;
 const VVNav = window.VVNav;
+const VVDrafts = window.VVDrafts;
 const mode = document.querySelector('meta[name="vv-mode"]')?.content || 'standalone';
 const csrf = document.querySelector('meta[name="vv-csrf"]')?.content || '';
 const statusEl = document.getElementById('vv-status');
@@ -461,6 +463,28 @@ function build(floors, layout) {
     onFloor: (f) => setFloor(f),
   });
 
+  // ── Editor de posiciones (fase 10) ───────────────────────────────
+  if (VVDrafts) {
+    state.editor = createEditor({
+      root: container,
+      api,
+      drafts: VVDrafts,
+      layoutCode,
+      currentFloor: () => state.floor,
+      toast: (t, k) => interaction.showToast(t, k),
+      onPublished: () => {
+        // La revisión cambia: la escena se recarga en el siguiente snapshot.
+        state.live && state.live.forcePoll();
+      },
+    });
+    const nav = state.navUi;
+    const editBtn = document.createElement('button');
+    editBtn.className = 'vv-btn vv-btn--ghost vv-editbtn';
+    editBtn.textContent = '✎ Editar plano';
+    editBtn.addEventListener('click', () => state.editor.open());
+    container.appendChild(editBtn);
+  }
+
   applyFilter('');
   wireKeyboard();
   wireDeepLink();
@@ -475,6 +499,7 @@ function build(floors, layout) {
     applyFilter: (f) => applyFilter(f),
     elevator: () => state.elevator,
     navUi: () => state.navUi,
+    editor: () => state.editor,
     csrf,
     ready: true,
     scene: viewport.scene,

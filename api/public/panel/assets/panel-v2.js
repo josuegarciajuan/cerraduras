@@ -1401,12 +1401,6 @@
           + '<a class="btn btn-o btn-sm" title="Calibrar sensores" href="/sensores?room=' + r.id + '">Calibrar</a>'
           + '</div></td></tr>';
       }.bind(this)).join('');
-      var tiles = (this.live && this.live.rooms ? this.live.rooms : []).map(function (r) {
-        var m = F.statusMeta(r.status);
-        var tileLabel = (r.device_state === 'NO_DEVICES') ? 'Sin dispositivos' : m[0];
-        var tileColor = (r.device_state === 'NO_DEVICES') ? '#94a3b8' : m[1];
-        return '<div class="room-tile" style="--rc:' + tileColor + '" @click="openRoomDrawer(' + r.id + ')" title="' + F.escape(tileLabel) + '"><div class="rt-code">' + F.escape(r.code) + '</div><div class="rt-type">' + F.escape(r.room_type || '') + '</div><div class="rt-foot"><span class="rt-status">' + F.escape(tileLabel) + '</span><span class="rt-people">' + (r.workers_inside ? '👤' + r.workers_inside : '') + '</span></div></div>';
-      }).join('');
       return '<div class="ph"><div><h1>Habitaciones</h1><p>' + items.length + ' salas · estado, ocupación y actividad</p></div>'
         + '<div class="page-actions"><button class="btn btn-p" @click="openRoomForm()">+ Nueva sala</button></div></div>'
         + '<div class="kpi-grid">'
@@ -1416,7 +1410,8 @@
         + this.v2Kpi('Sin dispositivos', noDevices, 'sin pack', '#94a3b8', '🚧')
         + this.v2Kpi('Anomalías', kpiItems.reduce(function (a, x) { return a + (x.anomalies || 0); }, 0), 'en el periodo', '#dc2626', '⚠️')
         + '</div>'
-        + (tiles ? '<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>Mapa en vivo</h3><p>Estado actual</p></div><div class="card-body"><div class="room-grid">' + tiles + '</div></div></div>' : '')
+        // F149: el «Mapa en vivo» es el plano 3D persistente de index.html
+        // (iframe fuera de `x-html`), no una rejilla de baldosas.
         + '<div class="fbar"><input class="grow" type="search" placeholder="Buscar sala o tipo…" x-model="roomQ" @keydown.enter="loadRoomsAnalyticsV2()"><select x-model="roomStatusFilter" @change="loadRoomsAnalyticsV2()">' + statusOpts + '</select>'
         + '<select x-model="roomFloorFilter" @change="loadRoomsAnalyticsV2()" aria-label="Filtrar por planta">' + floorOpts + '</select>'
         + '<button class="btn btn-o" @click="loadRoomsAnalyticsV2()">Aplicar</button></div>'

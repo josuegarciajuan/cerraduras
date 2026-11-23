@@ -117,6 +117,7 @@ Resta una hora al log de Zigbee2MQTT para compararlo con la API. Un error de log
 
 | Observación | Lectura correcta |
 |---|---|
+| El contacto republica el mismo valor cada ~1 h | **no es una apertura**: heartbeat/caché del SNZB-04P; no debe reenviar `ON` |
 | Sin fila en `switch_command_evidence` | la orden no llegó al endpoint; revisa el panel o la ruta |
 | `publish_ok = 0` | el broker/túnel rechazó la publicación |
 | `publish_ok = 1` y `reported_state` nulo | publicada, sin telemetría; puede ser redundante o no entregada |
@@ -196,6 +197,7 @@ Añade una fila por incidente nuevo:
 |---|---|---|---|---|---|
 | 2026-11-03 11:54 | — | — | sin respuesta a `OFF`; luego `ON` espontáneo | corte de alimentación | recuperado, causa desconocida |
 | 2026-11-03 15:32 | `ON` | `confirmed` | panel bloqueado tras encender; 500 al guardar | corregido: fecha ISO rechazada por MariaDB | causa raíz confirmada en software |
+| 2026-11-23 10:45 | — (sin orden) | — | la luz de HOTEL4 se encendió sola a las :45 de cada hora | ninguna (no se cortó ni reemparejó) | el heartbeat horario del contacto (`contact:true` repetido) se trataba como apertura y reenviaba `ON`; corregido: un REFRESH de puerta ya no publica `ON` |
 
 ## 7. Referencias
 

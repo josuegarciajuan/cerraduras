@@ -11,7 +11,7 @@
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../..');
-const VV = require(path.join(ROOT, 'public/viavalentia/js/model/room-visual.js'));
+const VV = require(path.join(ROOT, 'public/assets/viavalentia/js/model/room-visual.js'));
 const Croquis = require(path.join(ROOT, 'public/assets/croquis-logic.js'));
 const States = require(path.join(ROOT, 'public/assets/dashboard-states.js'));
 

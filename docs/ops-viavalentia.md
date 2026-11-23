@@ -73,3 +73,33 @@ bash api/bin/f149-http-checks.php --phase=5
   token caducó (12 h).
 - **El iframe pide el patrón**: se está cargando `/viavalentia` en lugar de
   `/panel/map-frame`.
+
+
+## Editor de posiciones (fase 10)
+
+- Botón **✎ Editar plano** dentro del propio plano (arriba a la derecha).
+- Lista las 25 posiciones de la planta (20 salas `H01…H20` y 5 cámaras `C1…C5`)
+  con su ocupante actual, y una bandeja con las salas y cámaras sin colocar.
+- Se asigna arrastrando o con **Asignar** + clic en la bandeja; **Liberar** deja
+  el hueco vacío. Las posiciones de cámara no aceptan salas y viceversa.
+- **Publicar** envía `PUT /api/v1/map/layouts/viavalentia/assignments` con la
+  revisión leída. Si otra persona publicó antes, la API responde **409**: el
+  editor recarga, conserva el borrador y avisa.
+- Tras publicar, si faltan vínculos de grabación se ofrece crearlos
+  (`POST …/camera-links/sync` con `apply:true`). **Nunca** se borran vínculos.
+
+## Integración en el panel (fase 11)
+
+- `/panel#ro` sustituye la tarjeta antigua por un **iframe persistente**
+  (`/panel/map-frame`) colocado **fuera** de `x-html`, así que los refrescos de
+  20 s no lo recrean.
+- Sin patrón: usa la sesión CRM del panel.
+- El plano avisa al panel con `vv:open-drawer` (abre el cajón de la sala) y el
+  panel pausa el stream con `vv:pause` cuando se sale de la página.
+
+## Comprobaciones de cierre
+
+```bash
+bash api/bin/verify-f149.sh --all        # fases 0..11
+bash api/bin/run-tests.sh                # regresión completa
+```

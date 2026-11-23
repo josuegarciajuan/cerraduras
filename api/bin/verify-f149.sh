@@ -496,7 +496,7 @@ phase6() {
   fi
 
   # ── Contrato del cliente ──────────────────────────────────────────
-  local js="$API/public/viavalentia/js"
+  local js="$API/public/assets/viavalentia/js"
   if [ -f "$js/main.js" ] && [ -f "$js/model/geometry.js" ] && [ -f "$js/scene/renderer.js" ]; then
     pass "módulos del cliente presentes"
   else
@@ -605,15 +605,107 @@ phase9() {
   fi
 
   # Accesibilidad declarada en la página.
-  if grep -q 'sr-only' "$API/public/viavalentia/viavalentia.css" \
-     && grep -q 'prefers-reduced-motion' "$API/public/viavalentia/js/ui/elevator.js"; then
+  if grep -q 'sr-only' "$API/public/assets/viavalentia/viavalentia.css" \
+     && grep -q 'prefers-reduced-motion' "$API/public/assets/viavalentia/js/ui/elevator.js"; then
     pass "alternativa accesible y movimiento reducido"
   else
     fail "faltan la alternativa accesible o el respeto a prefers-reduced-motion"
   fi
 }
-phase10() { not_implemented "FASE 10 (editor de posiciones)"; }
-phase11() { not_implemented "FASE 11 (panel y verificación final)"; }
+phase10() {
+  title "FASE 10 — Editor de posiciones"
+
+  if out=$(cd "$API" && node tests/Unit/editor-drafts.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit editor-drafts.test.js ($(printf '%s\n' "$out" | grep -oE 'Passed: [0-9]+' | head -1))"
+  else
+    fail "unit editor-drafts.test.js"
+    printf '%s\n' "$out" | grep -E '❌|Passed' | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright editor.spec.js /tmp/f149-editor.log; then
+    pass "asignar, liberar, publicar, conflicto 409 y validación de tipo"
+  else
+    fail "Playwright editor.spec.js"
+    tail -16 /tmp/f149-editor.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  local leftovers
+  leftovers=$(mysql_q "SELECT COUNT(*) FROM map_layouts WHERE code='t149ed'")
+  expect_eq "sin layouts de prueba del editor" "0" "$leftovers"
+  local rooms
+  rooms=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE code LIKE 'T149ED-%'")
+  expect_eq "sin salas de prueba del editor" "0" "$rooms"
+}
+phase11() {
+  title "FASE 11 — Panel y verificación final"
+
+  # ── Integración en el panel ────────────────────────────────────────
+  if grep -q 'id="vv-map-frame"' "$API/public/panel/index.html" \
+     && grep -q 'id="vv-map-card"' "$API/public/panel/index.html"; then
+    pass "el panel embebe el plano con un iframe persistente"
+  else
+    fail "el panel no embebe el plano"
+  fi
+  if grep -q "vv-open-room" "$API/public/panel/index.html"; then
+    pass "el panel abre el cajón desde el plano"
+  else
+    fail "falta el puente vv-open-room en el panel"
+  fi
+  if ! grep -q '<h3>Mapa en vivo</h3>' "$API/public/panel/assets/panel-v2.js"; then
+    pass "la tarjeta antigua «Mapa en vivo» ya no se pinta"
+  else
+    fail "sigue pintándose la tarjeta antigua de «Mapa en vivo»"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright panel-embed.spec.js /tmp/f149-panel.log; then
+    pass "iframe sin patrón, sin recargas y con puente de mensajes"
+  else
+    fail "Playwright panel-embed.spec.js"
+    tail -16 /tmp/f149-panel.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Seguridad y puertos ────────────────────────────────────────────
+  local ufw_now
+  ufw_now=$(ufw status 2>/dev/null | grep -cE '8096|viavalentia')
+  expect_eq "el cortafuegos no expone el gate" "0" "$ufw_now"
+
+  local listen
+  listen=$(ss -ltn 2>/dev/null | awk '$4 ~ /:8096$/ {print $4}')
+  expect_eq "el gate solo escucha en loopback" "127.0.0.1:8096" "$listen"
+
+  local code
+  code=$(http_code -H 'X-VV-Gate-Token: falso' "$API_BASE/viavalentia")
+  expect_eq ":8080 rechaza la página sin token del gate" "403" "$code"
+
+  # ── Datos ─────────────────────────────────────────────────────────
+  local rooms
+  rooms=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'")
+  expect_eq "60 habitaciones del hotel" "60" "$rooms"
+  local links
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN
+      (SELECT id FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$')")
+  expect_eq "105 vínculos de cámara" "105" "$links"
+  local manual
+  manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
+  expect_eq "4 vínculos heredados intactos" "4" "$manual"
+
+  # ── Rendimiento ───────────────────────────────────────────────────
+  if out=$(cd "$API" && php bin/map-state-bench.php --n=20 2>&1); then
+    pass "$(printf '%s\n' "$out" | grep -E '^state:' | tr -s ' ')"
+  else
+    fail "rendimiento del estado del plano"
+    printf '%s\n' "$out" | tail -4 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Documentación ─────────────────────────────────────────────────
+  if [ -f "$ROOT/docs/ops-viavalentia.md" ]; then
+    pass "guía de operación del plano"
+  else
+    fail "falta docs/ops-viavalentia.md"
+  fi
+}
 
 # Las fases 1..11 se implementan en su propia iteración. Mientras no existan,
 # su verificación falla de forma explícita (nunca SKIP silencioso).

@@ -824,8 +824,8 @@ function phase5(string $admin): void
     }
 
     // ── Assets de la página ────────────────────────────────────────
-    $asset = httpWeb('GET', $web . '/viavalentia/js/main.js', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
-    check($asset['code'] === 200, 'F149: se sirve /viavalentia/js/main.js', 'HTTP ' . $asset['code']);
+    $asset = httpWeb('GET', $web . '/assets/viavalentia/js/main.js', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
+    check($asset['code'] === 200, 'F149: se sirve /assets/viavalentia/js/main.js', 'HTTP ' . $asset['code']);
     check(stripos($asset['headers'], 'javascript') !== false, 'F149: con content-type JavaScript');
     $traversal = httpWeb('GET', $web . '/viavalentia/../../api/.env', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
     check($traversal['code'] >= 400, 'F149: traversal de assets bloqueado', 'HTTP ' . $traversal['code']);

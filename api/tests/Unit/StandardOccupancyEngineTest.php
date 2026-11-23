@@ -276,5 +276,36 @@ $r = StandardOccupancyEngine::apply(
 );
 check('F143 ausencia 200 s tras el cierre → UNCERTAIN', $s9->occupancyState === StandardOccupancyPolicy::STATE_OCCUPANCY_UNCERTAIN);
 
+// ─── Incidente HOTEL4 (2026-11-23): el heartbeat horario del contacto no es
+// una apertura y no debe reenviar `ON` a la luz.
+$s10 = session();
+$rRealOpen = StandardOccupancyEngine::apply(
+    $s10,
+    event(PresenceEvent::SENSOR_PROXIMITY, PresenceEvent::VALUE_OPEN, '2026-11-23T10:00:00Z'),
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-23T10:00:00Z', new DateTimeZone('UTC'))
+);
+check('HOTEL4 transición CLOSED→OPEN → door_repeat false', ($rRealOpen['door_repeat'] ?? true) === false);
+check('HOTEL4 transición CLOSED→OPEN → luz ON', $s10->lightDesired === 'ON');
+
+$rRepeatOpen = StandardOccupancyEngine::apply(
+    $s10,
+    event(PresenceEvent::SENSOR_PROXIMITY, PresenceEvent::VALUE_OPEN, '2026-11-23T10:45:26Z'),
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-23T10:45:26Z', new DateTimeZone('UTC'))
+);
+check('HOTEL4 OPEN repetido (heartbeat) → door_repeat true', ($rRepeatOpen['door_repeat'] ?? false) === true);
+
+$rClose = StandardOccupancyEngine::apply(
+    $s10,
+    event(PresenceEvent::SENSOR_PROXIMITY, PresenceEvent::VALUE_CLOSED, '2026-11-23T10:46:00Z'),
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-23T10:46:00Z', new DateTimeZone('UTC'))
+);
+check('HOTEL4 OPEN→CLOSED → door_repeat false', ($rClose['door_repeat'] ?? true) === false);
+
 echo "\nTotal: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

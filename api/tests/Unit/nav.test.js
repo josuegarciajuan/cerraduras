@@ -8,7 +8,7 @@
 'use strict';
 
 const path = require('path');
-const N = require(path.resolve(__dirname, '../../public/viavalentia/js/model/nav.js'));
+const N = require(path.resolve(__dirname, '../../public/assets/viavalentia/js/model/nav.js'));
 
 let passed = 0;
 let failed = 0;

@@ -163,7 +163,7 @@ final class FakeRoomRepoF8 implements RoomRepositoryInterface
     public function findById(int $id): ?Room { return $this->byId[$id] ?? null; }
     public function findByCode(string $c): ?Room { return null; }
     public function findByPackId(int $pk): ?Room { return null; }
-    public function insert(string $c, int $rt, ?bool $s): int { return 0; }
+    public function insert(string $c, int $rt, ?bool $s, ?string $notes = null, int $floor = 0): int { return 0; }
     public function update(int $id, array $f, ?string $expectedStatus = null): int { $this->updates[] = [$id,$f]; return 1; }
     public function resetAfterPackRemoval(int $roomId): void {}
 }

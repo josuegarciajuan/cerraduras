@@ -173,7 +173,7 @@ tr:hover td{background:rgba(108,142,224,.05)}
 </style>
 <link rel="stylesheet" href="/panel/assets/panel-v2.css">
 </head>
-<body x-data="crm()" x-init="init()">
+<body x-data="crm()" x-init="init()" @vv-open-room.window="openRoomDrawer($event.detail)">
 <aside class="sidebar" :class="{open:sidebarOpen}">
   <div class="sidebar-header">
     <div class="brand">
@@ -260,7 +260,20 @@ tr:hover td{background:rgba(108,142,224,.05)}
       <button class="btn btn-o btn-sm" @click="refreshAll()" title="Actualizar datos">↻</button>
     </div>
   </header>
-  <main class="main"><div x-html="render() || ''"></div></main>
+  <main class="main"><div x-html="render() || ''"></div>
+    <!-- F149: plano 3D persistente (fuera de x-html para que no se recree) -->
+    <section id="vv-map-card" class="vv-map-card" x-show="p==='ro'" x-cloak>
+      <div class="vv-map-card__head">
+        <h3>Mapa en vivo</h3>
+        <div class="vv-map-card__tools">
+          <span class="small muted" id="vv-map-status">Vía Valentia</span>
+          <button class="btn btn-o btn-sm" type="button" id="vv-map-full" title="Pantalla completa">⛶</button>
+        </div>
+      </div>
+      <iframe id="vv-map-frame" src="/panel/map-frame" title="Mapa en vivo Vía Valentia"
+              loading="lazy" referrerpolicy="no-referrer"></iframe>
+    </section>
+  </main>
 </div>
 <div x-show="toast.show" class="toast" role="status" aria-live="polite" :class="'toast-'+toast.type" x-text="toast.msg || ''" @click="toast.show=false" style="cursor:pointer"></div>
 <div x-show="modal.show" class="modal-overlay" @click.self="modal.show=false" @keydown.escape.window="modal.show=false"><div class="modal" role="dialog" aria-modal="true" aria-label="Diálogo del panel" tabindex="-1"><div x-html="modal.content"></div></div></div>
@@ -1164,5 +1177,36 @@ function crm(){return{
 <script src="/panel/assets/format.js"></script>
 <script src="/panel/assets/anomaly-info.js"></script>
 <script src="/panel/assets/panel-v2.js"></script>
+<script>
+  // F149: puente con el plano 3D embebido.
+  (function () {
+    var frame = document.getElementById('vv-map-frame');
+    var card = document.getElementById('vv-map-card');
+    if (!frame || !card) return;
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== location.origin) return;
+      var data = ev.data || {};
+      if (data.type === 'vv:open-drawer' && data.roomId) {
+        window.dispatchEvent(new CustomEvent('vv-open-room', { detail: Number(data.roomId) }));
+      }
+      if (data.type === 'vv:height' && data.height) {
+        frame.style.height = Math.max(480, Math.min(960, Number(data.height))) + 'px';
+      }
+    });
+    document.getElementById('vv-map-full').addEventListener('click', function () {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else card.requestFullscreen && card.requestFullscreen();
+    });
+    // Pausa el stream del plano cuando no se está viendo la página.
+    var wasVisible = true;
+    setInterval(function () {
+      var visible = card.offsetParent !== null && !document.hidden;
+      if (visible !== wasVisible && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: visible ? 'vv:resume' : 'vv:pause' }, location.origin);
+        wasVisible = visible;
+      }
+    }, 1000);
+  })();
+</script>
 </body>
 </html>

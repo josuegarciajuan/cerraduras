@@ -150,7 +150,7 @@ $roomRepo = new class implements RoomRepositoryInterface {
     public function listFiltered(array $f, int $l = 50, int $o = 0): array { return array_values($this->byId); }
     public function findById(int $id): ?Room { return $this->byId[$id] ?? null; }
     public function findByCode(string $c): ?Room { foreach ($this->byId as $r) if ($r->code === $c) return $r; return null; }
-    public function insert(string $c, int $rt, ?bool $s): int { return 0; }
+    public function insert(string $c, int $rt, ?bool $s, ?string $notes = null, int $floor = 0): int { return 0; }
     public function update(int $id, array $f, ?string $expectedStatus = null): int { return 0; }
     public function resetAfterPackRemoval(int $roomId): void {}
     public function findByPackId(int $packId): ?Room { return null; }

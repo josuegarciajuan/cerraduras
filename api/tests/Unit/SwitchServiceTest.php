@@ -121,7 +121,7 @@ final class FakeRoomRepoForSwitch implements RoomRepositoryInterface
     public function listFiltered(array $filters, int $limit = 50, int $offset = 0): array { return []; }
     public function findById(int $id): ?Room { return $this->rooms[$id] ?? null; }
     public function findByCode(string $code): ?Room { return null; }
-    public function insert(string $code, int $roomTypeId, ?bool $simulatedOverride): int { return 0; }
+    public function insert(string $code, int $roomTypeId, ?bool $simulatedOverride, ?string $notes = null, int $floor = 0): int { return 0; }
     public function update(int $id, array $fields, ?string $expectedStatus = null): int { return 0; }
     public function resetAfterPackRemoval(int $roomId): void {}
     public function count(array $filters): int { return 0; }

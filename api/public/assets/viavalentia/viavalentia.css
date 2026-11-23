@@ -320,3 +320,35 @@ html, body {
   letter-spacing: .1em; text-shadow: 0 0 24px rgba(255,181,71,.45);
 }
 .vv-elevator__hint, .vv-elevator__skip { margin: 0; color: var(--vv-muted); font-size: 12px; }
+
+/* ── Editor de posiciones (fase 10) ───────────────────────────────── */
+.vv-editbtn { position: absolute; top: 52px; right: 16px; z-index: 22; }
+.vv-editor {
+  position: absolute; inset: 0; display: none; z-index: 55;
+  background: rgba(8, 13, 22, 0.96); overflow: auto; padding: 18px 22px;
+}
+.vv-editor--open { display: block; }
+.vv-editor__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vv-editor__head h2 { margin: 0; font-size: 16px; }
+.vv-editor__tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.vv-editor__grid { display: grid; grid-template-columns: 1.4fr .8fr; gap: 18px; margin-top: 14px; }
+@media (max-width: 900px) { .vv-editor__grid { grid-template-columns: 1fr; } }
+.vv-editor h3 { margin: 8px 0; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--vv-muted); }
+.vv-editor__slots ul, .vv-tray-list { list-style: none; margin: 0; padding: 0; }
+.vv-slot {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px;
+  border: 1px solid rgba(148,163,184,.18); margin-bottom: 4px; font-size: 13px;
+}
+.vv-slot.is-target { border-color: #60a5fa; background: rgba(96,165,250,.12); }
+.vv-slot.is-over { border-color: #2fa36b; background: rgba(47,163,107,.15); }
+.vv-slot.is-changed { box-shadow: inset 3px 0 0 #f59e0b; }
+.vv-slot__key { width: 42px; color: var(--vv-muted); font-variant-numeric: tabular-nums; }
+.vv-slot__who { flex: 1; }
+.vv-slot__acts { display: flex; gap: 6px; }
+.vv-tray-list li {
+  padding: 6px 8px; border-radius: 8px; border: 1px dashed rgba(148,163,184,.25);
+  margin-bottom: 4px; display: flex; justify-content: space-between; cursor: grab; font-size: 13px;
+}
+.vv-tray-list li:active { cursor: grabbing; }
+.vv-editor__revision { margin-top: 14px; font-size: 12px; }
+.vv-editor__loading { padding: 40px; text-align: center; color: var(--vv-muted); }

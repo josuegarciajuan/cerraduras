@@ -9,7 +9,7 @@
 'use strict';
 
 const path = require('path');
-const G = require(path.resolve(__dirname, '../../public/viavalentia/js/model/geometry.js'));
+const G = require(path.resolve(__dirname, '../../public/assets/viavalentia/js/model/geometry.js'));
 const TEMPLATE = require(path.resolve(__dirname, '../../config/map/viavalentia.v1.json'));
 
 let passed = 0;

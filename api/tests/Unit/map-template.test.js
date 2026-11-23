@@ -15,7 +15,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '../..');
-const VV = require(path.join(ROOT, 'public/viavalentia/js/model/template.js'));
+const VV = require(path.join(ROOT, 'public/assets/viavalentia/js/model/template.js'));
 
 const TEMPLATE = path.join(ROOT, 'config/map/viavalentia.v1.json');
 const PHP = path.join(ROOT, 'bin/map-template-check.php');

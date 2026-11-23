@@ -9,7 +9,7 @@
 'use strict';
 
 const path = require('path');
-const C = require(path.resolve(__dirname, '../../public/viavalentia/js/ui/commands.js'));
+const C = require(path.resolve(__dirname, '../../public/assets/viavalentia/js/ui/commands.js'));
 
 let passed = 0;
 let failed = 0;

@@ -21,11 +21,11 @@
   'use strict';
 
   function croquis() {
-    return root.CroquisLogic || (typeof require === 'function' ? require('../../../assets/croquis-logic.js') : null);
+    return root.CroquisLogic || (typeof require === 'function' ? require('../../../croquis-logic.js') : null);
   }
 
   function states() {
-    return root.DashboardStates || (typeof require === 'function' ? require('../../../assets/dashboard-states.js') : null);
+    return root.DashboardStates || (typeof require === 'function' ? require('../../../dashboard-states.js') : null);
   }
 
   var DEFAULT_EXIT_VERIFY_SECONDS = 20;
