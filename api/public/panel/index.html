@@ -918,7 +918,7 @@ function crm(){return{
         if (p.antenna_state === 'PARTIAL') {
           ant += '<span class="tchip" style="--tc:#e0a33a;--tcbg:rgba(224,163,58,.14)" title="Hay dispositivos en dos antenas">⚠ PARCIAL'+(p.pending_antenna_name?' → '+this.esc(p.pending_antenna_name):'')+'</span>';
         } else if (p.antenna_state === 'IN_PROGRESS') {
-          ant += '<span class="tchip" style="--tc:#6c8ee0;--tcbg:rgba(108,142,224,.14)">⏳ VINCULANDO</span>';
+          ant += '<span class="tchip" style="--tc:#6c8ee0;--tcbg:rgba(108,142,224,.14)" title="Transferencia en curso">⏳ VINCULANDO'+(p.pending_antenna_name?' → '+this.esc(p.pending_antenna_name):'')+'</span>';
         }
         let devs=p.devices||[];
         let list=devs.length?'<ul class="pack-devs">'+devs.map(d=>this.packDevRow(d)).join('')+'</ul>':'<div class="pdev pdev--empty">Ningún dispositivo en este pack · <button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Añadir</button></div>';
