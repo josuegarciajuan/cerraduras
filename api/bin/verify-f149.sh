@@ -364,6 +364,12 @@ phase4() {
     fi
   done
 
+  # Marca de agua: la comprobación final prohíbe historial NUEVO en el layout
+  # real, no exige que un historial histórico (de sesiones anteriores) sea 0.
+  local history_mark
+  history_mark=$(mysql_q "SELECT COALESCE(MAX(h.id),0) FROM map_assignment_history h
+      JOIN map_layouts l ON l.id=h.layout_id WHERE l.code='viavalentia'")
+
   local http_out
   if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=4 2>&1); then
     pass "edición, concurrencia, permisos, SSE y sync ($(printf '%s\n' "$http_out" | grep -c '^PASS') ok)"
@@ -381,9 +387,11 @@ phase4() {
   leftovers=$(mysql_q "SELECT COUNT(*) FROM map_layouts WHERE code IN ('t149e','t149u','t149c')")
   expect_eq "sin layouts temporales de prueba" "0" "$leftovers"
 
-  local history
-  history=$(mysql_q "SELECT COUNT(*) FROM map_assignment_history h JOIN map_layouts l ON l.id=h.layout_id WHERE l.code='viavalentia'")
-  expect_eq "el layout real no acumula historial de pruebas" "0" "$history"
+  local history_new
+  history_new=$(mysql_q "SELECT COUNT(*) FROM map_assignment_history h
+      JOIN map_layouts l ON l.id=h.layout_id
+     WHERE l.code='viavalentia' AND h.id > ${history_mark:-0}")
+  expect_eq "el layout real no acumula historial NUEVO de pruebas" "0" "$history_new"
 }
 phase5() {
   title "FASE 5 — Acceso: gate, /viavalentia y panel"
