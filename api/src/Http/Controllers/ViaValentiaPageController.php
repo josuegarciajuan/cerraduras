@@ -106,7 +106,9 @@ final class ViaValentiaPageController
 
         return new Response(200, [
             'Content-Type' => $type,
-            'Cache-Control' => 'public, max-age=300',
+            // `no-cache` = revalidar siempre: el plano se despliega con cambios
+            // frecuentes y una caché de 5 min servía JS viejo.
+            'Cache-Control' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
         ], (string) file_get_contents($real));
     }

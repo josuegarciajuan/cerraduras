@@ -12199,6 +12199,32 @@ else
 fi
 
 # =============================================================================
+# BLOCK 112I — F149 fase 9: navegación y accesibilidad
+# Trazabilidad: F149 (RF-580, RF-586)
+# =============================================================================
+block "BLOCK 112I — F149: navegación y accesibilidad"
+
+if F149I_OUT=$(node tests/Unit/nav.test.js 2>&1); then
+    F149I_SUM=$(printf '%s\n' "$F149I_OUT" | grep -E '^Passed:' | tail -1)
+    pass "F149: navegación del plano ($F149I_SUM)"
+else
+    fail "F149: navegación del plano"
+    printf '%s\n' "$F149I_OUT" | grep -E '❌' | head -6 | sed 's/^/        /' | tee -a "$LOG_FILE"
+fi
+
+if [ -f public/viavalentia/js/ui/elevator.js ] && [ -f public/viavalentia/js/ui/nav-ui.js ]; then
+    pass "F149: ascensor, búsqueda, filtros y minimapa presentes"
+else
+    fail "F149: faltan piezas de navegación"
+fi
+
+if grep -q 'prefers-reduced-motion' public/viavalentia/js/ui/elevator.js; then
+    pass "F149: respeta las animaciones reducidas"
+else
+    fail "F149: no respeta prefers-reduced-motion"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

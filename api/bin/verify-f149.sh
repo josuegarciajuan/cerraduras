@@ -586,7 +586,32 @@ echo (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code = \"T149-SIM\"")->
 ' 2>/dev/null)
   expect_eq "sin salas de simulación residuales" "0" "$leftovers"
 }
-phase9() { not_implemented "FASE 9 (navegación y accesibilidad)"; }
+phase9() {
+  title "FASE 9 — Navegación y accesibilidad"
+
+  if out=$(cd "$API" && node tests/Unit/nav.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit nav.test.js ($(printf '%s\n' "$out" | grep -oE 'Passed: [0-9]+' | head -1))"
+  else
+    fail "unit nav.test.js"
+    printf '%s\n' "$out" | grep -E '❌|Passed' | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright navigation.spec.js /tmp/f149-nav.log; then
+    pass "ascensor, búsqueda, filtros, teclado, enlace profundo y axe"
+  else
+    fail "Playwright navigation.spec.js"
+    tail -16 /tmp/f149-nav.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # Accesibilidad declarada en la página.
+  if grep -q 'sr-only' "$API/public/viavalentia/viavalentia.css" \
+     && grep -q 'prefers-reduced-motion' "$API/public/viavalentia/js/ui/elevator.js"; then
+    pass "alternativa accesible y movimiento reducido"
+  else
+    fail "faltan la alternativa accesible o el respeto a prefers-reduced-motion"
+  fi
+}
 phase10() { not_implemented "FASE 10 (editor de posiciones)"; }
 phase11() { not_implemented "FASE 11 (panel y verificación final)"; }
 

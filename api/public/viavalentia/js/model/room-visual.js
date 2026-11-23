@@ -206,7 +206,8 @@
               : ((light.last_command === 'ON' ? 'ON' : (light.state === 'ON' ? 'ON' : 'OFF')) + '?')),
       },
       flags: {
-        stale: live.door_stale === true && live.presence_stale === true,
+        // Una sala sin dispositivos no está «sin datos»: no tiene sensores.
+        stale: !noDevices && live.door_stale === true && live.presence_stale === true,
         anomaly: (view.anomalies_open || 0) > 0,
         anomalies: view.anomalies_open || 0,
         reserved: Boolean(reserved),

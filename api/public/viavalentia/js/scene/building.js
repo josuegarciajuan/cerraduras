@@ -211,6 +211,7 @@ export function buildFloor(floorPlan, materials, options) {
   // ── Núcleo del ascensor ────────────────────────────────────────────
   const c = floorPlan.core;
   const coreBox = box(c.x1 - c.x0, CUT, c.z1 - c.z0, mat.marbleBlack);
+  coreBox.name = 'elevator-core';
   coreBox.position.set((c.x0 + c.x1) / 2, CUT / 2, (c.z0 + c.z1) / 2);
   group.add(coreBox);
 

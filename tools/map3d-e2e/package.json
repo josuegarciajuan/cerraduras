@@ -2,12 +2,13 @@
   "name": "map3d-e2e",
   "private": true,
   "version": "1.0.0",
-  "description": "Pruebas E2E y capturas del plano 3D V\u00eda Valentia (F149)",
+  "description": "Pruebas E2E y capturas del plano 3D Vía Valentia (F149)",
   "scripts": {
     "test": "playwright test",
     "smoke": "playwright test smoke.spec.js"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "1.55.0",
     "pngjs": "^7.0.0"
   }

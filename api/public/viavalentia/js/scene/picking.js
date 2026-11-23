@@ -27,7 +27,7 @@ export function createPicking(camera, domElement, scene, options) {
       if (!obj.isMesh) return;
       const name = obj.name || '';
       if (name.startsWith('door-') || name.startsWith('room-') || name.startsWith('camera-')
-        || name.startsWith('lantern-') || name.startsWith('person-')) {
+        || name.startsWith('lantern-') || name.startsWith('person-') || name === 'elevator-core') {
         list.push(obj);
       }
     });

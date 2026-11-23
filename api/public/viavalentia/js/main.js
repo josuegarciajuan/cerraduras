@@ -21,10 +21,14 @@ import { createPicking } from './scene/picking.js';
 import { createSheet, createModal } from './ui/sheet.js';
 import { createCameraPopup } from './ui/camera-popup.js';
 import { createInteraction } from './ui/interaction.js';
+import { createElevator } from './ui/elevator.js';
+import { createNavUi } from './ui/nav-ui.js';
+import { createNav } from './net/nav-bridge.js';
 
 const VVGeometry = window.VVGeometry;
 const VVRoomVisual = window.VVRoomVisual;
 const VVCommands = window.VVCommands;
+const VVNav = window.VVNav;
 const mode = document.querySelector('meta[name="vv-mode"]')?.content || 'standalone';
 const csrf = document.querySelector('meta[name="vv-csrf"]')?.content || '';
 const statusEl = document.getElementById('vv-status');
@@ -39,9 +43,14 @@ const state = {
   floors: [],
   views: {},
   visuals: {},
+  floorGroups: {},
   assets: {},
   viewport: null,
   rig: null,
+  materials: null,
+  navUi: null,
+  elevator: null,
+  selected: null,
   live: null,
   transport: 'idle',
   ticker: null,
@@ -114,6 +123,52 @@ function applyRooms(payload) {
   state.viewport.requestRender();
 }
 
+/** Cambia de planta: oculta la anterior, prepara la nueva y reaplica estado. */
+function setFloor(nextFloor) {
+  const target = Number(nextFloor);
+  if (!state.floorGroups[target] || target === state.floor) {
+    state.navUi && state.navUi.setFloorActive(state.floor);
+    return;
+  }
+  Object.keys(state.floorGroups).forEach((f) => {
+    state.floorGroups[f].visible = Number(f) === target;
+  });
+  // Liberar los objetos de la planta anterior y construir los de la nueva.
+  Object.keys(state.assets).forEach((code) => {
+    const asset = state.assets[code];
+    if (asset && asset.lantern) asset.lantern.dispose();
+    if (asset && asset.person) asset.person.group.removeFromParent();
+    delete state.assets[code];
+  });
+  state.assets = {};
+  state.floor = target;
+  const plan = state.floors.find((f) => f.floor === target);
+  if (plan) buildRoomAssets(plan, state.floorGroups[target], state.materials);
+  // Reaplica lo que ya conocemos de esas salas.
+  Object.keys(state.views).forEach((code) => {
+    if (String(code).startsWith(String(target))) applyRoom(state.views[code]);
+  });
+  const dims = plan.dimensions;
+  state.rig.overview(dims);
+  if (state.navUi) {
+    state.navUi.setFloorActive(target);
+    state.navUi.renderMinimap();
+  }
+  updateStatus();
+  const url = new URL(location.href);
+  url.searchParams.set('floor', String(target));
+  history.replaceState({}, '', url);
+  state.viewport.requestRender();
+}
+
+function updateStatus() {
+  const active = state.floors.find((f) => f.floor === state.floor);
+  const total = state.floors.reduce((acc, f) => acc + f.rooms.length, 0);
+  const inside = Object.values(state.views).filter((v) => v.stay && v.stay.guest_inside).length;
+  const alerts = Object.values(state.visuals).filter((v) => v.flags && (v.flags.anomaly || v.flags.stale)).length;
+  setStatus(`Planta ${state.floor} · ${active ? active.rooms.length : 0} habitaciones · ${total} en el hotel · ${inside} dentro · ${alerts} alertas`);
+}
+
 /** Ticker ligero: solo mientras hay animaciones (parpadeo, anillos, cuentas). */
 function startTicker() {
   if (state.ticker) return;
@@ -139,11 +194,124 @@ function startTicker() {
   state.ticker = requestAnimationFrame(step);
 }
 
+
+/** Atenúa (no oculta) las salas que no cumplen el filtro. */
+function applyFilter(filter) {
+  const dimmed = new Set(VVNav.dimmedFor(Object.values(state.visuals), filter));
+  Object.keys(state.assets).forEach((code) => {
+    const asset = state.assets[code];
+    if (!asset) return;
+    const dim = dimmed.has(code);
+    if (asset.lantern) {
+      asset.lantern.shell.material.opacity = dim ? 0.12 : 0.42;
+      asset.lantern.tag.element.classList.toggle('vv-dim', dim);
+    }
+    if (asset.person) asset.person.setVisible(!dim && asset.person.isVisible());
+  });
+  state.viewport && state.viewport.requestRender();
+}
+
+/** Teclado: búsqueda, plantas, recorrido, menú y cierre. */
+function wireKeyboard() {
+  document.addEventListener('keydown', (ev) => {
+    const tag = (ev.target && ev.target.tagName) || '';
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if ((ev.key === 'k' || ev.key === 'K') && (ev.ctrlKey || ev.metaKey)) {
+      ev.preventDefault();
+      state.navUi.focusSearch();
+      return;
+    }
+    if (ev.key === '/' && !typing) {
+      ev.preventDefault();
+      state.navUi.focusSearch();
+      return;
+    }
+    if (ev.key === 'Escape') {
+      state.interaction.closeMenu();
+      return;
+    }
+    if (typing) return;
+
+    if (ev.key === 'PageDown' || ev.key === 'PageUp') {
+      ev.preventDefault();
+      setFloor(VVNav.nextFloor(state.floor, ev.key === 'PageDown' ? 1 : -1));
+      return;
+    }
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
+      const rooms = (state.floors.find((f) => f.floor === state.floor) || { rooms: [] }).rooms;
+      const order = VVNav.keyboardOrder(rooms);
+      const next = VVNav.step(order, state.selected, ev.key === 'ArrowRight' ? 1 : -1);
+      if (next) {
+        state.selected = next;
+        const room = rooms.find((r) => r.code === next);
+        if (room) state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetX: 3, offsetY: 2.4, offsetZ: 4 });
+      }
+      return;
+    }
+    if (ev.key === 'Enter' && state.selected) {
+      ev.preventDefault();
+      state.interaction.setVisual(state.visuals[state.selected] || { noDevices: false });
+      state.interaction.openMenu({ code: state.selected }, null, state.visuals[state.selected] || { noDevices: false });
+      return;
+    }
+    if (['1', '2', '3', '4'].includes(ev.key) && state.selected) {
+      const ids = ['unlock', 'light', 'info', 'occupations'];
+      const id = ids[Number(ev.key) - 1];
+      const hit = { code: state.selected };
+      if (id === 'unlock') state.interaction.openMenu(hit, null, state.visuals[state.selected] || { noDevices: false });
+      if (id === 'light') state.interaction.toggleLight(hit);
+      if (id === 'info') state.interaction.openSheet(state.selected, state.views[state.selected] ? state.views[state.selected].room_id : null);
+      if (id === 'occupations') state.interaction.openOccupations(state.views[state.selected] ? state.views[state.selected].room_id : null, state.selected);
+    }
+  });
+}
+
+/** Enlace profundo `?room=305&floor=3`. */
+function wireDeepLink() {
+  const link = VVNav.parseDeepLink(location.search);
+  if (link.floor && link.floor !== state.floor) {
+    setFloor(link.floor);
+  }
+  if (link.room) {
+    const floor = Number(String(link.room).substring(0, 1));
+    if (VVNav.FLOORS.indexOf(floor) !== -1 && floor !== state.floor) setFloor(floor);
+    const plan = state.floors.find((f) => f.floor === floor);
+    const room = plan && plan.rooms.find((r) => r.code === link.room);
+    if (room) {
+      state.selected = link.room;
+      state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetX: 3, offsetY: 2.4, offsetZ: 4 });
+    }
+  }
+}
+
+/** Puente con el panel embebido. */
+function wireBridge() {
+  state.bridge = createNav({
+    allowedOrigin: location.origin,
+    onFocusRoom: (code) => {
+      const floor = Number(String(code).substring(0, 1));
+      if (VVNav.FLOORS.indexOf(floor) !== -1 && floor !== state.floor) setFloor(floor);
+      const plan = state.floors.find((f) => f.floor === floor);
+      const room = plan && plan.rooms.find((r) => r.code === code);
+      if (room) {
+        state.selected = code;
+        state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetX: 3, offsetY: 2.4, offsetZ: 4 });
+      }
+      if (state.bridge) state.bridge.sendSelect(code);
+    },
+    onPause: () => state.live && state.live.pause(),
+    onResume: () => state.live && state.live.resume(),
+  });
+  if (state.bridge) state.bridge.sendReady();
+}
+
 function build(floors, layout) {
   const container = document.getElementById('vv-stage');
   const materials = createMaterials();
   const viewport = createViewport(container);
   state.viewport = viewport;
+  state.materials = materials;
   const rig = createRig(viewport.camera, viewport.renderer.domElement, viewport.requestRender);
   state.rig = rig;
   state.floors = floors;
@@ -154,6 +322,7 @@ function build(floors, layout) {
     group.position.y = (plan.floor - 2) * (plan.dimensions.floor_height || 3.3);
     group.visible = active;
     viewport.scene.add(group);
+    state.floorGroups[plan.floor] = group;
     group.add(buildFurniture(plan, materials));
     group.add(buildCameras(plan));
     if (active) buildRoomAssets(plan, group, materials);
@@ -244,20 +413,70 @@ function build(floors, layout) {
 
   createPicking(viewport.camera, viewport.renderer.domElement, viewport.scene, {
     onClick: (hit, event) => {
+      if (hit.kind === 'elevator') {
+        state.elevator.open();
+        return;
+      }
       if (hit.kind === 'camera') {
         interaction.openCamera(hit.slot, null);
         return;
       }
-      interaction.setVisual(state.visuals[hit.code] || { noDevices: false });
-      interaction.openMenu(hit, event, state.visuals[hit.code] || { noDevices: false });
+      if (hit.kind === 'room') {
+        state.selected = hit.code;
+        interaction.setVisual(state.visuals[hit.code] || { noDevices: false });
+        interaction.openMenu(hit, event, state.visuals[hit.code] || { noDevices: false });
+      }
     },
   });
 
+  // ── Navegación: ascensor, búsqueda, filtros, teclado y enlaces ────
+  state.elevator = createElevator({
+    root: container,
+    currentFloor: () => state.floor,
+    countsFor: () => VVNav.floorAlertCounts(Object.values(state.visuals)),
+    onFloorChange: (f) => setFloor(f),
+  });
+
+  state.navUi = createNavUi({
+    root: container,
+    nav: VVNav,
+    currentFloor: () => state.floor,
+    getRooms: () => (state.floors.find((f) => f.floor === state.floor) || { rooms: [] }).rooms
+      .map((r) => ({ code: r.code, wall: r.wall, t: r.t })),
+    getVisuals: () => Object.values(state.visuals),
+    onSelect: (code) => {
+      const targetFloor = Number(String(code).substring(0, 1));
+      if (VVNav.FLOORS.indexOf(targetFloor) !== -1 && targetFloor !== state.floor) {
+        setFloor(targetFloor);
+      }
+      const plan = state.floors.find((f) => f.floor === Number(String(code).substring(0, 1)));
+      const room = plan && plan.rooms.find((r) => r.code === code);
+      if (room) {
+        state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetX: 3, offsetY: 2.4, offsetZ: 4 });
+        state.selected = code;
+        interaction.openSheet(code, state.views[code] ? state.views[code].room_id : null);
+      }
+    },
+    onFilter: (filter) => applyFilter(filter),
+    onFloor: (f) => setFloor(f),
+  });
+
+  applyFilter('');
+  wireKeyboard();
+  wireDeepLink();
+  wireBridge();
+
   window.__vv = {
     mode,
+    nav: VVNav,
+    get floor() { return state.floor; },
+    get selected() { return state.selected; },
+    setFloor,
+    applyFilter: (f) => applyFilter(f),
+    elevator: () => state.elevator,
+    navUi: () => state.navUi,
     csrf,
     ready: true,
-    floor: state.floor,
     scene: viewport.scene,
     camera: viewport.camera,
     THREE,
