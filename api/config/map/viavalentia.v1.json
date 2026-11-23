@@ -1,0 +1,637 @@
+{
+  "schema": "cerraduras.map/1",
+  "code": "viavalentia",
+  "name": "Vía Valentia",
+  "version": 1,
+  "units": "m",
+  "notes": "Geometría derivada del croquis de la planta 2 y de las 15 cámaras reales. Las 3 plantas comparten esta plantilla; la planta 2 tiene el centro plano (lobby) y las plantas 3 y 4 tienen atrio.",
+  "dimensions": {
+    "length": 28.0,
+    "width": 14.0,
+    "height": 2.7,
+    "corridor": 1.8,
+    "floor_height": 3.3,
+    "door_width": 0.85,
+    "door_height": 2.1,
+    "wall_thickness": 0.12,
+    "room_depth": 4.0,
+    "cut_height": 1.2
+  },
+  "floors": [
+    {
+      "n": 2,
+      "center": "lobby",
+      "label": "Planta 2"
+    },
+    {
+      "n": 3,
+      "center": "atrium",
+      "label": "Planta 3"
+    },
+    {
+      "n": 4,
+      "center": "atrium",
+      "label": "Planta 4"
+    }
+  ],
+  "elevator_core": {
+    "x0": 0.4,
+    "x1": 6.8,
+    "z0": 3.2,
+    "z1": 10.8,
+    "doors": [
+      {
+        "id": "ASC-1",
+        "wall": "x1",
+        "t": 0.29,
+        "width": 1.1,
+        "height": 2.2
+      },
+      {
+        "id": "ASC-2",
+        "wall": "x1",
+        "t": 0.71,
+        "width": 1.1,
+        "height": 2.2
+      }
+    ],
+    "cabinet_wall": {
+      "wall": "z1",
+      "x0": 4.6,
+      "x1": 6.8
+    }
+  },
+  "service_block": {
+    "x0": 24.56,
+    "x1": 27.9,
+    "z0": 5.46,
+    "z1": 11.9,
+    "label": "Servicio (armarios, cuadros, papelera de lamas, carros)"
+  },
+  "walls": [
+    {
+      "id": "W-N",
+      "from": [
+        0.0,
+        0.0
+      ],
+      "to": [
+        28.0,
+        0.0
+      ],
+      "rooms": "A"
+    },
+    {
+      "id": "W-S",
+      "from": [
+        0.0,
+        14.0
+      ],
+      "to": [
+        28.0,
+        14.0
+      ],
+      "rooms": "B"
+    },
+    {
+      "id": "W-W",
+      "from": [
+        0.0,
+        0.0
+      ],
+      "to": [
+        0.0,
+        14.0
+      ],
+      "rooms": "E"
+    },
+    {
+      "id": "W-E",
+      "from": [
+        28.0,
+        0.0
+      ],
+      "to": [
+        28.0,
+        14.0
+      ],
+      "rooms": "S"
+    }
+  ],
+  "pillars": [
+    {
+      "id": "P-A1",
+      "wall": "A",
+      "t": 0.43,
+      "radius": 0.22
+    },
+    {
+      "id": "P-A2",
+      "wall": "A",
+      "t": 0.62,
+      "radius": 0.22
+    },
+    {
+      "id": "P-B1",
+      "wall": "B",
+      "t": 0.45,
+      "radius": 0.22
+    },
+    {
+      "id": "P-B2",
+      "wall": "B",
+      "t": 0.63,
+      "radius": 0.22
+    }
+  ],
+  "room_slots": [
+    {
+      "key": "H01",
+      "wall": "E",
+      "t": 0.1,
+      "hinge": "L",
+      "suffix": "01"
+    },
+    {
+      "key": "H02",
+      "wall": "A",
+      "t": 0.088,
+      "hinge": "L",
+      "suffix": "02"
+    },
+    {
+      "key": "H03",
+      "wall": "A",
+      "t": 0.203,
+      "hinge": "L",
+      "suffix": "03"
+    },
+    {
+      "key": "H04",
+      "wall": "A",
+      "t": 0.398,
+      "hinge": "R",
+      "suffix": "04"
+    },
+    {
+      "key": "H05",
+      "wall": "A",
+      "t": 0.456,
+      "hinge": "L",
+      "suffix": "05"
+    },
+    {
+      "key": "H06",
+      "wall": "A",
+      "t": 0.594,
+      "hinge": "L",
+      "suffix": "06"
+    },
+    {
+      "key": "H07",
+      "wall": "A",
+      "t": 0.66,
+      "hinge": "R",
+      "suffix": "07"
+    },
+    {
+      "key": "H08",
+      "wall": "A",
+      "t": 0.847,
+      "hinge": "L",
+      "suffix": "08"
+    },
+    {
+      "key": "H09",
+      "wall": "A",
+      "t": 0.939,
+      "hinge": "L",
+      "suffix": "09"
+    },
+    {
+      "key": "H10",
+      "wall": "S",
+      "t": 0.12,
+      "hinge": "L",
+      "suffix": "10"
+    },
+    {
+      "key": "H11",
+      "wall": "S",
+      "t": 0.85,
+      "hinge": "R",
+      "suffix": "11"
+    },
+    {
+      "key": "H12",
+      "wall": "B",
+      "t": 0.923,
+      "hinge": "R",
+      "suffix": "12"
+    },
+    {
+      "key": "H13",
+      "wall": "B",
+      "t": 0.847,
+      "hinge": "R",
+      "suffix": "13"
+    },
+    {
+      "key": "H14",
+      "wall": "B",
+      "t": 0.663,
+      "hinge": "R",
+      "suffix": "14"
+    },
+    {
+      "key": "H15",
+      "wall": "B",
+      "t": 0.59,
+      "hinge": "L",
+      "suffix": "15"
+    },
+    {
+      "key": "H16",
+      "wall": "B",
+      "t": 0.487,
+      "hinge": "R",
+      "suffix": "16"
+    },
+    {
+      "key": "H17",
+      "wall": "B",
+      "t": 0.414,
+      "hinge": "R",
+      "suffix": "17"
+    },
+    {
+      "key": "H18",
+      "wall": "B",
+      "t": 0.203,
+      "hinge": "R",
+      "suffix": "18"
+    },
+    {
+      "key": "H19",
+      "wall": "B",
+      "t": 0.092,
+      "hinge": "R",
+      "suffix": "19"
+    },
+    {
+      "key": "H20",
+      "wall": "E",
+      "t": 0.88,
+      "hinge": "R",
+      "suffix": "20"
+    }
+  ],
+  "camera_slots": [
+    {
+      "key": "C1",
+      "x": 14.0,
+      "y": 2.4,
+      "z": 0.95,
+      "yaw_deg": 180,
+      "pitch_deg": -18,
+      "fov_deg": 110,
+      "note": "Entre 05 y 06, mira hacia el ascensor",
+      "covers": [
+        {
+          "slot": "H05",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H01",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H16",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H17",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H18",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H19",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H04",
+          "coverage": "pillar"
+        }
+      ]
+    },
+    {
+      "key": "C2",
+      "x": 14.0,
+      "y": 2.4,
+      "z": 13.05,
+      "yaw_deg": 180,
+      "pitch_deg": -18,
+      "fov_deg": 110,
+      "note": "Entre 16 y 15, mira hacia el ascensor",
+      "covers": [
+        {
+          "slot": "H16",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H20",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H02",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H03",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H04",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H05",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H17",
+          "coverage": "pillar"
+        }
+      ]
+    },
+    {
+      "key": "C3",
+      "x": 10.9,
+      "y": 2.4,
+      "z": 7.0,
+      "yaw_deg": 180,
+      "pitch_deg": -12,
+      "fov_deg": 115,
+      "note": "Centro, mira a las puertas del ascensor (montada en la barandilla en plantas con atrio)",
+      "covers": [
+        {
+          "slot": "H18",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H19",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H02",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H03",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H01",
+          "coverage": "corridor"
+        },
+        {
+          "slot": "H20",
+          "coverage": "corridor"
+        }
+      ]
+    },
+    {
+      "key": "C4",
+      "x": 14.84,
+      "y": 2.4,
+      "z": 13.05,
+      "yaw_deg": 0,
+      "pitch_deg": -18,
+      "fov_deg": 110,
+      "note": "Espalda con C2, mira al bloque de servicio",
+      "covers": [
+        {
+          "slot": "H15",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H11",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H06",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H07",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H08",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H09",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H14",
+          "coverage": "pillar"
+        },
+        {
+          "slot": "H10",
+          "coverage": "corridor"
+        }
+      ]
+    },
+    {
+      "key": "C5",
+      "x": 14.84,
+      "y": 2.4,
+      "z": 0.95,
+      "yaw_deg": 0,
+      "pitch_deg": -18,
+      "fov_deg": 110,
+      "note": "Espalda con C1, mira al bloque de servicio",
+      "covers": [
+        {
+          "slot": "H06",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H12",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H13",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H14",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H15",
+          "coverage": "direct"
+        },
+        {
+          "slot": "H07",
+          "coverage": "pillar"
+        },
+        {
+          "slot": "H11",
+          "coverage": "corridor"
+        }
+      ]
+    }
+  ],
+  "camera_channels": {
+    "2": {
+      "C1": "hotel-realm-ch1",
+      "C2": "hotel-realm-ch2",
+      "C3": "hotel-realm-ch3",
+      "C4": "hotel-realm-ch4",
+      "C5": "hotel-realm-ch5"
+    },
+    "3": {
+      "C1": "hotel-realm-ch7",
+      "C2": "hotel-realm-ch6",
+      "C3": "hotel-realm-ch9",
+      "C4": "hotel-realm-ch10",
+      "C5": "hotel-realm-ch8"
+    },
+    "4": {
+      "C1": "hotel-realm-ch11",
+      "C2": "hotel-realm-ch12",
+      "C3": "hotel-realm-ch14",
+      "C4": "hotel-realm-ch13",
+      "C5": "hotel-realm-ch15"
+    }
+  },
+  "furniture": {
+    "lobby": [
+      {
+        "kind": "chester",
+        "x": 8.4,
+        "z": 4.6,
+        "rot": 90
+      },
+      {
+        "kind": "chester",
+        "x": 8.4,
+        "z": 9.4,
+        "rot": -90
+      },
+      {
+        "kind": "glass_table",
+        "x": 9.4,
+        "z": 7.0
+      },
+      {
+        "kind": "armchair",
+        "x": 19.2,
+        "z": 4.8,
+        "rot": 0
+      },
+      {
+        "kind": "armchair",
+        "x": 19.2,
+        "z": 9.2,
+        "rot": 180
+      },
+      {
+        "kind": "armchair",
+        "x": 17.4,
+        "z": 7.6,
+        "rot": 90
+      },
+      {
+        "kind": "armchair",
+        "x": 20.9,
+        "z": 7.2,
+        "rot": -90
+      },
+      {
+        "kind": "round_table",
+        "x": 19.2,
+        "z": 7.0
+      }
+    ],
+    "atrium_edge": [
+      {
+        "kind": "railing",
+        "side": "N",
+        "x0": 7.2,
+        "x1": 24.2,
+        "z": 2.2
+      },
+      {
+        "kind": "railing",
+        "side": "S",
+        "x0": 7.2,
+        "x1": 24.2,
+        "z": 11.8
+      },
+      {
+        "kind": "railing",
+        "side": "W",
+        "x0": 7.2,
+        "x1": 24.2,
+        "z": 2.2
+      },
+      {
+        "kind": "railing",
+        "side": "E",
+        "x0": 7.2,
+        "x1": 24.2,
+        "z": 11.8
+      }
+    ],
+    "core": [
+      {
+        "kind": "black_marble_frame",
+        "x0": 6.8,
+        "x1": 7.3,
+        "z0": 3.2,
+        "z1": 10.8
+      },
+      {
+        "kind": "cabinet",
+        "x0": 4.6,
+        "x1": 6.8,
+        "z": 10.68
+      },
+      {
+        "kind": "bin",
+        "x": 6.95,
+        "z": 7.0
+      }
+    ],
+    "service": [
+      {
+        "kind": "cabinet",
+        "x0": 24.7,
+        "x1": 27.8,
+        "z": 5.6
+      },
+      {
+        "kind": "slat_bin",
+        "x": 25.2,
+        "z": 11.6
+      },
+      {
+        "kind": "cart",
+        "x": 26.6,
+        "z": 11.5
+      },
+      {
+        "kind": "paintings",
+        "x": 24.56,
+        "z": 8.7
+      }
+    ]
+  }
+}

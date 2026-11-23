@@ -113,6 +113,28 @@ function db(): ?PDO
 
 $admin = apiKey('ADMIN-CLI');
 
+
+/**
+ * Ejecuta `bin/viavalentia-seed.php` y devuelve [código, salida].
+ *
+ * @param list<string> $args
+ * @return array{code:int,out:string}
+ */
+function seedCli(array $args): array
+{
+    $cmd = array_merge([PHP_BINARY, __DIR__ . '/viavalentia-seed.php'], $args);
+    $descriptors = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $proc = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__));
+    if (!is_resource($proc)) {
+        return ['code' => -1, 'out' => 'no se pudo ejecutar el seed'];
+    }
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $code = proc_close($proc);
+    return ['code' => $code, 'out' => (string) $out];
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // Fase 1 — planta de la habitación y KPIs
 // ─────────────────────────────────────────────────────────────────────
@@ -247,10 +269,114 @@ function phase1(string $admin): void
     }
 }
 
+
+// ─────────────────────────────────────────────────────────────────────
+// Fase 2 — plantilla, seed de 60 salas y vínculos de cámara
+// ─────────────────────────────────────────────────────────────────────
+function phase2(string $admin): void
+{
+    $root = dirname(__DIR__);          // api/
+    $repo = dirname($root);            // raíz del proyecto
+    $pdo = db();
+
+    // ── Plantilla ────────────────────────────────────────────────────
+    $tplCheck = ['code' => -1, 'out' => ''];
+    exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/bin/map-template-check.php') . ' --json 2>&1', $lines, $tplCheck['code']);
+    $tplCheck['out'] = implode("\n", $lines);
+    $tplJson = json_decode($tplCheck['out'], true);
+    check($tplCheck['code'] === 0 && is_array($tplJson) && ($tplJson['ok'] ?? false) === true, 'F149: la plantilla del plano es válida', substr($tplCheck['out'], 0, 200));
+    check(is_array($tplJson) && count($tplJson['errors'] ?? []) === 0, 'F149: la plantilla no tiene errores');
+
+    if ($pdo === null) {
+        f('F149: sin base de datos no se puede verificar el seed');
+        return;
+    }
+
+    // ── Seed sobre un layout sintético (apply → idempotencia → rollback) ──
+    $layout = 't149';
+    $prefix = 'T149-';
+    $existing = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code LIKE 'T149-%'")->fetchColumn();
+    if ($existing > 0) {
+        // Limpieza defensiva de una corrida interrumpida.
+        $pdo->exec("DELETE FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%')");
+        $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$layout}')");
+        $pdo->exec("DELETE FROM map_layouts WHERE code='{$layout}'");
+        $pdo->exec("DELETE FROM rooms WHERE code LIKE 'T149-%'");
+    }
+
+    $dry = seedCli(['--code-prefix=' . $prefix, '--layout=' . $layout]);
+    check($dry['code'] === 0, 'F149: seed en dry-run sin errores', substr($dry['out'], 0, 300));
+    check(str_contains($dry['out'], 'a crear: 60'), 'F149: dry-run prevé 60 salas', substr($dry['out'], 0, 300));
+    check(str_contains($dry['out'], 'camera_links:      105'), 'F149: dry-run prevé 105 vínculos', substr($dry['out'], 0, 400));
+
+    $apply = seedCli(['--apply', '--code-prefix=' . $prefix, '--layout=' . $layout]);
+    check($apply['code'] === 0, 'F149: seed aplicado', substr($apply['out'], 0, 400));
+    check((bool) preg_match('/creado: 60 salas, 75 asignaciones, 105 vínculos/', $apply['out']), 'F149: crea 60 salas, 75 asignaciones y 105 vínculos', substr($apply['out'], 0, 400));
+
+    $rooms = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code LIKE 'T149-%' AND floor IN (2,3,4)")->fetchColumn();
+    check($rooms === 60, 'F149: 60 salas con su planta en la BD', (string) $rooms);
+    $noPack = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code LIKE 'T149-%' AND pack_id IS NULL")->fetchColumn();
+    check($noPack === 60, 'F149: las salas se crean sin pack', (string) $noPack);
+    $assign = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='{$layout}'")->fetchColumn();
+    check($assign === 75, 'F149: 75 asignaciones de posición', (string) $assign);
+    $links = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%')")->fetchColumn();
+    check($links === 105, 'F149: 105 vínculos cámara→sala', (string) $links);
+    $cov = $pdo->query("SELECT coverage, COUNT(*) c FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%') GROUP BY coverage")->fetchAll(PDO::FETCH_KEY_PAIR);
+    check((int) ($cov['direct'] ?? 0) === 81, 'F149: 81 vínculos directos', json_encode($cov));
+    check((int) ($cov['pillar'] ?? 0) === 12, 'F149: 12 vínculos detrás de pilar', json_encode($cov));
+    check((int) ($cov['corridor'] ?? 0) === 12, 'F149: 12 vínculos de pasillo', json_encode($cov));
+    $perRoom = (int) $pdo->query("SELECT COUNT(*) FROM (SELECT room_id FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%') GROUP BY room_id) t")->fetchColumn();
+    check($perRoom === 60, 'F149: toda sala tiene al menos una cámara', (string) $perRoom);
+
+    $again = seedCli(['--apply', '--code-prefix=' . $prefix, '--layout=' . $layout]);
+    check($again['code'] === 0, 'F149: segunda ejecución sin errores', substr($again['out'], 0, 300));
+    check((bool) preg_match('/creado: 0 salas, 0 asignaciones, 0 vínculos/', $again['out']), 'F149: segunda ejecución no crea nada (idempotente)', substr($again['out'], 0, 400));
+
+    // Se revierte el lote que realmente creó elementos (no el idempotente).
+    $batchFile = null;
+    foreach (array_reverse(glob($root . '/run/viavalentia-seed-*.json') ?: []) as $candidate) {
+        $batch = json_decode((string) file_get_contents($candidate), true);
+        if (is_array($batch)
+            && ($batch['layout_code'] ?? '') === $layout
+            && count($batch['room_ids'] ?? []) > 0) {
+            $batchFile = $candidate;
+            break;
+        }
+    }
+    check($batchFile !== null, 'F149: el seed guarda un lote reversible');
+    if ($batchFile !== null) {
+        $rb = seedCli(['--rollback=' . $batchFile]);
+        check($rb['code'] === 0, 'F149: rollback aplicado', substr($rb['out'], 0, 300));
+        $left = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code LIKE 'T149-%'")->fetchColumn();
+        check($left === 0, 'F149: rollback elimina solo lo creado', (string) $left);
+        $leftAssign = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='{$layout}'")->fetchColumn();
+        check($leftAssign === 0, 'F149: rollback limpia las asignaciones', (string) $leftAssign);
+        $leftLinks = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms h JOIN hotel_cameras c ON c.id=h.camera_id WHERE c.code LIKE 'hotel-realm-ch%' AND h.room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%')")->fetchColumn();
+        check($leftLinks === 0, 'F149: rollback limpia los vínculos', (string) $leftLinks);
+    }
+
+    // ── Estado real del hotel (seed aplicado en producción) ──────────
+    $real = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code REGEXP '^[234]0[0-9]$|^[234]1[0-9]$|^[234]20$'")->fetchColumn();
+    check($real === 60, 'F149: las 60 habitaciones reales existen', (string) $real);
+    $realFloors = $pdo->query("SELECT floor, COUNT(*) c FROM rooms WHERE code REGEXP '^[234]0[0-9]$|^[234]1[0-9]$|^[234]20$' GROUP BY floor")->fetchAll(PDO::FETCH_KEY_PAIR);
+    check((int) ($realFloors[2] ?? 0) === 20 && (int) ($realFloors[3] ?? 0) === 20 && (int) ($realFloors[4] ?? 0) === 20, 'F149: 20 habitaciones por planta', json_encode($realFloors));
+    $realNoPack = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code REGEXP '^[234]0[0-9]$|^[234]1[0-9]$|^[234]20$' AND pack_id IS NULL")->fetchColumn();
+    check($realNoPack === 60, 'F149: las 60 habitaciones no tienen pack', (string) $realNoPack);
+    $realAssign = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='viavalentia'")->fetchColumn();
+    check($realAssign === 75, 'F149: layout viavalentia con 75 asignaciones', (string) $realAssign);
+    $realLinks = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code REGEXP '^[234]0[0-9]$|^[234]1[0-9]$|^[234]20$')")->fetchColumn();
+    check($realLinks === 105, 'F149: 105 vínculos en las habitaciones reales', (string) $realLinks);
+    $manual = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")->fetchColumn();
+    check($manual === 4, 'F149: los 4 vínculos manuales previos siguen intactos', (string) $manual);
+}
+
 // ─────────────────────────────────────────────────────────────────────
 switch ($phase) {
     case 1:
         phase1($admin);
+        break;
+    case 2:
+        phase2($admin);
         break;
     default:
         f('F149: fase HTTP ' . $phase . ' no implementada todavía');
