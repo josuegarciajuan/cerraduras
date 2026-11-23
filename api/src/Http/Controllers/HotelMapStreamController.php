@@ -69,6 +69,9 @@ final class HotelMapStreamController
         header('Expires: 0');
         header('Connection: keep-alive');
         header('X-Accel-Buffering: no');
+        // Sin esto el worker no se entera de que el cliente cerró y el slot del
+        // semáforo queda retenido hasta el final de la vida del stream.
+        ignore_user_abort(false);
         if (ob_get_level()) {
             ob_end_clean();
         }
@@ -96,6 +99,13 @@ final class HotelMapStreamController
                     $this->send('close', ['reason' => 'max_lifetime']);
                     break;
                 }
+                if (connection_aborted()) {
+                    break;
+                }
+                // Latido mínimo: provoca la detección de la desconexión del
+                // cliente en el servidor built-in (no hay otro mecanismo).
+                echo ": keepalive\n\n";
+                flush();
                 if (connection_aborted()) {
                     break;
                 }
