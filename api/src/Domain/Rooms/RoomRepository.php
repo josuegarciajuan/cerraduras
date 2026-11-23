@@ -35,7 +35,12 @@ final class RoomRepository implements RoomRepositoryInterface
             $wheres[] = 'room_type_id = :rt';
             $params[':rt'] = (int) $filters['room_type_id'];
         }
-        $sql = 'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override
+        // F149: planta del hotel (0 = sin planta real).
+        if (isset($filters['floor']) && $filters['floor'] !== '' && $filters['floor'] !== null) {
+            $wheres[] = 'floor = :floor';
+            $params[':floor'] = (int) $filters['floor'];
+        }
+        $sql = 'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override, floor
                 FROM rooms';
         if (!empty($wheres)) {
             $sql .= ' WHERE ' . implode(' AND ', $wheres);
@@ -56,7 +61,7 @@ final class RoomRepository implements RoomRepositoryInterface
     public function findById(int $id): ?Room
     {
         $stmt = $this->pdo->prepare(
-            'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override
+            'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override, floor
              FROM rooms WHERE id = :id LIMIT 1'
         );
         $stmt->execute([':id' => $id]);
@@ -67,7 +72,7 @@ final class RoomRepository implements RoomRepositoryInterface
     public function findByCode(string $code): ?Room
     {
         $stmt = $this->pdo->prepare(
-            'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override
+            'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override, floor
              FROM rooms WHERE code = :c LIMIT 1'
         );
         $stmt->execute([':c' => $code]);
@@ -75,17 +80,18 @@ final class RoomRepository implements RoomRepositoryInterface
         return $row === false ? null : $this->hydrate($row);
     }
 
-    public function insert(string $code, int $roomTypeId, ?bool $simulatedOverride, ?string $notes = null): int
+    public function insert(string $code, int $roomTypeId, ?bool $simulatedOverride, ?string $notes = null, int $floor = 0): int
     {
         $stmt = $this->pdo->prepare(
-            "INSERT INTO rooms (code, room_type_id, simulated_override, status, notes)
-             VALUES (:c, :rt, :sim, 'FREE', :notes)"
+            "INSERT INTO rooms (code, room_type_id, simulated_override, status, notes, floor)
+             VALUES (:c, :rt, :sim, 'FREE', :notes, :floor)"
         );
         $stmt->execute([
             ':c' => $code,
             ':rt' => $roomTypeId,
             ':sim' => $simulatedOverride === null ? null : ($simulatedOverride ? 1 : 0),
             ':notes' => $notes,
+            ':floor' => $floor,
         ]);
         return (int) $this->pdo->lastInsertId();
     }
@@ -106,6 +112,7 @@ final class RoomRepository implements RoomRepositoryInterface
             'cooldown_until' => ':cu',    // F31: needed by ExitActionService
             'presence_check_seconds' => ':pcs',
             'presence_mode_override' => ':pmo',
+            'floor' => ':floor',
         ];
         $sets = [];
         $params = [':id' => $id];
@@ -165,7 +172,7 @@ final class RoomRepository implements RoomRepositoryInterface
     public function findByPackId(int $packId): ?Room
     {
         $stmt = $this->pdo->prepare(
-            'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override
+            'SELECT id, code, room_type_id, status, simulated_override, cooldown_until, notes, pack_id, presence_check_seconds, presence_mode_override, floor
              FROM rooms WHERE pack_id = :pid LIMIT 1'
         );
         $stmt->execute([':pid' => $packId]);
@@ -186,7 +193,8 @@ final class RoomRepository implements RoomRepositoryInterface
             $row['cooldown_until'] === null ? null : (string) $row['cooldown_until'],
             isset($row['notes']) ? ($row['notes'] === null ? null : (string) $row['notes']) : null,
             isset($row['presence_check_seconds']) && $row['presence_check_seconds'] !== null ? (int) $row['presence_check_seconds'] : null,
-            isset($row['presence_mode_override']) && $row['presence_mode_override'] !== null ? (string) $row['presence_mode_override'] : null
+            isset($row['presence_mode_override']) && $row['presence_mode_override'] !== null ? (string) $row['presence_mode_override'] : null,
+            isset($row['floor']) && $row['floor'] !== null ? (int) $row['floor'] : 0
         );
     }
 }

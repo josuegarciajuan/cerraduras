@@ -194,6 +194,7 @@ final class AuthApiKeyMiddleware implements Middleware
                     'nfc-cards:read', 'nfc-cards:write',
                     'factory:claim',
                     'zigbee:read', 'zigbee:write',
+                    'map:read', 'map:write',
                     'sim:*',
                     'vb6-bridge:read', 'vb6-bridge:write',
                 ];
@@ -214,6 +215,7 @@ final class AuthApiKeyMiddleware implements Middleware
                     'keys:read', 'keys:write',
                     'nfc-cards:read', 'nfc-cards:write',
                     'zigbee:read', 'zigbee:write',
+                    'map:read', 'map:write',
                 ];
             case 'viewer':
                 // Read-only
@@ -225,6 +227,7 @@ final class AuthApiKeyMiddleware implements Middleware
                     'debts:read',
                     'audit:read',
                     'zigbee:read',
+                    'map:read',
                 ];
             case 'key_manager':
                 // F98/RF-179: key desk only. No nfc-cards:write, audit:read,
@@ -234,6 +237,7 @@ final class AuthApiKeyMiddleware implements Middleware
                     'worker-roles:read',
                     'rooms:read',
                     'keys:read', 'keys:write',
+                    'map:read',
                 ];
             default:
                 return [];

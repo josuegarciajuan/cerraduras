@@ -53,6 +53,8 @@ final class RoomController
         $filters = [
             'status' => $request->query('status'),
             'room_type_id' => $request->query('room_type_id'),
+            // F149: filtro por planta (0 = salas sin planta real).
+            'floor' => $request->query('floor'),
         ];
         $limit = (int) ($request->query('limit') ?? '50');
         $limit = max(1, min(200, $limit));
@@ -101,7 +103,12 @@ final class RoomController
         $rtId = JsonBody::int($body, 'room_type_id', 1);
         $sim = JsonBody::boolOpt($body, 'simulated_override');
         $notes = isset($body['notes']) ? ($body['notes'] === null ? null : (string) $body['notes']) : null;
-        $room = $this->rooms->create($code, $rtId, $sim, $notes);
+        // F149 / RF-571: planta opcional (0 si no se indica).
+        $floor = array_key_exists('floor', $body) ? $body['floor'] : null;
+        if ($floor !== null && !is_int($floor) && !is_string($floor)) {
+            throw new BadRequestException('floor must be an integer between 0 and 99');
+        }
+        $room = $this->rooms->create($code, $rtId, $sim, $notes, $floor === null ? null : (int) $floor);
         return Response::json(201, $room->toArray());
     }
 
@@ -137,6 +144,13 @@ final class RoomController
         }
         if (array_key_exists('presence_mode_override', $body)) {
             $fields['presence_mode_override'] = $body['presence_mode_override'];
+        }
+        if (array_key_exists('floor', $body)) {
+            $v = $body['floor'];
+            if ($v !== null && !is_int($v) && !is_string($v)) {
+                throw new BadRequestException('floor must be an integer between 0 and 99');
+            }
+            $fields['floor'] = $v;
         }
         return Response::json(200, $this->rooms->update($id, $fields)->toArray());
     }

@@ -38,6 +38,8 @@ final class Room
     public ?int $presenceCheckSeconds;
     /** F91: per-room override of room_types.presence_mode (null = inherit). */
     public ?string $presenceModeOverride;
+    /** F149: planta del hotel (0 = sin planta real / sala de pruebas). */
+    public int $floor;
 
     public function __construct(
         int $id,
@@ -49,7 +51,8 @@ final class Room
         ?string $cooldownUntil,
         ?string $notes = null,
         ?int $presenceCheckSeconds = null,
-        ?string $presenceModeOverride = null
+        ?string $presenceModeOverride = null,
+        int $floor = 0
     ) {
         $this->id = $id;
         $this->code = $code;
@@ -61,6 +64,7 @@ final class Room
         $this->notes = $notes;
         $this->presenceCheckSeconds = $presenceCheckSeconds;
         $this->presenceModeOverride = $presenceModeOverride;
+        $this->floor = $floor;
     }
 
     /** @return array<string,mixed> */
@@ -77,6 +81,7 @@ final class Room
             'notes' => $this->notes,
             'presence_check_seconds' => $this->presenceCheckSeconds,
             'presence_mode_override' => $this->presenceModeOverride,
+            'floor' => $this->floor,
         ];
     }
 }

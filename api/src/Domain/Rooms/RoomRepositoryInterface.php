@@ -21,7 +21,7 @@ interface RoomRepositoryInterface
 
     public function findByCode(string $code): ?Room;
 
-    public function insert(string $code, int $roomTypeId, ?bool $simulatedOverride): int;
+    public function insert(string $code, int $roomTypeId, ?bool $simulatedOverride, ?string $notes = null, int $floor = 0): int;
 
     /**
      * @param array<string,mixed> $fields
