@@ -205,6 +205,11 @@
         yawDeg: num(cam.yaw_deg),
         pitchDeg: num(cam.pitch_deg),
         fovDeg: num(cam.fov_deg, 110),
+        // F149.1: objetivo explícito opcional (la cámara frontal apunta a las
+        // puertas del ascensor aunque su `yaw` no sea exacto).
+        target: cam.target && typeof cam.target === 'object'
+          ? { x: num(cam.target.x), y: num(cam.target.y), z: num(cam.target.z) }
+          : null,
         covers: (cam.covers || []).map(function (c) {
           return { slot: c.slot, coverage: c.coverage };
         }),

@@ -1,0 +1,21 @@
+# Línea base del runner de cerraduras para F149.1
+# Generado: 2026-11-23T23:05:00Z
+# Fuente: tools/map3d-e2e/baseline/f149-runner-baseline.txt (regresión sin cambios)
+# El rediseño F149.1 no añade endpoints, migraciones ni procesos de sistema:
+# la regresión global debe conservar exactamente este recuento (sin fallos nuevos).
+passed: 1837
+failed: 7
+skipped: 18
+
+# Fallos ambientales tolerados (los mismos de F149):
+A2 trigger: anomaly not found in list
+A2 trigger: anomaly not in /live
+F118: calibración del radar restaurada
+F147: preview de traslado
+F147: preview idempotente
+F42: consolidación de entrada por presencia tardía
+F42: exit_deadline tras confirmar entrada
+
+# Nuevas puertas de F149.1 (verify-f149.sh --all):
+#   fases 12–19, suites corporate-ui / floor-lifecycle / camera-map / demo-320
+#   y units floor-transition, camera-map, demo-room, rig-policy.

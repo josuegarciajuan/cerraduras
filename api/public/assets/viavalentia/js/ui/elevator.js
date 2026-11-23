@@ -1,43 +1,119 @@
 /**
- * elevator.js — cambio de planta como un viaje en ascensor (F149 / RF-580).
+ * elevator.js — viaje en ascensor boutique (F149 / RF-580 · F149.1 / RF-592).
  *
- * Secuencia: se pulsan las puertas del núcleo → botonera con alertas por planta
- * → la cabina «viaja» por el atrio (la cámara baja/sube y las plantas se
- * desvanecen) → se abre la planta destino. Se puede saltar con Esc o con otro
- * clic, y con `prefers-reduced-motion` es un fundido de 200 ms.
+ * Secuencia cinematográfica:
+ *   1. se abre la cabina (puertas correderas),
+ *   2. se pulsa una planta y las puertas se cierran,
+ *   3. el plano viaja en vertical (lo hace `onFloorChange` → transición),
+ *   4. la cabina «llega» con un destello cálido,
+ *   5. las puertas se abren sobre la planta nueva.
+ *
+ * `Esc` salta las esperas decorativas pero **no** cancela el viaje: la planta
+ * destino siempre queda aplicada y el estado se normaliza. Con
+ * `prefers-reduced-motion` las puertas se funden en 120 ms y no hay banda.
  */
+const FLOORS = [2, 3, 4];
+
 export function createElevator(deps) {
   const root = deps.root;
-  const onFloorChange = deps.onFloorChange || (() => {});
+  const onFloorChange = deps.onFloorChange || (() => Promise.resolve());
   const countsFor = deps.countsFor || (() => ({}));
   const currentFloor = deps.currentFloor || (() => 2);
+  const stage = deps.stage || null;
 
   const el = document.createElement('div');
   el.className = 'vv-elevator';
   el.setAttribute('aria-hidden', 'true');
   root.appendChild(el);
 
-  const reduced = typeof matchMedia === 'function'
-    && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const media = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const reduced = () => Boolean(media && media.matches);
 
   let busy = false;
+  let skipRequested = false;
+  let pending = [];
+
+  function timings() {
+    return reduced()
+      ? { doors: 120, hold: 60, arrival: 80, after: 80 }
+      : { doors: 420, hold: 180, arrival: 200, after: 360 };
+  }
+
+  function delay(ms) {
+    return new Promise((resolve) => {
+      if (skipRequested || ms <= 0) {
+        resolve();
+        return;
+      }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        pending = pending.filter((fn) => fn !== finish);
+        resolve();
+      };
+      pending.push(finish);
+      setTimeout(finish, ms);
+    });
+  }
+
+  function releaseAll() {
+    const list = pending.slice();
+    pending = [];
+    list.forEach((fn) => fn());
+  }
+
+  function marker(floor) {
+    const label = floor === 2 ? 'PB' : String(floor);
+    el.querySelectorAll('[data-cabin-floor]').forEach((n) => { n.textContent = label; });
+  }
+
+  function renderCell() {
+    const counts = countsFor();
+    const current = currentFloor();
+    el.innerHTML = `
+      <div class="vv-elevator__cabin">
+        <div class="vv-elevator__shell">
+          <div class="vv-elevator__ceiling"></div>
+          <div class="vv-elevator__wall vv-elevator__wall--left"></div>
+          <div class="vv-elevator__wall vv-elevator__wall--right"></div>
+          <div class="vv-elevator__mirror"></div>
+          <div class="vv-elevator__lights"></div>
+          <div class="vv-elevator__floor-label" data-cabin-floor>${current === 2 ? 'PB' : current}</div>
+          <div class="vv-elevator__band"></div>
+          <div class="vv-elevator__arrival"></div>
+          <div class="vv-elevator__doors">
+            <i class="vv-elevator__door vv-elevator__door--left"></i>
+            <i class="vv-elevator__door vv-elevator__door--right"></i>
+          </div>
+        </div>
+
+        <div class="vv-elevator__panel" role="dialog" aria-modal="true" aria-label="Elegir planta">
+          <p class="vv-elevator__title">Ascensor</p>
+          <p class="vv-elevator__sub">Selecciona la planta</p>
+          <div class="vv-elevator__display-row">
+            <span class="vv-elevator__direction" data-direction aria-hidden="true">•</span>
+            <span class="vv-elevator__display" data-display-floor aria-live="polite">${current}</span>
+          </div>
+          <div class="vv-elevator__buttons">
+            ${FLOORS.map((f) => `
+              <button class="vv-elevator__btn ${f === current ? 'is-current' : ''}"
+                      type="button"
+                      data-floor="${f}"
+                      aria-label="Planta ${f}${counts[f] ? ', ' + counts[f] + ' alertas' : ''}">
+                <span class="vv-elevator__digit">${f === 2 ? 'PB' : f}</span>
+                ${counts[f] ? `<span class="vv-elevator__badge">${counts[f]}</span>` : ''}
+              </button>`).join('')}
+          </div>
+          <p class="vv-elevator__hint" data-hint>Viaje entre plantas del hotel</p>
+          <button class="vv-btn vv-btn--ghost" type="button" data-cancel>Cancelar (Esc)</button>
+        </div>
+      </div>`;
+  }
 
   function open() {
-    const counts = countsFor();
-    el.innerHTML = `
-      <div class="vv-elevator__panel" role="dialog" aria-modal="true" aria-label="Elegir planta">
-        <p class="vv-elevator__title">Ascensor</p>
-        <div class="vv-elevator__buttons">
-          ${[2, 3, 4].map((f) => `
-            <button class="vv-elevator__btn ${f === currentFloor() ? 'is-current' : ''}"
-                    data-floor="${f}"
-                    aria-label="Planta ${f}${counts[f] ? ', ' + counts[f] + ' alertas' : ''}">
-              <span class="vv-elevator__digit">${f}</span>
-              ${counts[f] ? `<span class="vv-elevator__badge">${counts[f]}</span>` : ''}
-            </button>`).join('')}
-        </div>
-        <button class="vv-btn vv-btn--ghost" data-cancel>Cancelar (Esc)</button>
-      </div>`;
+    if (busy) return;
+    renderCell();
     el.classList.add('vv-elevator--open');
     el.setAttribute('aria-hidden', 'false');
     el.querySelectorAll('[data-floor]').forEach((btn) => {
@@ -45,72 +121,96 @@ export function createElevator(deps) {
     });
     el.querySelector('[data-cancel]').addEventListener('click', close);
     document.addEventListener('keydown', onKey);
+    // Las puertas se abren al entrar en la cabina.
+    requestAnimationFrame(() => el.classList.add('vv-elevator--doors-open'));
     const first = el.querySelector('[data-floor]:not(.is-current)') || el.querySelector('[data-floor]');
-    if (first) first.focus();
+    if (first) first.focus({ preventScroll: true });
   }
 
   function onKey(ev) {
-    if (ev.key === 'Escape') {
-      ev.preventDefault();
-      if (busy) skip();
-      else close();
+    if (ev.key !== 'Escape') return;
+    ev.preventDefault();
+    if (busy) {
+      skipRequested = true;
+      releaseAll();
+      return;
     }
+    close();
   }
 
   function close() {
-    el.classList.remove('vv-elevator--open');
+    el.classList.remove('vv-elevator--open', 'vv-elevator--doors-open', 'vv-elevator--travelling',
+      'vv-elevator--arrived', 'is-up', 'is-down');
     el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '';
     document.removeEventListener('keydown', onKey);
+    if (stage && typeof stage.focus === 'function') stage.focus({ preventScroll: true });
   }
 
-  let skip = () => {};
+  /** Cuenta plantas intermedias en el display mientras dura el viaje. */
+  function startDisplay(target, from) {
+    const up = target > from;
+    const display = () => el.querySelector('[data-display-floor]');
+    const direction = () => el.querySelector('[data-direction]');
+    if (direction()) direction().textContent = up ? '▲' : '▼';
+    const total = Math.abs(target - from);
+    if (total <= 1) return;
+    let step = 0;
+    const tick = () => {
+      if (!busy || skipRequested) return;
+      step += 1;
+      const shown = up ? from + step : from - step;
+      const node = display();
+      if (node) node.textContent = String(Math.min(4, Math.max(2, shown)));
+      marker(Math.min(4, Math.max(2, shown)));
+      if (step < total) setTimeout(tick, reduced() ? 90 : 520);
+    };
+    setTimeout(tick, reduced() ? 90 : 520);
+  }
 
-  function travel(target) {
-    if (busy || target === currentFloor()) {
+  async function travel(target) {
+    if (busy || !FLOORS.includes(Number(target))) return;
+    const from = currentFloor();
+    if (Number(target) === from) {
       close();
       return;
     }
     busy = true;
-    const from = currentFloor();
-    const up = target > from;
-    el.innerHTML = `
-      <div class="vv-elevator__cabin" role="status" aria-live="polite">
-        <div class="vv-elevator__display">${from}</div>
-        <p class="vv-elevator__hint">${up ? 'Subiendo' : 'Bajando'} a la planta ${target}…</p>
-        <p class="vv-elevator__skip">Esc para saltar</p>
-      </div>`;
-    el.classList.add('vv-elevator--travelling', up ? 'is-up' : 'is-down');
+    skipRequested = false;
+    const t = timings();
 
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      busy = false;
+    const pressed = el.querySelector(`[data-floor="${target}"]`);
+    if (pressed) pressed.classList.add('is-pressed');
+    const hint = el.querySelector('[data-hint]');
+    if (hint) hint.textContent = `${target > from ? 'Subiendo' : 'Bajando'} a la planta ${target}…`;
+
+    // 1. Puertas cerradas.
+    el.classList.remove('vv-elevator--doors-open');
+    await delay(t.doors);
+
+    // 2. Viaje: el plano se mueve en vertical.
+    el.classList.add('vv-elevator--travelling', target > from ? 'is-up' : 'is-down');
+    startDisplay(Number(target), from);
+    try {
+      await Promise.resolve(onFloorChange(Number(target)));
+    } finally {
+      // 3. Llegada: display y destello.
       el.classList.remove('vv-elevator--travelling', 'is-up', 'is-down');
+      const node = el.querySelector('[data-display-floor]');
+      if (node) node.textContent = String(target);
+      const dir = el.querySelector('[data-direction]');
+      if (dir) dir.textContent = '•';
+      marker(Number(target));
+      el.classList.add('vv-elevator--arrived');
+      await delay(t.arrival);
+      // 4. Puertas abiertas sobre la planta nueva.
+      el.classList.add('vv-elevator--doors-open');
+      el.classList.remove('vv-elevator--arrived');
+      await delay(t.after);
+      busy = false;
+      skipRequested = false;
       close();
-      onFloorChange(target);
-    };
-    skip = finish;
-    el.addEventListener('click', finish, { once: true });
-
-    // El display cuenta las plantas intermedias y luego llega a la destino.
-    const steps = Math.abs(target - from);
-    const stepMs = reduced ? 70 : 520;
-    let i = 0;
-    const tick = () => {
-      if (done) return;
-      i++;
-      const shown = up ? from + i : from - i;
-      const display = el.querySelector('.vv-elevator__display');
-      if (display) display.textContent = String(Math.min(4, Math.max(2, shown)));
-      if (i >= steps) {
-        setTimeout(finish, reduced ? 120 : 260);
-        return;
-      }
-      setTimeout(tick, stepMs);
-    };
-    setTimeout(tick, stepMs);
+    }
   }
 
   return {
@@ -118,6 +218,7 @@ export function createElevator(deps) {
     close,
     travel,
     isBusy: () => busy,
-    reducedMotion: () => reduced,
+    reducedMotion: () => reduced(),
+    el,
   };
 }

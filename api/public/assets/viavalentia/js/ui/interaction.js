@@ -16,6 +16,16 @@ export function createInteraction(deps) {
   const onRoomAction = deps.onRoomAction || (() => {});
   const toast = deps.toast || (() => {});
   const readOnly = deps.readOnly === true;
+  // F149.1: la demo inyecta un ejecutor puramente local. Si no llega, se usa la
+  // API real sin cambiar ninguna llamada existente.
+  const executor = deps.actionExecutor || {
+    unlock: (roomId) => api.unlock(roomId),
+    light: (roomId, state) => api.light(roomId, state),
+    status: (roomId) => api.status(roomId),
+    events: (roomId, limit) => api.events(roomId, limit),
+    occupations: (roomId, query) => api.occupations(roomId, query),
+    occupation: (id) => api.occupation(id),
+  };
 
   const arc = document.createElement('div');
   arc.className = 'vv-arc';
@@ -141,9 +151,10 @@ export function createInteraction(deps) {
     }
     try {
       showToast('Abriendo…');
-      const res = await api.unlock(room);
+      const res = await executor.unlock(room, hit.code);
       const ok = res && (res.ok !== false) && (res.replayed !== true || true);
-      showToast(ok ? 'Apertura enviada' : 'No se pudo abrir', ok ? 'ok' : 'error');
+      const prefix = res && res.demo ? 'Simulación: ' : '';
+      showToast(ok ? prefix + 'apertura completada' : 'No se pudo abrir', ok ? 'ok' : 'error');
       onRoomAction('unlock', { code: hit.code, roomId: room, result: res });
     } catch (err) {
       showToast(traduirError(err), 'error');
@@ -153,24 +164,28 @@ export function createInteraction(deps) {
   async function toggleLight(hit) {
     const room = deps.roomIdFor ? deps.roomIdFor(hit.code) : null;
     if (!room) return;
-    const visual = currentVisual || {};
+    const visual = (deps.visualFor && deps.visualFor(hit.code)) || currentVisual || {};
     const next = visual.light && visual.light.on ? 'OFF' : 'ON';
     const optimistic = commands.optimisticLight(visual, next);
     try {
-      await api.light(room, next);
-      showToast('Luz ' + (next === 'ON' ? 'encendida' : 'apagada') + ' (pendiente de confirmación)');
-      // Revalidación 0 / 1,8 / 5 s.
-      const started = Date.now();
-      [0, 1, 2].forEach((attempt) => {
-        setTimeout(async () => {
-          try {
-            const status = await api.status(room);
-            if (deps.onStatus) deps.onStatus(hit.code, status);
-            if (deps.onLightRecheck) deps.onLightRecheck(hit.code, status);
-          } catch (e) { /* silencio: el SSE corregirá */ }
-        }, commands.LIGHT_RECHECK_MS[attempt]);
-      });
-      onRoomAction('light', { code: hit.code, roomId: room, state: next, optimistic });
+      const res = await executor.light(room, next, hit.code);
+      const prefix = res && res.demo ? 'Simulación: ' : '';
+      showToast(prefix + 'luz ' + (next === 'ON' ? 'encendida' : 'apagada')
+        + (res && res.demo ? '' : ' (pendiente de confirmación)'));
+      if (res && res.demo && deps.onStatus) deps.onStatus(hit.code, res.status || null);
+      if (!res || !res.demo) {
+        // Revalidación 0 / 1,8 / 5 s con el estado real.
+        [0, 1, 2].forEach((attempt) => {
+          setTimeout(async () => {
+            try {
+              const status = await executor.status(room);
+              if (deps.onStatus) deps.onStatus(hit.code, status);
+              if (deps.onLightRecheck) deps.onLightRecheck(hit.code, status);
+            } catch (e) { /* silencio: el SSE corregirá */ }
+          }, commands.LIGHT_RECHECK_MS[attempt]);
+        });
+      }
+      onRoomAction('light', { code: hit.code, roomId: room, state: next, optimistic, result: res });
     } catch (err) {
       showToast('No se pudo cambiar la luz: ' + traduirError(err), 'error');
       onRoomAction('light', { code: hit.code, roomId: room, state: optimistic.previous });
@@ -192,8 +207,8 @@ export function createInteraction(deps) {
       : null;
     try {
       const [status, events] = await Promise.all([
-        api.status(roomId),
-        api.events(roomId, 10).catch(() => ({ items: [] })),
+        executor.status(roomId),
+        executor.events(roomId, 10).catch(() => ({ items: [] })),
       ]);
       const room = {
         code,
@@ -216,7 +231,7 @@ export function createInteraction(deps) {
   async function openOccupations(roomId, code) {
     modal.show('Ocupaciones · ' + (code || ''), '<div class="vv-skeleton"></div>');
     try {
-      const data = await api.occupations(roomId, { limit: 20 });
+      const data = await executor.occupations(roomId, { limit: 20 });
       const items = (data.items || []);
       if (items.length === 0) {
         modal.show('Ocupaciones · ' + (code || ''), '<p class="vv-muted">Sin ocupaciones registradas.</p>');
@@ -244,7 +259,7 @@ export function createInteraction(deps) {
           btn.setAttribute('aria-expanded', 'true');
           body.innerHTML = '<div class="vv-skeleton"></div>';
           try {
-            const occ = await api.occupation(id);
+            const occ = await executor.occupation(id);
             const evts = (occ.occupation && occ.occupation.events) || occ.events || [];
             const parts = (occ.occupation && occ.occupation.participants) || occ.participants || [];
             body.innerHTML = `
@@ -260,9 +275,10 @@ export function createInteraction(deps) {
     }
   }
 
-  function openCamera(cameraId, label) {
-    cameraPopup.show(cameraId, label);
-    onRoomAction('camera', { cameraId });
+  function openCamera(cameraOrId, label) {
+    cameraPopup.show(cameraOrId, label);
+    const cameraId = cameraOrId && typeof cameraOrId === 'object' ? cameraOrId.cameraId : cameraOrId;
+    onRoomAction('camera', { cameraId, camera: typeof cameraOrId === 'object' ? cameraOrId : null });
   }
 
   function run(action, hit, btn) {

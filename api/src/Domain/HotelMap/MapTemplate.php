@@ -341,6 +341,29 @@ final class MapTemplate
             if ($cx < 0 || $cx > $d['length'] || $cz < 0 || $cz > $d['width']) {
                 $add($out, 'camera_outside', $path, 'la cámara debe estar dentro del plano');
             }
+            // F149.1: objetivo explícito opcional (la cámara frontal mira a las
+            // puertas del ascensor sin depender de un `yaw` exacto).
+            $target = $c['target'] ?? null;
+            if ($target !== null) {
+                if (!is_array($target)) {
+                    $add($out, 'camera_target_invalid', $path . '.target', 'objeto {x,y,z}');
+                } else {
+                    $numeric = isset($target['x'], $target['y'], $target['z'])
+                        && is_numeric($target['x']) && is_numeric($target['y']) && is_numeric($target['z']);
+                    $tx = $numeric ? (float) $target['x'] : NAN;
+                    $ty = $numeric ? (float) $target['y'] : NAN;
+                    $tz = $numeric ? (float) $target['z'] : NAN;
+                    if (!$numeric || !is_finite($tx) || !is_finite($ty) || !is_finite($tz)) {
+                        $add($out, 'camera_target_invalid', $path . '.target', 'x, y y z numéricos');
+                    } elseif ($tx < 0 || $tx > $d['length'] || $tz < 0 || $tz > $d['width']) {
+                        $add($out, 'camera_target_outside', $path . '.target', 'el objetivo debe estar dentro de la planta');
+                    } elseif ($ty < 0 || $ty > $d['height']) {
+                        $add($out, 'camera_target_height', $path . '.target.y', 'y entre 0 y la altura de la planta');
+                    } elseif (abs($tx - $cx) < 0.2 && abs($tz - $cz) < 0.2) {
+                        $add($out, 'camera_target_self', $path . '.target', 'el objetivo no puede coincidir con la cámara');
+                    }
+                }
+            }
             $covers = $c['covers'] ?? [];
             if (!is_array($covers) || $covers === []) {
                 $add($out, 'camera_covers_empty', $path . '.covers', 'la cámara no cubre ninguna habitación');

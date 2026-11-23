@@ -40,6 +40,14 @@ export function createSheet(root, options) {
     return value ? (map[String(value).toUpperCase()] || String(value)) : null;
   }
 
+  /** `hotel-realm-ch9` → `CH 09` (F149.1). */
+  function channelLabel(code) {
+    const m = /-ch(\d+)$/i.exec(String(code || ''));
+    if (!m) return String(code || '—');
+    const n = Number(m[1]);
+    return 'CH ' + (n < 10 ? '0' + n : n);
+  }
+
   function renderLoading() {
     el.innerHTML = '<div class="vv-sheet__head"><h2>Cargando…</h2></div><div class="vv-sheet__body"><div class="vv-skeleton"></div></div>';
   }
@@ -137,7 +145,7 @@ export function createSheet(root, options) {
           <span class="vv-ev__text">${esc(e.type || e.summary || e.result || '')}</span></li>`).join('');
 
     const cameraItems = cameras.map((c) => `
-      <li>${esc(c.code || c.label || c.id)} ${c.coverage ? `<span class="vv-muted">${esc(c.coverage)}</span>` : ''}
+      <li>${esc(channelLabel(c.code || c.label || c.id))} <span class="vv-muted">${esc(c.coverage || '')}</span>
         <button class="vv-btn vv-btn--ghost" data-camera="${esc(c.id || c.camera_id)}">▶ Directo</button></li>`).join('');
 
     const deviceItems = devices.map((d) => `
@@ -159,6 +167,7 @@ export function createSheet(root, options) {
         <button class="vv-btn" data-act="occupations">👥 Ocupaciones</button>
       </div>
       <div class="vv-sheet__body">
+        ${v.demo && v.demo.enabled ? '<p class="vv-demo-banner" role="note"><span aria-hidden="true">◈</span> Vista de demostración · las acciones no salen de esta pantalla</p>' : ''}
         <table class="vv-kv">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join('')}</table>
         ${cameraItems ? `<h3>Cámaras que la cubren</h3><ul class="vv-list">${cameraItems}</ul>` : ''}
         ${deviceItems ? `<h3>Dispositivos</h3><ul class="vv-list">${deviceItems}</ul>` : ''}

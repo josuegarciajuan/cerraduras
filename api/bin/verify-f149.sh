@@ -18,7 +18,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=11
+TOTAL_PHASES=19
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -707,6 +707,367 @@ phase11() {
   fi
 }
 
+
+# ═══════════════════════════════════════════════════════════════════
+# F149.1 — Rediseño corporativo, navegación estable, ascensor, cámaras
+# y demo 320. Fases 12..19 (acumulativas).
+# ═══════════════════════════════════════════════════════════════════
+
+VV_ASSETS="$API/public/assets/viavalentia"
+VV_JS="$VV_ASSETS/js"
+VV_PAGE="$API/public/viavalentia/index.html"
+
+unit_node() { # unit_node <archivo>
+  local rel="$1"
+  local out
+  if out=$(cd "$API" && node "tests/Unit/${rel}" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit ${rel} ($(printf '%s\n' "$out" | grep -oE 'Passed: [0-9]+' | head -1))"
+    return 0
+  fi
+  fail "unit ${rel}"
+  printf '%s\n' "$out" | grep -E '❌|Passed' | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  return 1
+}
+
+unit_php() { # unit_php <archivo>
+  local rel="$1"
+  local out
+  if out=$(cd "$API" && php "tests/Unit/${rel}" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit ${rel} ($(printf '%s\n' "$out" | grep -oE 'Passed: [0-9]+' | head -1))"
+    return 0
+  fi
+  fail "unit ${rel}"
+  printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  return 1
+}
+
+grep_pass() { # grep_pass <etiqueta> <patrón> <archivo…>
+  local label="$1"; shift
+  local pattern="$1"; shift
+  if grep -qE -- "$pattern" "$@" 2>/dev/null; then
+    pass "$label"
+  else
+    fail "$label"
+  fi
+}
+
+grep_fail() { # grep_fail <etiqueta> <patrón> <archivo…>
+  local label="$1"; shift
+  local pattern="$1"; shift
+  if grep -qE -- "$pattern" "$@" 2>/dev/null; then
+    fail "$label"
+  else
+    pass "$label"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 12
+phase12() {
+  title "FASE 12 — Spec y contratos F149.1"
+
+  for f in requirements design contracts tasks; do
+    if grep -q "^# Fase 149.1" "$ROOT/.specs/specs/$f.md"; then
+      pass "spec/$f.md tiene la sección «Fase 149.1»"
+    else
+      fail "spec/$f.md no tiene la sección «Fase 149.1»"
+    fi
+  done
+
+  local trace_ok=1
+  for phase in F149 F149.1; do
+    bash "$ROOT/tools/spec-trace-check.sh" "$phase" >/tmp/f149-1-trace.log 2>&1 || trace_ok=0
+    if ! grep -q '^RESULT: PASS' /tmp/f149-1-trace.log; then
+      trace_ok=0
+      tail -6 /tmp/f149-1-trace.log | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
+  if [ "$trace_ok" -eq 1 ]; then
+    pass "trazabilidad RF ⇄ TSK de F149 y F149.1"
+  else
+    fail "trazabilidad RF ⇄ TSK de F149 y F149.1"
+  fi
+
+  grep_pass "la página declara el panel Explorar" 'id="vv-explore"' "$VV_PAGE"
+  grep_pass "la página declara el distintivo de demo" 'id="vv-demo-badge"' "$VV_PAGE"
+  grep_pass "la página carga los módulos F149.1" 'floor-transition\.js' "$VV_PAGE"
+  grep_pass "la guía documenta la demo 320" 'demo=320' "$ROOT/docs/ops-viavalentia.md"
+
+  if [ -f "$E2E/baseline/f149-1-runner-baseline.txt" ]; then
+    pass "línea base F149.1 presente"
+  else
+    fail "falta la línea base F149.1"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 13
+phase13() {
+  title "FASE 13 — Identidad corporativa"
+
+  local foto="$VV_ASSETS/media/fachada.webp"
+  if [ -f "$foto" ]; then
+    local bytes
+    bytes=$(stat -c %s "$foto")
+    if [ "$bytes" -lt 512000 ]; then
+      pass "fachada local ($((bytes/1024)) KB)"
+    else
+      fail "la fachada pesa demasiado: $bytes bytes"
+    fi
+  else
+    fail "falta $foto"
+  fi
+  if [ -f "$VV_ASSETS/media/monogram-vv.svg" ]; then
+    pass "monograma corporativo local"
+  else
+    fail "falta el monograma corporativo"
+  fi
+
+  grep_fail "sin hotlink a viavalentia.com" 'viavalentia\.com/wp-content' \
+    "$VV_PAGE" "$VV_ASSETS/viavalentia.css"
+  grep_pass "el fondo usa la fachada local" 'fachada\.webp' "$VV_ASSETS/viavalentia.css"
+  grep_pass "el canvas es transparente (alpha)" 'alpha: true' "$VV_JS/scene/renderer.js"
+  grep_pass "la escena no pinta fondo opaco" 'scene\.background = null' "$VV_JS/scene/renderer.js"
+  grep_pass "paleta corporativa cálida" '--vv-ivory' "$VV_ASSETS/viavalentia.css"
+  grep_pass "tipografía editorial en la cabecera" '--vv-serif' "$VV_ASSETS/viavalentia.css"
+
+  if grep -q '^\s*\.vv-minimap' "$VV_ASSETS/viavalentia.css"; then
+    fail "la hoja de estilos todavía define el minimapa"
+  else
+    pass "sin minimapa en la hoja de estilos"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright corporate-ui.spec.js /tmp/f1491-corporate.log; then
+    pass "identidad, panel, cámara estable, axe y móvil"
+  else
+    fail "Playwright corporate-ui.spec.js"
+    tail -16 /tmp/f1491-corporate.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  if [ -f "$SHOTS/f1491-explore-open.png" ] && [ -f "$SHOTS/f1491-mobile-explore.png" ]; then
+    pass "capturas corporativas (escritorio y móvil)"
+  else
+    fail "faltan capturas corporativas"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 14
+phase14() {
+  title "FASE 14 — Exploración y cámara estable"
+
+  unit_node nav.test.js
+  unit_node rig-policy.test.js
+  unit_node interaction.test.js
+
+  grep_pass "el rig desactiva el paneo" 'enablePan = false' "$VV_JS/scene/rig.js"
+  grep_pass "el rig fija el ángulo polar" 'minPolarAngle = polar' "$VV_JS/scene/rig.js"
+  grep_pass "el panel Explorar es un módulo propio" 'createExplorePanel' "$VV_JS/main.js"
+  grep_fail "no quedan botones de planta en la navegación" 'data-floor="\$\{f\}"' "$VV_JS/ui/nav-ui.js"
+  grep_fail "no se renderiza el minimapa" 'renderMinimap' "$VV_JS/ui/nav-ui.js" "$VV_JS/main.js"
+
+  wait_map_slots_free 90 || true
+  if run_playwright navigation.spec.js /tmp/f1491-nav.log; then
+    pass "ascensor, búsqueda, filtros, teclado, enlace profundo y axe"
+  else
+    fail "Playwright navigation.spec.js"
+    tail -16 /tmp/f1491-nav.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 15
+phase15() {
+  title "FASE 15 — Ciclo de plantas y ascensor"
+
+  unit_node floor-transition.test.js
+  unit_node map-geometry.test.js
+
+  grep_fail "no hay materiales fantasma por planta" 'withOpacity' "$VV_JS/scene/building.js"
+  grep_fail "la planta no se bifurca por «active»" 'active \? materials' "$VV_JS/scene/building.js"
+  grep_pass "las plantas se construyen en y=0" 'group.position.y = 0' "$VV_JS/main.js"
+  grep_pass "la transición normaliza las plantas" 'normalize' "$VV_JS/model/floor-transition.js"
+  grep_pass "la cabina del ascensor tiene puertas" 'vv-elevator__door' "$VV_JS/ui/elevator.js"
+  grep_pass "el viaje respeta el movimiento reducido" 'reduced' "$VV_JS/ui/elevator.js"
+
+  wait_map_slots_free 90 || true
+  if run_playwright floor-lifecycle.spec.js /tmp/f1491-floor.log; then
+    pass "viajes 2→3→4→2 completos, cabina y movimiento reducido"
+  else
+    fail "Playwright floor-lifecycle.spec.js"
+    tail -16 /tmp/f1491-floor.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  if [ -f "$SHOTS/f1491-corporate-floor-3.png" ] && [ -f "$SHOTS/f1491-elevator-travel.png" ]; then
+    pass "capturas de plantas y viaje"
+  else
+    fail "faltan capturas de plantas o del viaje"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 16
+phase16() {
+  title "FASE 16 — Cámaras y directo"
+
+  unit_node camera-map.test.js
+  unit_node map-template.test.js
+  unit_node map-geometry.test.js
+
+  if out=$(cd "$API" && php bin/map-template-check.php 2>&1) && printf '%s' "$out" | grep -q 'OK: plantilla válida'; then
+    pass "plantilla válida con objetivo de cámara"
+  else
+    fail "plantilla inválida"
+    printf '%s\n' "$out" | tail -5 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  grep_pass "la plantilla declara el objetivo de C3" '"target"' "$API/config/map/viavalentia.v1.json"
+  grep_pass "el picking resuelve la cámara por metadatos" 'userData\.pick' "$VV_JS/scene/picking.js"
+  grep_pass "el visor usa hotel_camera_id" 'hc=' "$VV_JS/ui/camera-popup.js"
+  grep_pass "la ficha muestra CH nn" 'channelLabel' "$VV_JS/ui/sheet.js"
+
+  wait_map_slots_free 90 || true
+  if run_playwright camera-map.spec.js /tmp/f1491-camera.log; then
+    pass "15 canales, cámara frontal al ascensor y directo por id"
+  else
+    fail "Playwright camera-map.spec.js"
+    tail -16 /tmp/f1491-camera.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  local cams
+  cams=$(mysql_q "SELECT COUNT(*) FROM map_slot_assignments WHERE kind='CAMERA' AND hotel_camera_id IS NOT NULL")
+  if [ "${cams:-0}" -ge 15 ]; then
+    pass "asignaciones de cámara con hotel_camera_id ($cams)"
+  else
+    fail "faltan asignaciones de cámara con hotel_camera_id ($cams)"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 17
+phase17() {
+  title "FASE 17 — Demo 320 segura"
+
+  unit_node demo-room.test.js
+  unit_node room-visual.test.js
+
+  grep_fail "el ejecutor demo no usa fetch" 'fetch\(' "$VV_JS/ui/demo-actions.js"
+  grep_pass "la demo se activa solo con ?demo=320" "DEMO_ROOM = '320'" "$VV_JS/model/demo-room.js"
+  grep_pass "la demo se anuncia en la interfaz" 'Vista de demostración' "$VV_PAGE" "$VV_JS/ui/sheet.js"
+
+  local room320
+  room320=$(mysql_q "SELECT COUNT(*) FROM map_slot_assignments a JOIN rooms r ON r.id=a.room_id
+      WHERE a.kind='ROOM' AND r.code='320' AND a.floor=3")
+  expect_eq "la habitación 320 tiene posición real en la planta 3" "1" "$room320"
+
+  wait_map_slots_free 90 || true
+  if run_playwright demo-320.spec.js /tmp/f1491-demo.log; then
+    pass "demo ocupada, operable y con cero escrituras"
+  else
+    fail "Playwright demo-320.spec.js"
+    tail -16 /tmp/f1491-demo.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  if [ -f "$SHOTS/f1491-demo-320.png" ]; then
+    pass "captura de la demo 320"
+  else
+    fail "falta la captura de la demo 320"
+  fi
+}
+
+# ---------------------------------------------------------------- FASE 18
+phase18() {
+  title "FASE 18 — Responsive, accesibilidad y rendimiento"
+
+  grep_pass "bandeja inferior en móvil" 'max-width: 900px' "$VV_ASSETS/viavalentia.css"
+  grep_pass "altura dinámica del viewport" 'dvh' "$VV_ASSETS/viavalentia.css"
+  grep_pass "movimiento reducido en CSS" 'prefers-reduced-motion' "$VV_ASSETS/viavalentia.css"
+  grep_pass "safe-area en móvil" 'safe-area-inset' "$VV_ASSETS/viavalentia.css"
+  grep_pass "el editor se mantiene disponible" 'Editar plano' "$VV_JS/main.js"
+  grep_pass "el iframe del panel no se recrea" 'vv-map-frame' "$API/public/panel/index.html"
+
+  unit_node editor-drafts.test.js
+  unit_node room-visual.test.js
+
+  wait_map_slots_free 90 || true
+  if run_playwright editor.spec.js /tmp/f1491-editor.log; then
+    pass "editor de posiciones intacto"
+  else
+    fail "Playwright editor.spec.js"
+    tail -16 /tmp/f1491-editor.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright panel-embed.spec.js /tmp/f1491-panel.log; then
+    pass "plano embebido en /panel sin recargas"
+  else
+    fail "Playwright panel-embed.spec.js"
+    tail -16 /tmp/f1491-panel.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  local leftovers
+  leftovers=$(cd "$API" && php -r '
+require "src/Support/Autoload.php"; App\Support\Config::load(".env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+echo (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code LIKE \"T149%\"")->fetchColumn();
+' 2>/dev/null)
+  expect_eq "sin salas sintéticas residuales" "0" "$leftovers"
+}
+
+# ---------------------------------------------------------------- FASE 19
+phase19() {
+  title "FASE 19 — Cierre integral F149.1"
+
+  # Sin regresiones de la retirada de Tuya ni pollers.
+  if grep -rqE 'tuya-(pulsar|presence)|TUYA_ACCESS_' "$VV_JS" "$VV_PAGE" "$VV_ASSETS/viavalentia.css" 2>/dev/null; then
+    fail "el plano reintroduce referencias a Tuya"
+  else
+    pass "el plano no toca Tuya"
+  fi
+  if grep -rqE 'setInterval\(.*(fetch|api)' "$VV_JS" 2>/dev/null; then
+    fail "hay sondeo periódico nuevo en el plano"
+  else
+    pass "sin sondeo periódico nuevo"
+  fi
+
+  # Recursos y capturas finales.
+  local missing=0
+  for shot in f1491-corporate-floor-2.png f1491-corporate-floor-3.png f1491-corporate-floor-4.png \
+              f1491-explore-open.png f1491-elevator-panel.png f1491-elevator-travel.png \
+              f1491-camera-live.png f1491-demo-320.png f1491-mobile-explore.png; do
+    [ -f "$SHOTS/$shot" ] || { fail "falta la captura $shot"; missing=1; }
+  done
+  [ "$missing" -eq 0 ] && pass "capturas finales completas"
+
+  # Documentación viva.
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.1' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.1"
+    fi
+  done
+
+  # Producción sirve la fachada y el panel Explorar.
+  local code
+  code=$(http_code "$API_BASE/assets/viavalentia/media/fachada.webp")
+  expect_eq "fachada servida por la API" "200" "$code"
+  code=$(http_code "$API_BASE/viavalentia")
+  expect_eq ":8080 rechaza /viavalentia sin gate" "403" "$code"
+
+  # Regresión de los units del plano (rápida, sin navegador).
+  unit_node floor-transition.test.js
+  unit_node camera-map.test.js
+  unit_node demo-room.test.js
+  unit_node rig-policy.test.js
+  unit_node nav.test.js
+  unit_node map-template.test.js
+  unit_node room-visual.test.js
+  unit_node interaction.test.js
+
+  if out=$(cd "$API" && node tests/Unit/croquis-logic.test.js 2>&1) && printf '%s' "$out" | grep -qE 'Failed: 0|0 failed'; then
+    pass "croquis compartido del dashboard intacto"
+  else
+    fail "croquis-logic.test.js"
+    printf '%s\n' "$out" | grep -E '❌|Passed' | tail -6 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+}
+
 # Las fases 1..11 se implementan en su propia iteración. Mientras no existan,
 # su verificación falla de forma explícita (nunca SKIP silencioso).
 not_implemented() {
@@ -719,7 +1080,8 @@ run_phase() {
     0) phase0 ;;
     1) phase1 ;; 2) phase2 ;; 3) phase3 ;; 4) phase4 ;; 5) phase5 ;;
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
-    11) phase11 ;;
+    11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
+    15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -748,6 +1110,9 @@ case "${1:-}" in
     printf '  4  Edición de asignaciones\n  5  Acceso: gate, /viavalentia y panel\n'
     printf '  6  Maqueta 3D estática\n  7  Estado en vivo en 3D\n  8  Interacción y control\n'
     printf '  9  Navegación y accesibilidad\n  10 Editor de posiciones\n  11 Panel y verificación final\n'
+  printf '  12 Spec y contratos F149.1\n  13 Identidad corporativa\n  14 Exploración y cámara estable\n'
+  printf '  15 Ciclo de plantas y ascensor\n  16 Cámaras y directo\n  17 Demo 320\n'
+  printf '  18 Responsive, accesibilidad y rendimiento\n  19 Cierre integral F149.1\n'
     exit 0
     ;;
   *)

@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { PALETTE, withOpacity } from './materials.js';
+import { PALETTE } from './materials.js';
 
 const CUT = 1.2;
 
@@ -29,28 +29,20 @@ function label(text, className) {
 /**
  * @param {object} floorPlan resultado de VVGeometry.buildFloor
  * @param {object} materials
- * @param {{active:boolean, showLabels:boolean}} options
+ * @param {{showLabels?:boolean}} options
+ *
+ * F149.1: todas las plantas se construyen con los materiales reales. La
+ * visibilidad la gobierna `group.visible` (y el viaje del ascensor), nunca una
+ * copia translúcida de los materiales: esas copias eran la causa de que las
+ * plantas se vieran «vacías» al cambiar de piso.
  */
 export function buildFloor(floorPlan, materials, options) {
   const opts = options || {};
-  const active = opts.active !== false;
   const dims = floorPlan.dimensions;
   const group = new THREE.Group();
   group.name = 'floor-' + floorPlan.floor;
 
-  const mat = active ? materials : {
-    plaster: withOpacity(materials.plaster, 0.08),
-    cut: withOpacity(new THREE.MeshStandardMaterial({ color: PALETTE.cutLine }), 0.05),
-    carpetLobby: withOpacity(materials.carpetLobby, 0.08),
-    carpetUpper: withOpacity(materials.carpetUpper, 0.08),
-    navy: withOpacity(materials.navy, 0.08),
-    wood: withOpacity(materials.wood, 0.08),
-    marbleBeige: withOpacity(materials.marbleBeige, 0.08),
-    marbleBlack: withOpacity(materials.marbleBlack, 0.08),
-    steel: withOpacity(materials.steel, 0.08),
-    glass: withOpacity(materials.glass, 0.05),
-    dome: withOpacity(materials.dome, 0.08),
-  };
+  const mat = materials;
 
   // ── Suelo ──────────────────────────────────────────────────────────
   const carpet = floorPlan.center === 'lobby' ? mat.carpetLobby : mat.carpetUpper;
@@ -80,7 +72,7 @@ export function buildFloor(floorPlan, materials, options) {
     const a = floorPlan.atrium;
     const hole = new THREE.Mesh(
       new THREE.BoxGeometry(a.x1 - a.x0, 0.1, a.z1 - a.z0),
-      new THREE.MeshBasicMaterial({ color: 0x05070c })
+      new THREE.MeshBasicMaterial({ color: 0x2a241d })
     );
     hole.position.set((a.x0 + a.x1) / 2, 0.02, (a.z0 + a.z1) / 2);
     group.add(hole);
@@ -141,7 +133,7 @@ export function buildFloor(floorPlan, materials, options) {
 
     // Línea de corte blanca en la cara superior.
     const geo = new THREE.EdgesGeometry(wall.geometry);
-    const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: PALETTE.cutLine, transparent: !active, opacity: active ? 1 : 0.15 }));
+    const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: PALETTE.cutLine }));
     line.position.copy(wall.position);
     line.rotation.copy(wall.rotation);
     group.add(line);
@@ -166,30 +158,20 @@ export function buildFloor(floorPlan, materials, options) {
     leaf.userData = { room: room.code, slot: room.slot, hinge: room.hinge, alongX };
     group.add(leaf);
 
-    // Volumen «linterna» de la habitación detrás de la puerta.
-    const depth = room.depth || 4;
-    // La normal de la puerta apunta al pasillo; la habitación está detrás.
-    const lanternW = alongX ? room.door.width : depth;
-    const lanternD = alongX ? depth : room.door.width;
-    const cx = alongX ? room.door.x : room.door.x - room.door.nx * (depth / 2 + 0.05);
-    const cz = alongX ? room.door.z - room.door.nz * (depth / 2 + 0.05) : room.door.z;
-    const lantern = box(lanternW, CUT - 0.06, lanternD, mat.glass);
-    // Las linternas no proyectan sombra: si no, oscurecen el pasillo y la
-    // maqueta deja de leerse.
-    lantern.castShadow = false;
-    lantern.receiveShadow = false;
-    lantern.position.set(cx, (CUT - 0.06) / 2, cz);
-    lantern.name = 'lantern-' + room.code;
-    lantern.userData = { room: room.code, slot: room.slot };
-    group.add(lantern);
+    // El volumen de la habitación, su luz y su monigote los construye
+    // `room-lantern.js` (una sola fuente): aquí solo quedan muros, puerta y
+    // rótulo, para no superponer dos cajas de vidrio sobre la misma sala.
 
     if (opts.showLabels !== false) {
       const tag = label(room.code, 'vv-label vv-label--room');
-      // Encima del muro cortado y algo retirado de la puerta para que no se
-      // solape con el rótulo de estado que vive a ras de suelo. Las salas
-      // impares suben un poco para que dos números vecinos no se pisen.
-      const lift = CUT + 0.45 + (roomIndex % 2 ? 0.34 : 0);
-      tag.position.set(room.door.x + room.door.nx * 0.9, lift, room.door.z + room.door.nz * 0.9);
+      // F149.1: el número se coloca sobre el volumen de la habitación (no sobre
+      // el pasillo). Así los rótulos se reparten alrededor del anillo y dejan de
+      // amontonarse en las esquinas y sobre las cámaras.
+      const depth = room.depth || 4;
+      const lift = CUT + 0.6 + (roomIndex % 2 ? 0.34 : 0);
+      const cx = room.door.x - room.door.nx * (depth / 2 + 0.15);
+      const cz = room.door.z - room.door.nz * (depth / 2 + 0.15);
+      tag.position.set(cx, lift, cz);
       tag.userData = { room: room.code, kind: 'room-label' };
       tag.center.set(0.5, 0.5);
       group.add(tag);
@@ -231,6 +213,12 @@ export function buildFloor(floorPlan, materials, options) {
   coreTag.position.set((c.x0 + c.x1) / 2, CUT + 0.3, (c.z0 + c.z1) / 2);
   group.add(coreTag);
 
+  // Placa de planta: orienta al operador y distingue visualmente cada piso.
+  const floorTag = label('PLANTA ' + floorPlan.floor, 'vv-label vv-label--floor');
+  floorTag.position.set((c.x0 + c.x1) / 2, CUT + 0.95, c.z0 - 0.9);
+  floorTag.userData = { kind: 'floor-label', floor: floorPlan.floor };
+  group.add(floorTag);
+
   // ── Bloque de servicio ─────────────────────────────────────────────
   const s = floorPlan.service;
   const serviceBox = box(s.x1 - s.x0, CUT, s.z1 - s.z0, mat.plaster);
@@ -240,13 +228,14 @@ export function buildFloor(floorPlan, materials, options) {
   return group;
 }
 
-/** Construye las tres plantas apiladas. */
+/** Construye las tres plantas apiladas (sin desplazamiento permanente). */
 export function buildBuilding(floors, materials, activeFloor) {
   const root = new THREE.Group();
   root.name = 'building';
-  floors.forEach((plan, index) => {
-    const group = buildFloor(plan, materials, { active: plan.floor === activeFloor, showLabels: plan.floor === activeFloor });
-    group.position.y = (plan.floor - 2) * (plan.dimensions.floor_height || 3.3) - (index * 0);
+  floors.forEach((plan) => {
+    const group = buildFloor(plan, materials, { showLabels: true });
+    group.position.y = 0;
+    group.visible = plan.floor === activeFloor;
     root.add(group);
   });
   return root;

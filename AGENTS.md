@@ -2377,3 +2377,31 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 y la regresión `bash api/bin/run-tests.sh`. E2E con `tools/map3d-e2e`
 (Playwright + Chromium): smoke, acceso, maqueta, estado, simulación real,
 control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
+
+### F149.1 — Rediseño corporativo, navegación estable, ascensor, cámaras y demo 320
+
+- **Identidad**: fondo con la fachada real (`assets/viavalentia/media/fachada.webp`,
+  local, sin hotlink), velos marfil, cabecera editorial y paleta cálida. Canvas
+  transparente (alpha 0, sin `scene.background`) para que la foto se vea bajo la maqueta.
+- **Plantas**: las tres se construyen una vez con materiales reales y `y=0`; el viaje
+  vertical es solo animación. Se elimina la clonación translúcida de materiales (causa de
+  que la planta destino se viera vacía) y la linterna duplicada.
+- **Cámara**: `model/rig-policy.js` fija el polar, acota el zoom (16–54) y desactiva el
+  paneo; el centrado conserva el azimut. OrbitControls sigue con damping y `settle`.
+- **Navegación**: solo ascensor. Se eliminan `P2/P3/P4`, el minimapa y `PgUp/PgDn`.
+  Búsqueda y filtros viven en el panel `Explorar habitaciones` (bandeja inferior en móvil).
+- **Ascensor**: cabina boutique (puertas, madera, latón, display ámbar) y secuencia
+  cerrar → viajar → llegar → abrir. `Esc` salta esperas decorativas; movimiento reducido
+  acorta el viaje.
+- **Cámaras**: `model/camera-map.js` resuelve canal (`hotel-realm-chN` → `CH nn`) y
+  `hotel_camera_id` por planta+slot. C3 lleva `target` explícito al ascensor (validado en
+  PHP y JS). El picking usa `userData.pick` y el visor abre `/almacen-live?hc=<id>`; sin
+  asignación no hay stream.
+- **Demo**: `?demo=320` superpone una vista ocupada/iluminada/operable con ejecutor local
+  (`ui/demo-actions.js`, sin `fetch`). Cero `POST/PUT/PATCH/DELETE`; requiere asignación
+  real de la 320. Distintivo permanente y aviso en la ficha.
+- **Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.**
+- **Verificación**: `bash api/bin/verify-f149.sh --all` (fases 0–19),
+  `bash tools/spec-trace-check.sh F149.1`, units `floor-transition`, `camera-map`,
+  `demo-room`, `rig-policy`, `nav`, `map-template`, `map-geometry` y suites Playwright
+  `corporate-ui`, `floor-lifecycle`, `camera-map`, `demo-320` (además de las de F149).

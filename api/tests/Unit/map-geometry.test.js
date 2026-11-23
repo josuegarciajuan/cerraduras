@@ -160,6 +160,17 @@ check(G.doorInFrustum(c1, h05.door, 40), 'C1 ve H05 (mismo lado)');
 const h11 = floors[0].rooms.find((r) => r.slot === 'H11');
 check(!G.doorInFrustum(c1, h11.door, 5), 'C1 no ve H11 (detrás)');
 
+// ── F149.1: objetivo explícito de la cámara frontal ──────────────────
+const c3 = floors[0].cameras.find((c) => c.slot === 'C3');
+check(!!(c3 && c3.target), 'C3 conserva el objetivo explícito del ascensor');
+check(c3.target.x === 6.8 && Math.abs(c3.target.z - 7) < 1e-9, 'el objetivo de C3 es el centro de las puertas');
+check(floors.every((f) => {
+  const c = f.cameras.find((x) => x.slot === 'C3');
+  return c && c.target && c.target.x === c3.target.x;
+}), 'las tres plantas comparten el objetivo de C3');
+const c1t = floors[0].cameras.find((c) => c.slot === 'C1');
+check(c1t.target === null, 'las cámaras sin objetivo quedan con target nulo');
+
 console.log('\n' + '='.repeat(60));
 console.log(`Passed: ${passed}  Failed: ${failed}`);
 process.exit(failed > 0 ? 1 : 0);

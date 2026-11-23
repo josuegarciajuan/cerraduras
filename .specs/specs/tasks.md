@@ -12455,3 +12455,62 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-52: iframe persistente en `#ro`, puente `postMessage` y pausa. → RF-583
 - [x] TSK-F149-53: documentación (`AGENTS.md`, `docs/ops-viavalentia.md`, `docs/ops.md`). → RF-571…587
 - [x] TSK-F149-54: verificación final `--all`, regresión, seguridad, rendimiento y publicación. → RF-571…587
+
+---
+
+# Fase 149.1 — Rediseño corporativo y experiencia del plano
+
+Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f149.sh`
+(fases 12–19) y `tools/spec-trace-check.sh F149.1`.
+
+## Fase 12 — Spec y contratos
+- [x] TSK-F149.1-01: requisitos, diseño, contratos y tareas de la fase. → RF-588…RF-599
+- [x] TSK-F149.1-02: fases 12–19 en `verify-f149.sh` y línea base F149.1. → RF-599
+- [x] TSK-F149.1-03: documentación operativa y `AGENTS.md`. → RF-595, RF-599
+
+## Fase 13 — Identidad corporativa
+- [x] TSK-F149.1-04: fachada local `media/fachada.webp` y monograma SVG. → RF-588, RF-598
+- [x] TSK-F149.1-05: shell HTML corporativo (cabecera, panel, escenario, distintivo demo). → RF-588, RF-589
+- [x] TSK-F149.1-06: tema cálido, tipografía editorial y contraste AA. → RF-588, RF-597
+- [x] TSK-F149.1-07: canvas transparente y luces cálidas. → RF-588, RF-598
+
+## Fase 14 — Exploración y cámara
+- [x] TSK-F149.1-08: `explore-panel.js` con foco, `Escape` y `data-explore-open`. → RF-589, RF-597
+- [x] TSK-F149.1-09: `nav-ui.js` con búsqueda, filtros con contador y listado. → RF-589
+- [x] TSK-F149.1-10: `filterCounts` en `model/nav.js`. → RF-589
+- [x] TSK-F149.1-11: retirada de botones de planta y minimapa. → RF-592
+- [x] TSK-F149.1-12: `rig-policy.js` con polar fijo, zoom acotado y sin paneo. → RF-590
+- [x] TSK-F149.1-13: `rig.js` con asentamiento y centrado que conserva azimut. → RF-590
+- [x] TSK-F149.1-14: búsqueda interplanta delegada en la transición. → RF-589, RF-591
+
+## Fase 15 — Plantas y ascensor
+- [x] TSK-F149.1-15: materiales reales y `y=0` en `building.js`. → RF-591
+- [x] TSK-F149.1-16: una sola fuente del volumen de habitación (`room-lantern`). → RF-591
+- [x] TSK-F149.1-17: assets de las tres plantas y `assetsByFloor`. → RF-591
+- [x] TSK-F149.1-18: `floor-transition.js` con `createRun`/`applyFrame`/`normalize`. → RF-591, RF-592
+- [x] TSK-F149.1-19: cabina boutique y secuencia de viaje. → RF-592
+- [x] TSK-F149.1-20: `Esc`, movimiento reducido y recuperación ante fallo. → RF-592, RF-597
+- [x] TSK-F149.1-21: placa de planta y rótulos sobre el volumen. → RF-591
+
+## Fase 16 — Cámaras
+- [x] TSK-F149.1-22: `target` opcional en plantilla y validadores PHP/JS. → RF-593
+- [x] TSK-F149.1-23: `camera-map.js` (canal, etiqueta, orientación, ascensor). → RF-593
+- [x] TSK-F149.1-24: domo con `CH nn`, hitbox y metadatos de picking. → RF-593, RF-594
+- [x] TSK-F149.1-25: visor modal por `hotel_camera_id` y estado sin vincular. → RF-594
+- [x] TSK-F149.1-26: ficha con `CH nn` y directo por id. → RF-594
+
+## Fase 17 — Demo 320
+- [x] TSK-F149.1-27: `demo-room.js` (parseo, overlay, acciones locales). → RF-595, RF-596
+- [x] TSK-F149.1-28: `demo-actions.js` sin acceso HTTP. → RF-596
+- [x] TSK-F149.1-29: inyección del ejecutor en `interaction.js`. → RF-596
+- [x] TSK-F149.1-30: distintivo, aviso en ficha y acciones completas. → RF-595
+
+## Fase 18 — Transversal
+- [x] TSK-F149.1-31: responsive con bandeja inferior, `dvh` y safe area. → RF-597, RF-598
+- [x] TSK-F149.1-32: foco, teclado y cierre por capas. → RF-597
+- [x] TSK-F149.1-33: editor y plano embebido intactos. → RF-598, RF-599
+- [x] TSK-F149.1-34: presupuesto de recursos y draw calls. → RF-598
+
+## Fase 19 — Cierre
+- [x] TSK-F149.1-35: unidades nuevas (floor/camera/demo/rig) y E2E nuevas. → RF-599
+- [x] TSK-F149.1-36: verificación `--all`, regresión global y publicación. → RF-599

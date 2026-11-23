@@ -4,10 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="theme-color" content="#0b1220" />
+    <meta name="theme-color" content="#f6f1e7" />
     <meta name="vv-mode" content="{{VV_MODE}}" />
     <meta name="vv-csrf" content="{{VV_CSRF}}" />
     <title>Vía Valentia · Plano del hotel</title>
+    <link rel="preload" as="image" href="/assets/viavalentia/media/fachada.webp" />
     <link rel="stylesheet" href="/assets/viavalentia/viavalentia.css" />
     <script type="importmap" nonce="{{VV_NONCE}}">
       {
@@ -22,17 +23,48 @@
     <script src="/assets/dashboard-states.js"></script>
     <script src="/assets/viavalentia/js/model/geometry.js"></script>
     <script src="/assets/viavalentia/js/model/room-visual.js"></script>
+    <script src="/assets/viavalentia/js/model/camera-map.js"></script>
+    <script src="/assets/viavalentia/js/model/floor-transition.js"></script>
+    <script src="/assets/viavalentia/js/model/rig-policy.js"></script>
+    <script src="/assets/viavalentia/js/model/demo-room.js"></script>
     <script src="/assets/viavalentia/js/ui/commands.js"></script>
     <script src="/assets/viavalentia/js/model/nav.js"></script>
     <script src="/assets/viavalentia/js/editor/drafts.js"></script>
   </head>
   <body>
-    <main class="vv-app" role="main">
-      <div id="vv-stage" class="vv-stage" aria-label="Maqueta 3D del hotel"></div>
-      <header class="vv-topbar">
-        <h1>Vía Valentia</h1>
-        <p id="vv-status" class="vv-status">Cargando el plano…</p>
+    <main class="vv-app" role="main" data-explore-open="false" data-demo="false">
+      <div class="vv-backdrop" aria-hidden="true"></div>
+
+      <header class="vv-header">
+        <div class="vv-brand">
+          <img class="vv-brand__mark" src="/assets/viavalentia/media/monogram-vv.svg"
+               alt="" aria-hidden="true" width="44" height="44" />
+          <div class="vv-brand__text">
+            <p class="vv-eyebrow">Hotel Vía Valentia</p>
+            <h1>Plano en vivo</h1>
+          </div>
+        </div>
+        <p id="vv-status" class="vv-status" role="status" aria-live="polite">Cargando el plano…</p>
+        <div class="vv-header__actions">
+          <button id="vv-explore-toggle" class="vv-btn vv-explore-toggle"
+                  type="button" aria-controls="vv-explore" aria-expanded="false">
+            <span aria-hidden="true">⌕</span> Explorar habitaciones
+          </button>
+        </div>
       </header>
+
+      <section class="vv-workspace">
+        <aside id="vv-explore" class="vv-explore" aria-label="Explorar habitaciones" hidden></aside>
+        <div class="vv-scene-shell">
+          <div id="vv-stage" class="vv-stage" role="application"
+               aria-label="Maqueta 3D del hotel"></div>
+        </div>
+      </section>
+
+      <p id="vv-demo-badge" class="vv-demo-badge" role="status" hidden>
+        <span aria-hidden="true">◈</span> Vista de demostración · habitación 320
+      </p>
+
       <noscript>
         <p class="vv-noscript">Necesitas JavaScript para ver el plano 3D.</p>
       </noscript>

@@ -105,6 +105,24 @@ check(N.nextFloor(2, 1) === 3 && N.nextFloor(3, 1) === 4, 'siguiente planta');
 check(N.nextFloor(4, 1) === 2, 'cíclico al subir desde 4');
 check(N.nextFloor(2, -1) === 4, 'cíclico al bajar desde 2');
 
+// ── F149.1: contadores por filtro (panel Explorar) ───────────────────
+const panelVisuals = [
+  { code: '201', floor: 2, flags: { guestInside: true }, noDevices: false },
+  { code: '202', floor: 2, flags: { anomaly: true }, noDevices: false },
+  { code: '203', floor: 2, flags: { stale: true }, noDevices: false },
+  { code: '301', floor: 3, flags: {}, noDevices: true },
+  { code: '302', floor: 3, flags: {}, noDevices: false, unassigned: true },
+];
+const filterCounts = N.filterCounts(panelVisuals);
+check(filterCounts[''] === 5, 'contador «Todas» cuenta todas las salas');
+check(filterCounts.occupied === 1, 'contador de ocupadas');
+check(filterCounts.alerts === 2, 'contador de alertas (anomalía + sin datos)');
+check(filterCounts.nodata === 1, 'contador de sin datos');
+check(filterCounts.nodevices === 1, 'contador de sin dispositivos');
+check(filterCounts.unassigned === 1, 'contador de sin asignar');
+check(Object.keys(filterCounts).length === N.filters().length, 'hay un contador por filtro');
+check(N.filterCounts([])[''] === 0, 'sin salas todo cuenta 0');
+
 console.log('\n' + '='.repeat(60));
 console.log(`Passed: ${passed}  Failed: ${failed}`);
 process.exit(failed > 0 ? 1 : 0);
