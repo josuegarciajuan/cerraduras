@@ -93,10 +93,14 @@ final class ZigbeeBridgeClient
     public function permitJoin(ZigbeeAntenna $antenna, int $seconds): array
     {
         $seconds = max(0, min(254, $seconds));
-        return $this->request($antenna, 'permit_join', [
-            'value' => $seconds > 0,
-            'time' => $seconds,
-        ], 18);
+        // Z2M 2.x solo acepta `time`; 1.x usaba `value` + `time`. Enviar ambos a
+        // 2.x puede rechazar la petición, y sin ventana no hay emparejamiento.
+        $major = (int) explode('.', ltrim((string) $antenna->z2mVersion, 'vV'))[0];
+        $payload = ['time' => $seconds];
+        if ($major < 2) {
+            $payload['value'] = $seconds > 0;
+        }
+        return $this->request($antenna, 'permit_join', $payload, 18);
     }
 
     /**
