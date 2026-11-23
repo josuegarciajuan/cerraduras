@@ -124,11 +124,23 @@ switch ($cmd) {
         out(['ok' => true, 'step' => $arg, 'room_id' => $roomId]);
         break;
 
+    case 'stat':
+        $roomId = (int) $pdo->query("SELECT id FROM rooms WHERE code='{$code}' LIMIT 1")->fetchColumn();
+        if ($roomId === 0) {
+            out(['ok' => false, 'error' => 'room_missing']);
+            exit(2);
+        }
+        $events = $pdo->query("SELECT kind, result, meta_json, occurred_at FROM access_events WHERE room_id={$roomId} ORDER BY id DESC LIMIT 5")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $count = (int) $pdo->query("SELECT COUNT(*) FROM access_events WHERE room_id={$roomId}")->fetchColumn();
+        out(['ok' => true, 'room_id' => $roomId, 'access_events' => $count, 'last' => $events]);
+        break;
+
     case 'teardown':
         $row = $pdo->query("SELECT id, COALESCE(pack_id,0) p FROM rooms WHERE code='{$code}' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
         if ($row !== false) {
             $rid = (int) $row['id'];
             $pid = (int) $row['p'];
+            $pdo->exec("DELETE FROM access_events WHERE room_id={$rid}");
             $pdo->exec("DELETE FROM anomalies WHERE room_id={$rid}");
             $pdo->exec("DELETE FROM iot_sessions WHERE room_id={$rid}");
             $pdo->exec("DELETE FROM map_slot_assignments WHERE room_id={$rid}");

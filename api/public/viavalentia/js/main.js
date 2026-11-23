@@ -16,9 +16,15 @@ import { createRoomLantern } from './scene/room-lantern.js';
 import { createMonigote } from './scene/monigote.js';
 import { createDoorController } from './scene/door.js';
 import { createLiveClient } from './net/live.js';
+import { createApi } from './net/api.js';
+import { createPicking } from './scene/picking.js';
+import { createSheet, createModal } from './ui/sheet.js';
+import { createCameraPopup } from './ui/camera-popup.js';
+import { createInteraction } from './ui/interaction.js';
 
 const VVGeometry = window.VVGeometry;
 const VVRoomVisual = window.VVRoomVisual;
+const VVCommands = window.VVCommands;
 const mode = document.querySelector('meta[name="vv-mode"]')?.content || 'standalone';
 const csrf = document.querySelector('meta[name="vv-csrf"]')?.content || '';
 const statusEl = document.getElementById('vv-status');
@@ -184,6 +190,69 @@ function build(floors, layout) {
   state.live.start();
   startTicker();
 
+  // ── Interacción y control (fase 8) ───────────────────────────────
+  const api = createApi({ csrf, mode });
+  const sheet = createSheet(container);
+  const modal = createModal(container);
+  const cameraPopup = createCameraPopup(container);
+
+  const interaction = createInteraction({
+    api,
+    commands: VVCommands,
+    sheet,
+    modal,
+    cameraPopup,
+    root: container,
+    readOnly: mode === 'embed' && false,
+    roomIdFor: (code) => {
+      const view = state.views[code];
+      return view ? view.room_id : null;
+    },
+    capabilitiesFor: (code) => {
+      const view = state.views[code];
+      return view ? Object.assign({}, view.capabilities) : null;
+    },
+    onRoomAction: (action, data) => {
+      // Luz optimista: se pinta el estado pedido como «pendiente» hasta que el
+      // servidor confirme (o el SSE corrija).
+      if (action === 'light' && data && data.state) {
+        const visual = state.visuals[data.code];
+        const asset = state.assets[data.code];
+        if (visual && asset) {
+          visual.light = Object.assign({}, visual.light, {
+            on: data.state === 'ON',
+            unconfirmed: true,
+            installed: true,
+          });
+          visual.badges = Object.assign({}, visual.badges, { light: data.state + '?' });
+          asset.lantern.update(visual, Date.now());
+          viewport.requestRender();
+          startTicker();
+        }
+      }
+    },
+    onLightRecheck: (code, status) => {
+      // El SSE actualizará la escena; aquí solo se marca la ficha si está abierta.
+      if (sheet.room() && sheet.room().code === code) {
+        sheet.render(sheet.room(), status, { items: [] });
+      }
+    },
+    toast: (text, kind) => interaction && interaction.showToast(text, kind),
+  });
+  state.interaction = interaction;
+  state.sheet = sheet;
+
+  createPicking(viewport.camera, viewport.renderer.domElement, viewport.scene, {
+    onClick: (hit, event) => {
+      if (hit.kind === 'camera') {
+        interaction.openCamera(hit.slot, null);
+        return;
+      }
+      interaction.setVisual(state.visuals[hit.code] || { noDevices: false });
+      interaction.openMenu(hit, event, state.visuals[hit.code] || { noDevices: false });
+    },
+  });
+
   window.__vv = {
     mode,
     csrf,
@@ -200,6 +269,9 @@ function build(floors, layout) {
     visual: (code) => state.visuals[code] || null,
     applyState: (payload) => applySnapshot(payload),
     transport: () => state.live.transport(),
+    interaction: () => state.interaction,
+    openMenu: (code) => state.interaction && state.interaction.openMenu({ code }, null, state.visuals[code] || { noDevices: false }),
+    openSheet: (code) => state.interaction && state.interaction.openSheet(code, state.views[code] ? state.views[code].room_id : null),
     select: (code) => {
       const plan = floors.find((f) => String(f.floor) === String(code).substring(0, 1)) || activePlan;
       const room = plan.rooms.find((r) => r.code === code);

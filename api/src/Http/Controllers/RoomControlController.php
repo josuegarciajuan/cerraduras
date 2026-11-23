@@ -126,7 +126,12 @@ final class RoomControlController
     {
         $roomId = $this->resolveRoomId($request);
         $body = is_array($request->jsonBody) ? $request->jsonBody : [];
-        $reason = isset($body['reason']) ? (string) $body['reason'] : 'manual_override';
+        // F149/RF-587: el plano se identifica con `X-Client-Origin: map` para
+        // que la apertura quede auditada como originada en el mapa.
+        $origin = strtolower(trim((string) ($_SERVER['HTTP_X_CLIENT_ORIGIN'] ?? '')));
+        $reason = isset($body['reason'])
+            ? (string) $body['reason']
+            : ($origin === 'map' ? 'map' : 'manual_override');
         $override = isset($body['override_cooldown']) && (bool) $body['override_cooldown'];
         if ($override) {
             $client = $request->attr('api_client');
@@ -295,6 +300,15 @@ final class RoomControlController
         if ($user !== null && method_exists($user, 'toArray')) {
             $data = $user->toArray();
             return (string) ($data['username'] ?? $data['display_name'] ?? 'panel');
+        }
+        $claims = $request->attr('map_session');
+        if (is_array($claims)) {
+            $jti = substr((string) ($claims['jti'] ?? ''), 0, 8);
+            return 'map:' . ($jti !== '' ? $jti : 'gate');
+        }
+        $origin = strtolower(trim((string) ($_SERVER['HTTP_X_CLIENT_ORIGIN'] ?? '')));
+        if ($origin === 'map') {
+            return 'map';
         }
         return 'panel';
     }

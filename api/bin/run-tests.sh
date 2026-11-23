@@ -12173,6 +12173,32 @@ else
 fi
 
 # =============================================================================
+# BLOCK 112H — F149 fase 8: interacción y control desde el plano
+# Trazabilidad: F149 (RF-578, RF-587)
+# =============================================================================
+block "BLOCK 112H — F149: control desde el plano"
+
+if F149H_OUT=$(node tests/Unit/interaction.test.js 2>&1); then
+    F149H_SUM=$(printf '%s\n' "$F149H_OUT" | grep -E '^Passed:' | tail -1)
+    pass "F149: acciones del plano ($F149H_SUM)"
+else
+    fail "F149: acciones del plano"
+    printf '%s\n' "$F149H_OUT" | grep -E '❌' | head -6 | sed 's/^/        /' | tee -a "$LOG_FILE"
+fi
+
+if grep -q "HTTP_X_CLIENT_ORIGIN" src/Http/Controllers/RoomControlController.php; then
+    pass "F149: apertura auditada con origen map"
+else
+    fail "F149: la apertura no registra el origen"
+fi
+
+if [ -f public/viavalentia/js/ui/interaction.js ] && [ -f public/viavalentia/js/ui/commands.js ]; then
+    pass "F149: menú, ficha, ocupaciones y cámara presentes"
+else
+    fail "F149: faltan módulos de interacción"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

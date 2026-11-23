@@ -84,6 +84,19 @@ run_playwright() {
   ( cd "$E2E" && F149_SHOTS="$SHOTS" ./node_modules/.bin/playwright test "$spec" >>"$logfile" 2>&1 )
 }
 
+
+# Libera el semáforo SSE. Si un worker quedó atascado (el servidor PHP no
+# detecta todas las desconexiones), se reinicia la API una vez: es la operación
+# documentada para recuperar el pool.
+ensure_no_streams() {
+  local limit="${1:-90}"
+  wait_map_slots_free "$limit" && return 0
+  log "        (reinicio de cerraduras-api para liberar workers SSE atascados)"
+  systemctl restart cerraduras-api
+  sleep 3
+  wait_map_slots_free 45
+}
+
 # ---------------------------------------------------------------- FASE 0
 phase0() {
   title "FASE 0 — Spec, línea base y andamiaje de verificación"
@@ -279,7 +292,7 @@ phase3() {
 
   # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
   key=$(awk '$1=="ADMIN-CLI"{print $2}' "$API/seeds/dev_api_keys.txt" 2>/dev/null)
-  if wait_map_slots_free 150; then
+  if ensure_no_streams 120; then
     pids=""
     for i in 1 2 3; do
       curl -sN -m 10 -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream" > /dev/null 2>&1 &
@@ -519,7 +532,7 @@ phase7() {
     tail -14 /tmp/f149-fixtures.log | sed 's/^/        /' | tee -a "$LOG"
   fi
 
-  if wait_map_slots_free 150; then
+  if ensure_no_streams 120; then
     if run_playwright live-sim.spec.js /tmp/f149-sim.log; then
       pass "E2E real con sala simulada (puerta, presencia, luz, salida, stale)"
     else
@@ -539,7 +552,40 @@ echo (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code = \"T149-SIM\"")->
 ' 2>/dev/null)
   expect_eq "sin salas de simulación residuales" "0" "$leftovers"
 }
-phase8() { not_implemented "FASE 8 (interacción y control)"; }
+phase8() {
+  title "FASE 8 — Interacción y control"
+
+  if out=$(cd "$API" && node tests/Unit/interaction.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit interaction.test.js ($(printf '%s\n' "$out" | grep -oE 'Passed: [0-9]+' | head -1))"
+  else
+    fail "unit interaction.test.js"
+    printf '%s\n' "$out" | grep -E '❌|Passed' | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # La apertura debe quedar auditada como originada en el mapa.
+  if grep -q "HTTP_X_CLIENT_ORIGIN" "$API/src/Http/Controllers/RoomControlController.php"; then
+    pass "la apertura registra el origen del plano"
+  else
+    fail "la apertura no registra el origen del plano"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright control.spec.js /tmp/f149-control.log; then
+    pass "menú, apertura con confirmación, auditoría, luz, ficha, ocupaciones y cámara"
+  else
+    fail "Playwright control.spec.js"
+    tail -16 /tmp/f149-control.log | sed 's/^/        /' | tee -a "$LOG"
+    ( cd "$API" && php bin/f149-sim.php teardown >/dev/null 2>&1 ) || true
+  fi
+
+  local leftovers
+  leftovers=$(cd "$API" && php -r '
+require "src/Support/Autoload.php"; App\Support\Config::load(".env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+echo (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code = \"T149-SIM\"")->fetchColumn();
+' 2>/dev/null)
+  expect_eq "sin salas de simulación residuales" "0" "$leftovers"
+}
 phase9() { not_implemented "FASE 9 (navegación y accesibilidad)"; }
 phase10() { not_implemented "FASE 10 (editor de posiciones)"; }
 phase11() { not_implemented "FASE 11 (panel y verificación final)"; }
