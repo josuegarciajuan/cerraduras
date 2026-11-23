@@ -246,6 +246,11 @@ final class HotelCameraController
             'last_probe_at' => $row['last_probe_at'] ?? null,
             'last_probe_error' => $row['last_probe_error'] ?? null,
             'stream_name' => HotelCameraStreamRegistry::streamName($id),
+            // F141.1: directo MJPEG (aditivo). null si está deshabilitada,
+            // archivada o si no hay servidor de directo configurado.
+            'mjpeg_url' => ($row['archived_at'] === null && (int) $row['enabled'] === 1)
+                ? HotelCameraStreamRegistry::liveUrl($id)
+                : null,
             'rooms' => array_map(
                 static fn(array $r): array => ['id' => (int) $r['id'], 'code' => (string) $r['code']],
                 $this->repo->roomsForCamera($id)

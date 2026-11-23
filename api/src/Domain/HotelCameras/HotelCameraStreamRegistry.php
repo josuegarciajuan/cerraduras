@@ -23,6 +23,20 @@ final class HotelCameraStreamRegistry
         return 'hotel_camera_' . $cameraId;
     }
 
+    /**
+     * URL pública del directo MJPEG. Usa el mismo servidor `cameras-live.js`
+     * del almacén (`CAMERAS_LIVE_BASE_URL`) distinguiendo las cámaras del hotel
+     * con el parámetro `hc` (los ids de hotel y de dispositivo no se mezclan).
+     */
+    public static function liveUrl(int $cameraId): ?string
+    {
+        $base = trim((string) (\App\Support\Config::get('CAMERAS_LIVE_BASE_URL', '') ?? ''));
+        if ($base === '') {
+            return null;
+        }
+        return rtrim($base, '/') . '?hc=' . $cameraId;
+    }
+
     /** Local input URL for ffmpeg (RTSP re-mux through go2rtc). */
     public static function localInputUrl(int $cameraId): string
     {

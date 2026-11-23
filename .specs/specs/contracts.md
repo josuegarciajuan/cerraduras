@@ -32,6 +32,7 @@
       "last_probe_at": "2026-11-17 10:00:00.000",
       "last_probe_error": null,
       "stream_name": "hotel_camera_1",
+      "mjpeg_url": "https://cerraduras.josue.ink/almacen-live?hc=1",
       "rooms": [{"id": 14, "code": "PROTO2"}]
     }
   ],
@@ -40,6 +41,12 @@
 ```
 
 Nunca se devuelve `connection_url`.
+
+**F141.1 — `mjpeg_url` (aditivo)**: URL del directo MJPEG servida por
+`cameras-live.js` (`CAMERAS_LIVE_BASE_URL?hc=<id>`). Es `null` si la cámara está
+deshabilitada, archivada o no hay servidor de directo configurado. El parámetro
+`hc` usa el alias go2rtc `hotel_camera_<id>` y no colisiona con `?id=<device_id>`
+de las cámaras de almacén/timbrado.
 
 ## `POST /api/v1/hotel-cameras`
 

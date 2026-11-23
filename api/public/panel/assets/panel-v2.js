@@ -3012,6 +3012,8 @@
           + '<td><div class="row-actions">'
           + '<button class="btn btn-o btn-xs" @click="editHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Editar</button>'
           + '<button class="btn btn-o btn-xs" @click="probeHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Comprobar</button>'
+          + '<button class="btn btn-o btn-xs" @click="openHotelLive(' + c.id + ')" '
+            + (c.mjpeg_url ? '' : 'disabled title="Habilita la cámara para ver el directo"') + '>▶ Directo</button>'
           + (c.archived
             ? ''
             : '<button class="btn btn-o btn-xs" @click="toggleHotelCamera(' + c.id + ',' + (!c.enabled) + ')" ' + (busy ? 'disabled' : '') + '>' + (c.enabled ? 'Deshabilitar' : 'Habilitar') + '</button>'
@@ -3111,6 +3113,27 @@
       } catch (e) {
         this.toastErr(e.message);
       } finally { this.setHotelBusy(id, false); }
+    };
+
+    /* F141.1 — directo MJPEG por el servidor del almacén (`?hc=<id>`) */
+    o.openHotelLive = function (id) {
+      var c = (this.hotelCameras || []).filter(function (x) { return Number(x.id) === Number(id); })[0];
+      if (!c) return;
+      if (!c.mjpeg_url) {
+        this.toastErr('Esta cámara no tiene directo disponible');
+        return;
+      }
+      var url = c.mjpeg_url + (c.mjpeg_url.indexOf('?') === -1 ? '?' : '&') + '_ts=' + Date.now();
+      this.drawer = {
+        show: true,
+        title: 'Directo · ' + c.label,
+        subtitle: F.escape(c.code) + ' · ' + F.escape(c.endpoint),
+        content: '<div class="card"><div class="card-body">'
+          + '<img alt="Directo de ' + F.escape(c.label) + '" style="width:100%;border-radius:8px;background:#0b1220" src="' + F.escape(url) + '">'
+          + '<p class="small muted" style="margin-top:10px">Flujo MJPEG en directo. Se detiene al cerrar esta ventana.</p>'
+          + '</div></div>',
+        footer: '<button class="btn btn-o" @click="drawer.show=false">Detener</button>'
+      };
     };
 
     o.archiveHotelCamera = async function (id) {
