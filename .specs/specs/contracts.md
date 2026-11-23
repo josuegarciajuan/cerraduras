@@ -18057,3 +18057,98 @@ nueva y `frame-ancestors 'self'`. Sin sesión CRM → `302 /panel/login`.
 `0164_hotel_map.sql` (aditiva e idempotente): `rooms.floor`,
 `map_layouts`, `map_slot_assignments`, `map_assignment_history`,
 `hotel_camera_rooms.coverage`.
+
+---
+
+# Fase 149.1 — Contratos de cliente del plano
+
+No hay API nueva ni migraciones. Se documentan los contratos internos del cliente y las
+garantías que las pruebas verifican.
+
+## Scopes
+
+No cambian: `map:read`, `map:write`, `MAP-VIEW` (cookie `map_session`) con
+`rooms:read`, `switches:write`, `locks:open`, sin `locks:override`.
+
+## Cámara resuelta
+
+```ts
+type ResolvedMapCamera = {
+  slot: "C1" | "C2" | "C3" | "C4" | "C5";
+  floor: 2 | 3 | 4;
+  x: number; y: number; z: number;
+  yawDeg: number; pitchDeg: number; fovDeg: number;
+  target: { x: number; y: number; z: number } | null;
+  covers: Array<{ slot: string; coverage: "direct" | "pillar" | "corridor" }>;
+  channelCode: string | null;      // hotel-realm-chN (plantilla)
+  channelNumber: number | null;    // N
+  channelLabel: string;            // "CH 09" | "CH —"
+  cameraId: number | null;         // hotel_camera_id (layout.assignments)
+  cameraCode: string | null;
+  assigned: boolean;
+};
+```
+
+Reglas: `cameraId` **solo** sale de `map_slot_assignments` con
+`kind=CAMERA`, misma planta y mismo `slot_key`. Sin asignación: `cameraId=null`,
+`assigned=false` y el visor no crea `<img>`. El directo es
+`/almacen-live?hc=<cameraId>`.
+
+## Plantilla
+
+`camera_slots[].target` es opcional:
+
+```json
+{ "x": 6.8, "y": 1.05, "z": 7.0 }
+```
+
+Validación (PHP `MapTemplate` y JS `model/template.js`, con paridad):
+`camera_target_invalid` (no numérico), `camera_target_outside` (fuera del plano),
+`camera_target_height` (y fuera de 0..height), `camera_target_self` (coincide con la
+cámara). `geometry.js` propaga `target` a la cámara de la planta.
+
+## Estado del viaje
+
+```ts
+type FloorTravelState =
+  | { phase: "idle"; floor: 2 | 3 | 4 }
+  | { phase: "travelling"; from: number; to: number; progress: 0..1 }
+  | { phase: "done"; floor: 2 | 3 | 4 };
+```
+
+Invariantes: al terminar, la planta origen queda `visible=false`, `y=0`, escala 1; la
+destino `visible=true`, `y=0`, escala 1. Nunca se mutan materiales compartidos.
+
+## Demo
+
+```
+/viavalentia?demo=320
+```
+
+- Solo el valor exacto `320` y un único `demo` activan la demo.
+- Requiere asignación real (`ROOM`, `room_code=320`); si falta, no se activa.
+- Garantía: **cero** peticiones `POST/PUT/PATCH/DELETE` desde la página.
+- `MapRoomView` demo: `status=OCCUPIED`, `device_state=OK`, `stay.guest_inside=true`,
+  `light.state=ON` + `confirmed=true`, `live.door_state=CLOSED`,
+  `live.presence_state=PRESENT`, `demo={enabled:true,label:"Vista de demostración",
+  realAssignment:true}`.
+
+## DOM y atributos estables para E2E
+
+| Selector | Uso |
+|---|---|
+| `#vv-explore`, `#vv-explore-toggle`, `[data-explore-open]` | Panel Explorar |
+| `#vv-search`, `[data-filter]`, `[data-filter-count]`, `.vv-roomlist__item` | Búsqueda y filtros |
+| `.vv-elevator`, `[data-floor]`, `[data-display-floor]`, `.vv-elevator__door` | Ascensor |
+| `.vv-label--camera`, `.vv-label--floor` | Canal y planta visibles |
+| `.vv-camera-popup--open img` | Directo MJPEG |
+| `#vv-demo-badge`, `.vv-demo-banner` | Demo |
+| `window.__vv.{floor,setFloor,visual,cameras,demo,view,screenPoint,rig,elevator,explore}` | API de pruebas |
+
+`window.__vv.screenPoint(name)` devuelve el centro en píxeles del objeto **usando el
+rectángulo real del canvas** (el escenario no ocupa toda la ventana).
+
+## No incluido
+
+Endpoints, migraciones, esquemas de BD, nuevas variables de entorno de backend, cambios
+de gate o de `ufw`.

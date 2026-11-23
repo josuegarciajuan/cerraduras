@@ -103,3 +103,68 @@ bash api/bin/f149-http-checks.php --phase=5
 bash api/bin/verify-f149.sh --all        # fases 0..11
 bash api/bin/run-tests.sh                # regresión completa
 ```
+
+---
+
+# F149.1 — Rediseño corporativo, ascensor y cámaras
+
+## Qué cambia para el operador
+
+- **Fondo corporativo**: la fachada del hotel (servida en
+  `/assets/viavalentia/media/fachada.webp`, ~65 KB) con velos marfil. Si el
+  fichero faltara, hay un degradado cálido de respaldo; no se bloquea el plano.
+- **Panel «Explorar habitaciones»** (botón en la cabecera, `Ctrl/Cmd+K` o `/`):
+  búsqueda, filtros con contador y listado de la planta activa. En móvil es una
+  bandeja inferior. Escribir otra planta **no** cambia el piso por sí solo: se
+  viaja con la transición del ascensor.
+- **Solo ascensor**: desaparecen los botones `P2/P3/P4`, el minimapa y las teclas
+  `PgUp`/`PgDn`. Se cambia de planta pulsando el núcleo del ascensor.
+- **Cámara estable**: giro horizontal y zoom (16–54 m) con inclinación fija y sin
+  paneo. Seleccionar una sala la centra conservando el ángulo.
+- **Cámaras**: cada planta muestra `CH 01`…`CH 15` según su canal real. Clic en el
+  domo abre `/almacen-live?hc=<hotel_camera_id>`. Si esa posición no tiene cámara
+  vinculada, el visor lo dice y **no** abre stream (no se inventa un id).
+- **Ascensor cinematográfico**: cabina con puertas correderas, panel de madera y
+  latón, display ámbar y viaje vertical del plano (~1,9 s). `Esc` salta las
+  esperas decorativas sin dejar la planta a medias. `prefers-reduced-motion`
+  reduce el viaje a ~0,4 s y quita la banda animada.
+
+## Demo segura de la habitación 320
+
+```
+https://cerraduras.duckdns.org/viavalentia?demo=320
+```
+
+- Muestra la 320 **ocupada, iluminada y operable** (persona dentro, luz encendida,
+  puerta que se abre y se cierra sola, ocupaciones de ejemplo).
+- Es un **overlay local**: no escribe en BD, no envía órdenes y no requiere que la
+  sala esté ocupada de verdad.
+- Requiere que la 320 tenga posición real en el plano (seed `viavalentia-seed.php`).
+  Sin asignación no se activa y se avisa.
+- El directo de cámara sigue siendo real (solo lectura).
+
+Para comprobar que la demo no escribe:
+
+```bash
+# En Playwright: interceptar y comprobar que no hay POST/PUT/PATCH/DELETE
+./node_modules/.bin/playwright test demo-320.spec.js
+```
+
+## Diagnóstico rápido
+
+| Síntoma | Comprobación |
+|---|---|
+| No se ve la fachada | `curl -I http://127.0.0.1:8080/assets/viavalentia/media/fachada.webp` → 200 |
+| Una planta se ve vacía | Debe ser imposible: todas usan los materiales reales y `y=0`. Revisa que no haya JS viejo en caché (los assets son `no-cache`). |
+| Una cámara dice «sin vincular» | `php api/bin/viavalentia-seed.php --dry-run` y revisa `map_slot_assignments` (kind=CAMERA, `hotel_camera_id`). |
+| El directo no carga | `systemctl status cerraduras-cameras-live` y el alias go2rtc de la cámara. |
+| El ascensor no viaja | Consola del navegador: `window.__vv.floor`, `window.__vv.transition().isBusy()`. |
+
+## Comprobaciones de cierre
+
+```bash
+bash tools/spec-trace-check.sh F149
+bash tools/spec-trace-check.sh F149.1
+bash api/bin/verify-f149.sh --all        # fases 0..19
+bash api/bin/run-tests.sh                # regresión completa
+```

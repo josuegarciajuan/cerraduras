@@ -15259,3 +15259,71 @@ protegido por el login universal de patrón.
 - **RF-587. Auditoría.** Las aperturas, los cambios de luz y las ediciones del
   plano registran actor, origen (`map`) e identificador de idempotencia cuando
   corresponde, sin exponer secretos ni contraseñas.
+
+---
+
+# Fase 149.1 — Rediseño corporativo y experiencia del plano
+
+## Contexto
+
+El plano 3D de F149 funciona, pero la experiencia no representa al hotel: fondo negro,
+filtros encima de la maqueta, tres botones de planta y minimapa duplicando el ascensor,
+materiales translúcidos en las plantas no activas (que se veían «vacías» al viajar),
+etiquetas de cámara que no abren el directo correcto y ninguna forma segura de enseñar
+una habitación ocupada. Esta fase rediseña la capa visual y de navegación **sin** tocar
+los contratos de backend (no hay endpoints ni migraciones nuevos).
+
+## Requisitos
+
+- **RF-588. Identidad corporativa y fondo.** La página usa la fotografía de la fachada
+  del hotel, servida **localmente** (sin hotlink en runtime), muy aclarada y degradada
+  para conservar la legibilidad. El canvas 3D es transparente (alpha 0, sin
+  `scene.background`) para que la fotografía se vea bajo la maqueta. Si la imagen no
+  carga, hay un degradado cálido de respaldo. La cabecera mantiene el nombre del hotel y
+  el estado del plano con contraste AA.
+- **RF-589. Panel «Explorar habitaciones».** La búsqueda, los filtros con contador y el
+  listado de salas viven en un panel lateral plegable (bandeja inferior en móvil). Solo
+  puede haber un filtro activo. El panel no cubre la zona central de la maqueta en
+  escritorio y no cambia de planta por sí mismo: al elegir una sala de otra planta delega
+  el viaje en el ascensor.
+- **RF-590. Cámara estable.** La cámara orbital permite giro horizontal y zoom dentro de
+  límites, con inclinación **fija** y **sin paneo**. Los límites viven en una política
+  única (`rig-policy.js`). El centrado de una habitación conserva el ángulo polar y el
+  azimut, así que no hay saltos de perspectiva.
+- **RF-591. Ciclo de plantas completo.** Las tres plantas se construyen una sola vez con
+  sus materiales reales y descansan en `y=0`; la visibilidad la gobierna `group.visible`.
+  Tras cualquier secuencia 2→3→4→2 deben seguir presentes las 20 habitaciones, las 5
+  cámaras, el mobiliario, el suelo, el núcleo y los rótulos. No se recrean assets al
+  viajar ni quedan desplazamientos o escalas residuales.
+- **RF-592. Ascensor boutique.** El ascensor es el **único** selector manual de planta:
+  no hay botones `P2/P3/P4` ni minimapa. Su cabina muestra puertas correderas, panel de
+  madera, latón, display ámbar y botonera con alertas; el plano se desplaza en vertical
+  durante el viaje. Con `prefers-reduced-motion` el viaje es corto y sin banda animada.
+  `Esc` salta las esperas decorativas pero nunca deja la planta a medias.
+- **RF-593. Cinco cámaras por planta con canal real.** Cada planta muestra sus cinco
+  cámaras con la etiqueta `CH nn` correspondiente a su canal (`hotel-realm-chN`). La
+  cámara frontal (C3) apunta al ascensor mediante un objetivo explícito en la plantilla.
+- **RF-594. Resolución cámara ↔ directo.** El clic sobre un domo abre el
+  `/almacen-live?hc=<hotel_camera_id>` de **su** asignación (clave compuesta planta+slot).
+  Si la posición no tiene cámara asignada, no se abre ningún stream y se informa. La
+  ficha de habitación lista las cámaras como `CH nn` y usa el id, nunca el código ni el
+  slot.
+- **RF-595. Demo 320 identificada.** La URL `?demo=320` superpone a la habitación 320 una
+  vista **ocupada, iluminada y operable** construida sobre el contrato real de
+  `MapRoomView`, solo si la sala tiene posición real en la planta 3. Un distintivo
+  permanente y un aviso en la ficha identifican la demostración; la reserva no muestra
+  datos personales.
+- **RF-596. Demo sin efectos.** En modo demo ninguna acción (luz, apertura, ficha,
+  ocupaciones) genera `POST`, `PUT`, `PATCH` ni `DELETE`, ni órdenes físicas, ni cambios
+  en base de datos. El ejecutor local no tiene acceso al cliente HTTP.
+- **RF-597. Accesibilidad y movimiento reducido.** El panel, el ascensor, la cámara y la
+  demo se abren y cierran con teclado, devuelven el foco y respetan `Escape`. La página
+  no tiene violaciones axe `serious`/`critical`, ni con el panel abierto. El movimiento
+  reducido se aplica en CSS y en los módulos JS.
+- **RF-598. Rendimiento y recursos locales.** La fachada se sirve localmente y pesa menos
+  de 500 KB; no hay referencias runtime a `viavalentia.com`. El render sigue siendo bajo
+  demanda, el canvas mantiene alpha 0 y la planta activa no supera 650 draw calls.
+- **RF-599. Verificación acumulativa.** `api/bin/verify-f149.sh` incorpora las fases
+  12–19 (spec, identidad, exploración/cámara, plantas/ascensor, cámaras/directo, demo,
+  responsive y cierre) y se detiene en el primer fallo. La regresión global no debe
+  introducir fallos nuevos.

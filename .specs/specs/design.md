@@ -28366,3 +28366,88 @@ no lo recreen. Puente `postMessage` (`vv:open-drawer`, `vv:focus-room`,
   `room_id` resuelto por la asignación; el TPV usa `by-code`.
 - Salas sin pack aparecen como «sin dispositivos» y se excluyen de los KPIs.
 - Calibración de la maqueta por superposición con las 15 cámaras reales.
+
+---
+
+# Fase 149.1 — Rediseño corporativo y experiencia del plano
+
+## Diagnóstico
+
+1. **Materiales fantasma.** `building.js` clonaba los materiales al 5–8 % de opacidad para
+   las plantas no activas y `setFloor()` solo cambiaba `visible`: al viajar, la planta
+   destino seguía translúcida. Se veía «vacía».
+2. **Desplazamiento permanente.** Cada grupo conservaba `y = (planta − 2) × 3,3`; con la
+   cámara centrada en `y=0` el encuadre cambiaba según la planta.
+3. **Fondo opaco.** `scene.background` tapaba cualquier fotografía.
+4. **Cámara libre.** Polar 12–82°, paneo y zoom 4–90: el encuadre se perdía.
+5. **Cámaras sin identidad.** El picking entregaba el slot (`C3`) y el visor lo usaba como
+   `hotel_camera_id`; el canal no se veía.
+6. **Navegación invasiva.** Búsqueda, filtros, plantas y minimapa sobre la maqueta.
+
+## Composición
+
+- Fondo: fotografía en `media/fachada.webp` (2000 px, ~65 KB) con dos velos marfil y
+  `filter: saturate(.72) contrast(.9)`; respaldo degradado cálido.
+- Cabecera: monograma local, nombre editorial (`--vv-serif`) y estado con `aria-live`.
+- Zona central: `.vv-scene-shell` con el canvas transparente.
+- Panel `Explorar habitaciones` como columna de 356 px (320 px a 1180 px) y bandeja
+  inferior (`max-height: 70dvh`) por debajo de 900 px.
+- Paleta: marfil `#fbf8f3`, papel `#f2ece1`, tinta `#201d19`, latón `#8a6a3f`
+  (texto atenuado `#755427` para AA), azul marino `#1f2a44` para estados activos.
+
+## Arquitectura de módulos
+
+| Módulo | Responsabilidad |
+|---|---|
+| `model/rig-policy.js` | Política de cámara: polar fijo, distancias, vista general y foco. |
+| `model/floor-transition.js` | Matemática del viaje (`createRun`, `applyFrame`, `normalize`) y runner con `clock`/`frame` inyectables. |
+| `model/camera-map.js` | `resolve(camera, floor, assignments)`, canal, etiqueta `CH nn`, dirección y comprobación del ascensor. |
+| `model/demo-room.js` | Parseo de `?demo=320`, overlay inmutable y acciones locales. |
+| `ui/explore-panel.js` | Contenedor del panel: apertura, foco, `Escape`, `data-explore-open`. |
+| `ui/nav-ui.js` | Búsqueda, filtros con `filterCounts`, listado y árbol accesible. |
+| `ui/elevator.js` | Cabina, puertas, display y secuencia `cerrar → viajar → llegar → abrir`. |
+| `ui/demo-actions.js` | Ejecutor local (`unlock`, `light`, `status`, `events`, `occupations`) sin HTTP. |
+| `scene/rig.js` | Aplica la política, asienta el damping y conserva el azimut al centrar. |
+| `scene/building.js` | Materiales reales, sin linterna duplicada, placa de planta. |
+| `scene/camera-dome.js` | Domo, hitbox con `userData.pick`, cono hacia el objetivo y etiqueta `CH nn`. |
+| `scene/picking.js` | Resuelve por metadatos (`userData.pick`) con respaldo por nombre. |
+
+## Ciclo de vida de las plantas
+
+```
+buildFloor(plan, materials, {showLabels:true}) → group.position.y = 0
+todas las plantas en la escena, visible = (floor === state.floor)
+buildRoomAssets(plan, group) para las 3 → state.assetsByFloor[floor][code]
+setFloor(to): transition.travel({from,to}) → applyFrame(t) en cada rAF
+  t=0: destino.visible=true, destino.y=-d, origen.y=+d
+  t=1: origen.visible=false, ambos y=0, escala 1
+finally: overview + renderRoomsList + URL + render
+```
+
+## Máquina del ascensor
+
+`OPEN → PRESSING → CLOSING_DOORS (420 ms) → TRAVELLING (transición 1050 ms) →
+ARRIVING (200 ms, destello) → OPENING_DOORS (460 ms) → DONE`. `Esc` marca
+`skipRequested`, libera las esperas pendientes y deja terminar el viaje real. Duración
+objetivo 1,8–2,1 s; con movimiento reducido, 120 ms de puertas y sin banda.
+
+## Demo
+
+`parse(location.search)` acepta exactamente `demo=320` (valor único). La asignación se
+busca en `layout.assignments` (`kind=ROOM`, `room_code=320`); sin asignación no se
+inventa nada. `createView(base, assignment)` devuelve una copia con `OCCUPIED`, luz `ON`
+confirmada, presencia `PRESENT` y `demo.realAssignment`. `applyLight`/`applyDoor`
+devuelven copias; `main.js` guarda la última en `state.demo.view` y pinta. El ejecutor
+local no recibe `api`, por lo que no puede emitir red.
+
+## Errores y recuperación
+
+- Transición fallida: se restaura la planta de origen, ambas en `y=0` y escala 1.
+- Cámara sin asignación: el visor no crea `<img>` y explica que falta vincular.
+- Demo sin posición: no se activa, se informa y se mantiene el estado real.
+- Imagen de fachada ausente: degradado de respaldo (sin bloqueo).
+
+## Límites
+
+Sin migraciones, sin endpoints nuevos, sin cambios en cerradura/QR/ocupación/luz, sin
+Tuya, sin pollers de sistema y sin abrir puertos.
