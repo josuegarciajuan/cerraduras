@@ -67,14 +67,8 @@ mysql_q() { # consulta SQL contra la BD del proyecto
 # Espera a que no queden streams SSE activos (slots con expiración futura).
 # Uso: wait_map_slots_free [timeout_s]
 wait_map_slots_free() {
-  local limit="${1:-40}" waited=0 busy
-  while [ "$waited" -lt "$limit" ]; do
-    busy=$(grep -l '"expires_at"' "$API"/run/map-sse/slot-*.json 2>/dev/null | wc -l)
-    [ "$busy" -eq 0 ] && return 0
-    sleep 1
-    waited=$((waited + 1))
-  done
-  return 1
+  local limit="${1:-40}"
+  ( cd "$API" && php bin/map-sse-slots.php --wait="$limit" --free >/dev/null 2>&1 )
 }
 
 # ---------------------------------------------------------------- FASE 0
@@ -290,6 +284,9 @@ phase3() {
     wait 2>/dev/null
   else
     fail "el semáforo SSE seguía ocupado por streams anteriores"
+    for f in "$API"/run/map-sse/slot-*.json; do
+      [ -s "$f" ] && echo "        $(basename "$f"): $(cat "$f")" | tee -a "$LOG"
+    done
     code=""
   fi
 
