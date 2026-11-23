@@ -12428,10 +12428,10 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-35: calibración contra las cámaras reales (`?debug=camera`) y pruebas de geometría/capturas. → RF-573, RF-585
 
 ## Fase 7 — Estado en vivo en 3D
-- [ ] TSK-F149-36: `net/live.js` (SSE, fallback ETag, reconexión, pausa). → RF-576, RF-585
-- [ ] TSK-F149-37: `model/room-visual.js` y `assets/dashboard-states.js` compartido. → RF-577
-- [ ] TSK-F149-38: puerta, linterna, anillo, abanico, chincheta, tarjeta y monigote. → RF-577
-- [ ] TSK-F149-39: tests de paridad con el dashboard, fixtures y simulación real. → RF-577
+- [x] TSK-F149-36: `net/live.js` (SSE, fallback ETag, reconexión, pausa). → RF-576, RF-585
+- [x] TSK-F149-37: `model/room-visual.js` y `assets/dashboard-states.js` compartido. → RF-577
+- [x] TSK-F149-38: puerta, linterna, anillo, abanico, chincheta, tarjeta y monigote. → RF-577
+- [x] TSK-F149-39: tests de paridad con el dashboard, fixtures y simulación real. → RF-577
 
 ## Fase 8 — Interacción y control
 - [ ] TSK-F149-40: picking, menú en arco y confirmación por pulsación. → RF-578
