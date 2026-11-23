@@ -2405,3 +2405,8 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `bash tools/spec-trace-check.sh F149.1`, units `floor-transition`, `camera-map`,
   `demo-room`, `rig-policy`, `nav`, `map-template`, `map-geometry` y suites Playwright
   `corporate-ui`, `floor-lifecycle`, `camera-map`, `demo-320` (además de las de F149).
+- **Estado verificado (2026-11-24)**: `verify-f149.sh --all` → fases 0–19 en verde;
+  regresión **2034 passed / 9 failed / 17 skipped**. Los 9 fallos son de F150/F150.1
+  (ingress con `setInterval`, timer de retención en `stop-all.sh`) y del estado de
+  antenas de F147 (`HOTEL1` ya tiene antena), ajenos al plano; detalle en
+  `tools/map3d-e2e/baseline/f149-1-runner-baseline.txt`.

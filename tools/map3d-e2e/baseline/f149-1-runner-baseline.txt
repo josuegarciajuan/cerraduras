@@ -19,3 +19,28 @@ F42: exit_deadline tras confirmar entrada
 # Nuevas puertas de F149.1 (verify-f149.sh --all):
 #   fases 12–19, suites corporate-ui / floor-lifecycle / camera-map / demo-320
 #   y units floor-transition, camera-map, demo-room, rig-policy.
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Delta observado al cerrar F149.1 (2026-11-24)
+# ─────────────────────────────────────────────────────────────────────────────
+# Regresión completa tras desplegar F149.1: 2034 passed | 9 failed | 17 skipped.
+# verify-f149.sh --all: fases 0..19 en verde (RESULT: PASS).
+#
+# Los 9 fallos NO tocan el plano y ya existían en main por cambios posteriores a
+# la línea base de F149 (F150 / F150.1 / retención unificada de vídeo):
+#   F87  stop-all.sh no referencia cerraduras-warehouse-retention.timer
+#        (comprobado: en 9bd4d8d tampoco; refactor de retención)
+#   F91  ingress sin bucles de sondeo + zigbee-ingress.test.js
+#        (api/bin/zigbee-ingress/index.js ya usaba setInterval en 9bd4d8d;
+#         heartbeat de ingesta de F150.1)
+#   F108 unit zigbee-ingress + bucle de consulta (misma causa)
+#   F147 pack HOTEL1 sin antena / fallo de antena inalcanzable
+#        (estado: HOTEL1 tiene antenna_id=11 tras el motor autónomo de F150;
+#         los dos "preview" sí estaban en la línea base)
+#
+# Verificación complementaria: units floor-transition (36), camera-map (27),
+# demo-room (37), rig-policy (22), nav (47), map-geometry (106),
+# map-template (46), room-visual (56), interaction (37), croquis-logic (131),
+# todos con 0 fallos; suites E2E corporate-ui (8), floor-lifecycle (6),
+# camera-map (6), demo-320 (7), static (6), navigation (14), control (8),
+# editor (7), panel-embed (4), live-fixtures (14), live-sim (9), smoke (1).
