@@ -1,0 +1,113 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * F150 — contrato del motor de cambio de antena.
+ *
+ * Estático: rutas registradas, migración aditiva y piezas obligatorias del
+ * servicio y del puente (confirmación del operador, antena offline, retirada
+ * forzada del origen, verificación y auditoría).
+ *
+ * Run: php tests/Unit/ZigbeeTransferEngineContractTest.php
+ */
+
+require __DIR__ . '/../../src/Support/Autoload.php';
+
+$root = dirname(__DIR__, 2);
+$pass = 0;
+$fail = 0;
+function check(string $label, bool $ok, string $detail = ''): void
+{
+    global $pass, $fail;
+    if ($ok) {
+        $pass++;
+        echo "  ok  {$label}\n";
+        return;
+    }
+    $fail++;
+    echo "  FAIL {$label}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+}
+
+$routes = (string) file_get_contents($root . '/public/index.php');
+$service = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferService.php');
+$client = (string) file_get_contents($root . '/src/Infrastructure/Zigbee/ZigbeeBridgeClient.php');
+$controller = (string) file_get_contents($root . '/src/Http/Controllers/ZigbeePackTransferController.php');
+$antennaController = (string) file_get_contents($root . '/src/Http/Controllers/ZigbeeAntennaController.php');
+
+// ── Rutas ──────────────────────────────────────────────────────────────────
+check('ruta preview', str_contains($routes, "/api/v1/device-packs/{id}/antenna-preview"));
+check('ruta transfer', str_contains($routes, "/api/v1/device-packs/{id}/antenna-transfer"));
+check('ruta transferencia activa', str_contains($routes, "/api/v1/device-packs/{id}/antenna-transfer/active"));
+check('ruta estado', str_contains($routes, "/api/v1/zigbee/transfers/{id}"));
+check('ruta reintento', str_contains($routes, "/api/v1/zigbee/transfers/{id}/retry"));
+check('ruta cierre', str_contains($routes, "/api/v1/zigbee/transfers/{id}/finish"));
+check('ruta cancelación', str_contains($routes, "/api/v1/zigbee/transfers/{id}/cancel"));
+check('ruta conectividad de antenas', str_contains($routes, "/api/v1/zigbee/antennas/connectivity"));
+check(
+    'conectividad se registra antes de {id}',
+    strpos($routes, "/api/v1/zigbee/antennas/connectivity") < strpos($routes, "/api/v1/zigbee/antennas/{id}")
+);
+
+// ── Estado leído sin mutar ─────────────────────────────────────────────────
+check('el estado ya no barre', !str_contains($service, 'if ($transfer->status === \'IN_PROGRESS\') {'));
+check('motor con tick', str_contains($service, 'public function tick(): array'));
+check('una pasada forzada', str_contains($service, 'public function advanceById('));
+check('lock por transferencia', str_contains($service, 'LOCK_EX | LOCK_NB'));
+
+// ── Confirmación del operador ──────────────────────────────────────────────
+check('exige confirmación', str_contains($service, 'pairing_not_confirmed'));
+check('guarda la confirmación', str_contains($service, "'pairing_confirmed_at'"));
+check('el controlador lee pairing_confirmed', str_contains($controller, 'pairing_confirmed'));
+
+// ── Antena conectada ──────────────────────────────────────────────────────
+check('rechaza antena offline al arrancar', str_contains($service, "'antenna_offline'"));
+check('la vista previa bloquea antena offline', str_contains($service, "'antenna_offline', 'message'"));
+check('la antena publica su conectividad', str_contains($antennaController, 'connectivityStatus'));
+
+// ── Ventana verificada ────────────────────────────────────────────────────
+check('cierre comprobado con bridge/info', str_contains($service, 'private function closeWindowConfirmed('));
+check('usa setPermitJoin', str_contains($client, 'public function setPermitJoin('));
+check('evento de ventana cerrada', str_contains($service, "'window_closed'"));
+
+// ── Detección y adopción ──────────────────────────────────────────────────
+check('lee eventos de bridge', str_contains($service, 'private function bridgeEventsSince('));
+check('detecta dispositivos ajenos', str_contains($service, "'foreign_device_joined'"));
+check('evento device_joined', str_contains($service, "'device_joined'"));
+check('renombrado auditado', str_contains($service, "'device_renamed'"));
+check('adopción auditada', str_contains($service, "'device_adopted'"));
+check('retira staging al adoptar', str_contains($service, "unset(\$meta['staging'])"));
+
+// ── Verificación real ─────────────────────────────────────────────────────
+check('verifica tráfico en la antena nueva', str_contains($service, 'private function deviceSeenSince('));
+check('estado verificado', str_contains($service, "'device_verified'"));
+check('aviso sin verificar', str_contains($service, "'device_unverified'"));
+check('usa last_seen_at', str_contains($service, 'SELECT last_seen_at FROM devices'));
+
+// ── Limpieza del origen ───────────────────────────────────────────────────
+check('limpieza del origen', str_contains($service, 'private function cleanupSource('));
+check('estado de limpieza', str_contains($service, "'source_cleanup_state'"));
+check('retirada forzada en el puente', str_contains($client, "\$payload['force'] = true"));
+check('reintenta limpiezas pendientes', str_contains($service, 'private function flushPendingCleanups('));
+check('difiere si el origen está caído', str_contains($service, "'DEFERRED'"));
+
+// ── Resumen final ─────────────────────────────────────────────────────────
+check('resumen final', str_contains($service, 'private function resultSummary('));
+check('guarda result_json', str_contains($service, "'result_json'"));
+check('evento final', str_contains($service, "'transfer_completed'"));
+check('evento parcial', str_contains($service, "'transfer_partial'"));
+
+// ── Migración ─────────────────────────────────────────────────────────────
+$migration = $root . '/migrations/0166_zigbee_transfer_engine.sql';
+check('migración F150 presente', is_file($migration));
+$sql = is_file($migration) ? (string) file_get_contents($migration) : '';
+foreach (['phase', 'pairing_confirmed_at', 'window_opened_at', 'window_closed_confirmed_at', 'close_requested', 'result_json'] as $column) {
+    check('columna de transferencia ' . $column, str_contains($sql, '`' . $column . '`'));
+}
+foreach (['verify_state', 'source_cleanup_state', 'verified_at', 'joined_at', 'interviewed_at', 'renamed_at', 'mapped_at'] as $column) {
+    check('columna de dispositivo ' . $column, str_contains($sql, '`' . $column . '`'));
+}
+check('tabla de eventos', str_contains($sql, 'zigbee_pack_transfer_events'));
+check('events JSONL del ingress', is_file($root . '/bin/zigbee-ingress/bridge-watch.js'));
+
+echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";
+exit($fail === 0 ? 0 : 1);
