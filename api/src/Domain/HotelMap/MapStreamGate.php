@@ -50,7 +50,11 @@ final class MapStreamGate
             $raw = stream_get_contents($handle);
             $current = json_decode((string) $raw, true);
             $expiresAt = is_array($current) ? (int) ($current['expires_at'] ?? 0) : 0;
-            if (is_array($current) && $expiresAt > $this->now) {
+            // Un slot con proceso muerto se libera al instante: el servidor PHP
+            // built-in no detecta la desconexión del cliente y el worker puede
+            // tardar hasta `max_lifetime` en terminar (F46).
+            $alive = is_array($current) && self::processAlive((int) ($current['pid'] ?? 0));
+            if (is_array($current) && $expiresAt > $this->now && $alive) {
                 // Slot ocupado por otro stream vivo.
                 flock($handle, LOCK_UN);
                 fclose($handle);
@@ -106,7 +110,9 @@ final class MapStreamGate
         for ($i = 1; $i <= $this->max; $i++) {
             $raw = @file_get_contents($this->path($i));
             $current = json_decode((string) $raw, true);
-            if (is_array($current) && (int) ($current['expires_at'] ?? 0) > $this->now) {
+            if (is_array($current)
+                && (int) ($current['expires_at'] ?? 0) > $this->now
+                && self::processAlive((int) ($current['pid'] ?? 0))) {
                 $n++;
             }
         }
@@ -133,6 +139,18 @@ final class MapStreamGate
             flock($handle, LOCK_UN);
         }
         fclose($handle);
+    }
+
+    /** ¿Sigue vivo el proceso que abrió el stream? (Linux: /proc). */
+    private static function processAlive(int $pid): bool
+    {
+        if ($pid <= 0) {
+            return false;
+        }
+        if (function_exists('posix_kill')) {
+            return @posix_kill($pid, 0) === true;
+        }
+        return is_dir('/proc/' . $pid);
     }
 
     private function path(int $slot): string
