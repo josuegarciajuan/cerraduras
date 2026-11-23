@@ -12274,7 +12274,7 @@ else
     fail "F149: falta la guía de operación"
 fi
 
-F149K_ROOMS=$(eval "$MYSQL -N -B -e \\"SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'\\"" 2>/dev/null)
+F149K_ROOMS=$($MYSQL -N -B -e "SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'" 2>/dev/null)
 if [ "$F149K_ROOMS" = "60" ]; then
     pass "F149: 60 habitaciones del hotel"
 else
