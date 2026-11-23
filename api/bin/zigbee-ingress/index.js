@@ -17,6 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createIngress } = require('./ingress');
+const { createBridgeWatch, deriveEventsPath } = require('./bridge-watch');
 
 // Load api/.env without printing values.
 (function loadEnv() {
@@ -106,6 +107,25 @@ function main() {
     process.exit(1);
   }
 
+  // F150: estado real de Zigbee2MQTT y eventos de emparejamiento. Se alimenta
+  // de la misma suscripción `prefix/#`; no abre conexiones ni sondea.
+  const bridgeWatch = createBridgeWatch({
+    statusPath: resolvePath(process.env.ZIGBEE_BRIDGE_STATUS_FILE || '')
+      || statusFile.replace(/zigbee-ingress-status/, 'zigbee-bridge-status'),
+    eventsPath: process.env.ZIGBEE_BRIDGE_EVENTS_FILE
+      ? resolvePath(process.env.ZIGBEE_BRIDGE_EVENTS_FILE)
+      : deriveEventsPath(statusFile),
+    log,
+  });
+
+  function observeBridge(topic, message) {
+    try {
+      bridgeWatch.observe(topic, message, prefix);
+    } catch (err) {
+      log(`bridge watch failed: ${err.message}`);
+    }
+  }
+
   let connected = false;
   let lastError = null;
   let lastEvent = 'starting';
@@ -128,6 +148,7 @@ function main() {
         client_id: clientId,
         spool_dir: spoolDir,
         ...stats,
+        bridge: bridgeWatch.snapshot(),
         last_error: lastError,
         event: lastEvent,
       };
@@ -164,6 +185,7 @@ function main() {
         callback(null, 0);
         return;
       }
+      observeBridge(topic, message);
       ingress.handle(topic, message, packet, (err) => {
         if (err) {
           callback(err, 0);
@@ -222,6 +244,7 @@ function main() {
   // listener only covers QoS 0 so a QoS 1 message is never persisted twice.
   client.on('message', (topic, payload, packet) => {
     if (packet && packet.qos === 0) {
+      observeBridge(topic, payload);
       ingress.handle(topic, payload, packet, () => {});
     }
   });
