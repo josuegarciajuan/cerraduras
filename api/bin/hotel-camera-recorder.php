@@ -15,7 +15,8 @@ declare(strict_types=1);
  *      finalizar el MP4 y generar el póster.
  *   4. Reconciliar procesos y ficheros temporales tras un reinicio.
  *
- * Sin retención automática: este worker nunca borra clips guardados.
+ * Sin retención propia: este worker nunca borra clips guardados. La retención
+ * la aplica `bin/video-retention.php` (24 h, timer horario).
  */
 
 require __DIR__ . '/../src/Support/Autoload.php';

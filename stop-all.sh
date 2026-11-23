@@ -119,8 +119,8 @@ stop_pulsar_service
 #     Si se matan por patrón con Restart=always, systemd los relanzaría.
 #     F78: el unit legacy `cerraduras-presence-poller` YA NO EXISTE; no se para.
 systemctl stop cerraduras-warehouse-recorder 2>/dev/null || true
-# F87/RF-120: timer de retención del almacén.
-systemctl stop cerraduras-warehouse-retention.timer 2>/dev/null || true
+# Retención unificada de vídeo (24 h): almacén, timbre y hotel.
+systemctl stop cerraduras-video-retention.timer 2>/dev/null || true
 systemctl stop cerraduras-radar-distance-retention.timer 2>/dev/null || true
 # F112/RF-265: timer de retención de evidencia de órdenes de luz.
 systemctl stop cerraduras-switch-evidence-retention.timer 2>/dev/null || true

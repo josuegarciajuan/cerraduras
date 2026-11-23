@@ -1,0 +1,16 @@
+[Unit]
+Description=Cerraduras — Retención de vídeo de cámaras (almacén, timbre y hotel)
+Documentation=file:///root/cerraduras/docs/ops-camaras-hotel.md
+After=network-online.target mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/cerraduras/api
+ExecStart=/usr/bin/php bin/video-retention.php --hours=24
+User=root
+StandardOutput=journal
+StandardError=journal
+# Purga de bajo impacto: no compite con los grabadores.
+Nice=10
+IOSchedulingClass=idle

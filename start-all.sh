@@ -153,12 +153,14 @@ else
   echo "       (unit cerraduras-hotel-camera-recorder ausente — instala docs/systemd/)"
 fi
 
-echo "[4d/8] Retención del almacén (systemd timer — F87/RF-120)..."
-# F87: purga diaria de grabaciones SAVED según warehouse.retention_days.
-if systemctl enable --now cerraduras-warehouse-retention.timer 2>/dev/null; then
-  echo "       warehouse-retention: timer diario activo"
+echo "[4d/8] Retención de vídeo de cámaras (systemd timer — 24 h)..."
+# Retención unificada: almacén, timbre y hotel. Sustituye al timer diario del
+# almacén (se desactiva para no duplicar la purga).
+if systemctl enable --now cerraduras-video-retention.timer 2>/dev/null; then
+  echo "       video-retention: timer horario activo (24 h)"
+  systemctl disable --now cerraduras-warehouse-retention.timer 2>/dev/null || true
 else
-  echo "       (unit cerraduras-warehouse-retention.timer ausente — ejecutar 'php bin/warehouse-retention.php' a mano)"
+  echo "       (unit cerraduras-video-retention.timer ausente — ejecutar 'php bin/video-retention.php --hours=24' a mano)"
 fi
 
 echo "[4d2/8] Retención de evidencia DP9 del radar (F110)..."

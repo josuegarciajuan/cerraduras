@@ -13,8 +13,8 @@ use PDO;
  * HotelCameraRecordingController — F141.
  *
  * Eventos y clips del hotel. Sirve el MP4 con soporte de Range (necesario para
- * buscar dentro del vídeo) y el póster. El borrado es manual: no hay retención
- * automática.
+ * buscar dentro del vídeo) y el póster. El borrado manual está disponible; los
+ * clips caducados se purgan con `bin/video-retention.php` (24 h, timer horario).
  */
 final class HotelCameraRecordingController
 {

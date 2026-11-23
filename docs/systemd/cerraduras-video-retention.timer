@@ -1,0 +1,13 @@
+[Unit]
+Description=Cerraduras — Retención horaria de vídeo de cámaras (24 h)
+Documentation=file:///root/cerraduras/docs/ops-camaras-hotel.md
+
+[Timer]
+# Cada hora: con retención de 24 h el desfase máximo real es de ~25 h.
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+Unit=cerraduras-video-retention.service
+
+[Install]
+WantedBy=timers.target
