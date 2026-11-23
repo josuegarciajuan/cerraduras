@@ -63,6 +63,20 @@ mysql_q() { # consulta SQL contra la BD del proyecto
     -u"$(pm_read DB_USER)" "$(pm_read DB_NAME)" -N -B -e "$1" 2>/dev/null
 }
 
+
+# Espera a que no queden streams SSE activos (slots con expiración futura).
+# Uso: wait_map_slots_free [timeout_s]
+wait_map_slots_free() {
+  local limit="${1:-40}" waited=0 busy
+  while [ "$waited" -lt "$limit" ]; do
+    busy=$(grep -l '"expires_at"' "$API"/run/map-sse/slot-*.json 2>/dev/null | wc -l)
+    [ "$busy" -eq 0 ] && return 0
+    sleep 1
+    waited=$((waited + 1))
+  done
+  return 1
+}
+
 # ---------------------------------------------------------------- FASE 0
 phase0() {
   title "FASE 0 — Spec, línea base y andamiaje de verificación"
@@ -255,6 +269,7 @@ phase3() {
 
   # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
   local key pids code
+  wait_map_slots_free 45 || fail "el semáforo SSE seguía ocupado por streams anteriores"
   key=$(awk '$1=="ADMIN-CLI"{print $2}' "$API/seeds/dev_api_keys.txt" 2>/dev/null)
   pids=""
   for i in 1 2 3; do
@@ -281,6 +296,9 @@ phase3() {
   else
     fail "el límite de streams SSE no se aplicó (HTTP $code)"
   fi
+
+  # Los streams de prueba terminan solos (25 s) y liberan su slot.
+  wait_map_slots_free 40 || true
 
   # ── Rendimiento ────────────────────────────────────────────────────
   if out=$(cd "$API" && php bin/map-state-bench.php --n=20 2>&1); then
