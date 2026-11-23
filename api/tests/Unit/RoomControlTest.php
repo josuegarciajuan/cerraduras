@@ -87,5 +87,26 @@ checkRoomControl(str_contains($dashboard, '/api/v1/rooms/')
 checkRoomControl(!preg_match('/tuya/i', $status . $reset . $unlock . $controller), 'sin referencias a Tuya');
 checkRoomControl(!str_contains($status, 'curl_') && !str_contains($status, 'file_get_contents("http'), 'estado solo local');
 
+/* ── F148 — indicador de luz del listado de habitaciones ─────────────── */
+$panelCss = (string) file_get_contents($root . '/api/public/panel/assets/panel-v2.css');
+checkRoomControl(str_contains($routes, "'/api/v1/rooms/light-states'")
+    && str_contains($routes, "['rooms:read']"), 'ruta F148 light-states con rooms:read');
+checkRoomControl(str_contains($controller, 'function lightStates')
+    && str_contains($controller, 'lightStates()'), 'controlador expone lightStates');
+checkRoomControl(str_contains($status, 'function lightStates')
+    && str_contains($status, "'pending_confirmation'")
+    && str_contains($status, "'unreachable'")
+    && str_contains($status, 'function lightViewFromMeta'), 'servicio F148 con vista única de la luz');
+checkRoomControl(str_contains($panel, '/api/v1/rooms/light-states')
+    && str_contains($panel, 'pollLightStates')
+    && str_contains($panel, 'patchLightCell')
+    && str_contains($panel, 'data-light-chip')
+    && str_contains($panel, 'lightChipClass'), 'panel F148 con poller y parche de celda');
+checkRoomControl(str_contains($panelCss, '.light-chip.lc-on')
+    && str_contains($panelCss, '.light-chip.lc-off')
+    && str_contains($panelCss, '.light-chip.is-pending')
+    && str_contains($panelCss, '.light-chip.is-unreachable'), 'CSS F148 para estados de luz');
+checkRoomControl(!preg_match('/tuya/i', $panel), 'panel F148 sin Tuya');
+
 echo "\nTotal: {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

@@ -2371,6 +2371,12 @@ $router->get(
     [$roomControlController, 'controls'],
     $authFactory(['rooms:read'])
 );
+// F148: light-only poll used by the panel room listing (static path, same reason).
+$router->get(
+    '/api/v1/rooms/light-states',
+    [$roomControlController, 'lightStates'],
+    $authFactory(['rooms:read'])
+);
 $router->get(
     '/api/v1/rooms/{id}/status',
     [$roomControlController, 'status'],

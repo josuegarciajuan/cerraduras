@@ -391,3 +391,27 @@ body.occ-open{overflow:hidden}
   .occ-thumb { display: none; }
   .occ-table .occ-thumb { display: block; }
 }
+
+/* ── F148 — indicador de luz en el listado de habitaciones ────────────
+   La bombilla es el propio control: muestra el estado real (push Zigbee) y
+   al pulsarla conmuta. Encendida = amarilla con halo; apagada = gris mate;
+   sin datos = borde discontinuo. El poller patchea esta celda sin re-render. */
+.light-chip{position:relative;display:inline-grid;place-items:center;width:32px;height:32px;padding:0;line-height:1;
+  border:1px solid var(--border);border-radius:10px;background:#f5f7fb;color:var(--dim);font-size:16px;cursor:pointer;
+  transition:background .15s,border-color .15s,box-shadow .15s,opacity .15s}
+.light-chip:hover{box-shadow:0 0 0 3px rgba(37,99,235,.14)}
+.light-chip:disabled{cursor:progress;opacity:.55}
+.light-chip .lc-ic{display:block;filter:grayscale(1);opacity:.4;transform:scale(.96);transition:filter .15s,opacity .15s,transform .15s}
+.light-chip.lc-off{background:#eef1f6;border-color:#dde3ec}
+.light-chip.lc-off .lc-ic{filter:grayscale(1);opacity:.32}
+.light-chip.lc-on{background:linear-gradient(180deg,#fffbe6,#ffe79a);border-color:#efc541;box-shadow:0 0 0 1px rgba(239,197,65,.35),0 0 14px rgba(239,197,65,.55)}
+.light-chip.lc-on .lc-ic{filter:none;opacity:1;transform:scale(1.08)}
+.light-chip.lc-unk,.light-chip.lc-none{background:#f8fafc;border-style:dashed;border-color:#cfd8e6}
+.light-chip.lc-unk .lc-ic{opacity:.22}
+.light-chip.is-unreachable{background:#fef2f2;border-color:#f0b4b4}
+.light-chip.is-unreachable .lc-ic{filter:grayscale(1);opacity:.45}
+.light-chip.is-pending::after{content:'⏳';position:absolute;right:-5px;bottom:-5px;font-size:9px;line-height:1;
+  background:#fff;border-radius:50%;padding:1px 2px;box-shadow:0 1px 3px rgba(16,24,40,.2)}
+.light-chip.is-unreachable::after{content:'⚠️';position:absolute;right:-5px;bottom:-5px;font-size:9px;line-height:1;
+  background:#fff;border-radius:50%;padding:1px 2px;box-shadow:0 1px 3px rgba(16,24,40,.2)}
+@media (prefers-reduced-motion:reduce){.light-chip,.light-chip .lc-ic{transition:none}}

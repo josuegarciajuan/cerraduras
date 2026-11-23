@@ -17033,10 +17033,25 @@ concurrente en la misma sala devuelve `409` (lock de fichero).
   `{ "items": [ { "room_id", "code", "status", "room_type", "pack_name",
   "reservation": {"active","status","started","overstay"},
   "occupancy": {"guest_inside","workers_inside"},
-  "door": {"state","stale"}, "light": {"installed","state","state_at"},
+  "door": {"state","stale"},
+  "light": {"installed","state","state_at","last_command","commanded_at",
+  "pending_confirmation","confirmed","unreachable","last_error",
+  "last_error_at"},
   "anomalies_open", "capabilities": {"light","unlock","reset"} } ],
   "server_ts" }`.
 - Sin N+1: una sola llamada para el listado.
+- F148 (aditivo): `light` incorpora los campos de confirmación, orden y
+  alcance del switch; los campos anteriores conservan su forma.
+
+## `GET /api/v1/rooms/light-states` (F148)
+
+- Scope: `rooms:read`.
+- Ruta estática registrada antes de `/rooms/{id}` (igual que `controls`).
+- `200 { "items": [ { "room_id", "installed", "state", "state_at",
+  "last_command", "commanded_at", "pending_confirmation", "confirmed",
+  "unreachable", "last_error", "last_error_at" } ], "server_ts" }`.
+- Solo lectura local de `devices.meta_json` (una consulta); no publica MQTT ni
+  consulta dispositivos. Lo consume el poller del listado de `/panel`.
 
 ## `GET /api/v1/rooms/{id}/status`
 
