@@ -12147,6 +12147,32 @@ else
 fi
 
 # =============================================================================
+# BLOCK 112G — F149 fase 7: estado en vivo en el plano
+# Trazabilidad: F149 (RF-576, RF-577)
+# =============================================================================
+block "BLOCK 112G — F149: estado en vivo en 3D"
+
+if F149G_OUT=$(node tests/Unit/room-visual.test.js 2>&1); then
+    F149G_SUM=$(printf '%s\n' "$F149G_OUT" | grep -E '^Passed:' | tail -1)
+    pass "F149: estados del plano coherentes con el dashboard ($F149G_SUM)"
+else
+    fail "F149: estados del plano"
+    printf '%s\n' "$F149G_OUT" | grep -E '❌' | head -6 | sed 's/^/        /' | tee -a "$LOG_FILE"
+fi
+
+if grep -q 'assets/dashboard-states.js' public/dashboard.html; then
+    pass "F149: tabla de estados compartida con el dashboard"
+else
+    fail "F149: el dashboard no usa la tabla compartida"
+fi
+
+if [ -f public/viavalentia/js/net/live.js ] && [ -f public/viavalentia/js/model/room-visual.js ]; then
+    pass "F149: cliente en vivo y derivación visual presentes"
+else
+    fail "F149: faltan módulos del estado en vivo"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

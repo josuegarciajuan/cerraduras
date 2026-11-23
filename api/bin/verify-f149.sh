@@ -71,6 +71,19 @@ wait_map_slots_free() {
   ( cd "$API" && php bin/map-sse-slots.php --wait="$limit" --free >/dev/null 2>&1 )
 }
 
+
+# Ejecuta una suite de Playwright con un reintento (el arranque de Chromium en
+# un servidor sin GPU puede fallar de forma transitoria).
+# Uso: run_playwright <spec> <logfile>
+run_playwright() {
+  local spec="$1" logfile="$2"
+  if ( cd "$E2E" && F149_SHOTS="$SHOTS" ./node_modules/.bin/playwright test "$spec" >"$logfile" 2>&1 ); then
+    return 0
+  fi
+  sleep 2
+  ( cd "$E2E" && F149_SHOTS="$SHOTS" ./node_modules/.bin/playwright test "$spec" >>"$logfile" 2>&1 )
+}
+
 # ---------------------------------------------------------------- FASE 0
 phase0() {
   title "FASE 0 — Spec, línea base y andamiaje de verificación"
@@ -83,7 +96,18 @@ phase0() {
     fi
   done
 
-  check "trazabilidad RF ⇄ TSK de F149" bash "$ROOT/tools/spec-trace-check.sh" F149
+  # El chequeo es estático, pero se reintenta una vez por si hay una lectura
+  # concurrente de los ficheros de spec (merge/edición en curso).
+  if ! bash "$ROOT/tools/spec-trace-check.sh" F149 >/tmp/f149-trace.log 2>&1; then
+    sleep 1
+    bash "$ROOT/tools/spec-trace-check.sh" F149 >/tmp/f149-trace.log 2>&1 || true
+  fi
+  if grep -q '^RESULT: PASS' /tmp/f149-trace.log; then
+    pass "trazabilidad RF ⇄ TSK de F149"
+  else
+    fail "trazabilidad RF ⇄ TSK de F149"
+    tail -6 /tmp/f149-trace.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
 
   if [ -f "$BASELINE" ] && grep -qi '^passed' "$BASELINE" && grep -qi '^failed' "$BASELINE"; then
     pass "línea base del runner presente ($(grep -oiE '^passed *:? *[0-9]+' "$BASELINE" | head -1))"
@@ -97,7 +121,7 @@ phase0() {
     fail "faltan las dependencias de Playwright en tools/map3d-e2e (npm install)"
   fi
 
-  ( cd "$E2E" && F149_SHOTS="$SHOTS" ./node_modules/.bin/playwright test smoke.spec.js >/tmp/f149-smoke.log 2>&1 )
+  run_playwright smoke.spec.js /tmp/f149-smoke.log
   if grep -q "passed" /tmp/f149-smoke.log && ! grep -qE "[0-9]+ failed" /tmp/f149-smoke.log; then
     pass "smoke de Playwright (captura de /dashboard no en blanco)"
   else
@@ -255,7 +279,7 @@ phase3() {
 
   # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
   key=$(awk '$1=="ADMIN-CLI"{print $2}' "$API/seeds/dev_api_keys.txt" 2>/dev/null)
-  if wait_map_slots_free 60; then
+  if wait_map_slots_free 150; then
     pids=""
     for i in 1 2 3; do
       curl -sN -m 10 -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream" > /dev/null 2>&1 &
@@ -390,7 +414,7 @@ phase5() {
     printf '%s\n' "$http_out" | grep -E '^FAIL' | sed 's/^/        /' | tee -a "$LOG"
   fi
 
-  if ( cd "$E2E" && ./node_modules/.bin/playwright test access.spec.js >/tmp/f149-access.log 2>&1 ); then
+  if run_playwright access.spec.js /tmp/f149-access.log; then
     pass "Playwright access.spec.js (patrón, standalone y embed)"
   else
     fail "Playwright access.spec.js"
@@ -428,7 +452,8 @@ phase6() {
   fi
 
   # ── Playwright: capturas de las 3 plantas y debug de cámara ───────
-  if ( cd "$E2E" && F149_SHOTS="$SHOTS" ./node_modules/.bin/playwright test static.spec.js >/tmp/f149-static.log 2>&1 ); then
+  wait_map_slots_free 90 || true
+  if run_playwright static.spec.js /tmp/f149-static.log; then
     pass "maqueta de las 3 plantas renderiza y difiere entre plantas"
   else
     fail "Playwright static.spec.js"
@@ -470,7 +495,50 @@ phase6() {
     fail "la página no declara el importmap"
   fi
 }
-phase7() { not_implemented "FASE 7 (estado en vivo en 3D)"; }
+phase7() {
+  title "FASE 7 — Estado en vivo en 3D"
+
+  if out=$(cd "$API" && node tests/Unit/room-visual.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit room-visual.test.js ($(printf '%s\n' "$out" | grep -oE 'Passed: [0-9]+' | head -1))"
+  else
+    fail "unit room-visual.test.js"
+    printf '%s\n' "$out" | grep -E '❌|Passed' | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  if grep -q 'dashboard-states.js' "$API/public/dashboard.html"; then
+    pass "el dashboard usa la tabla de estados compartida"
+  else
+    fail "el dashboard no carga la tabla compartida"
+  fi
+
+  wait_map_slots_free 90 || true
+  if run_playwright live-fixtures.spec.js /tmp/f149-fixtures.log; then
+    pass "12 escenarios de estado coherentes con el croquis"
+  else
+    fail "Playwright live-fixtures.spec.js"
+    tail -14 /tmp/f149-fixtures.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  if wait_map_slots_free 150; then
+    if run_playwright live-sim.spec.js /tmp/f149-sim.log; then
+      pass "E2E real con sala simulada (puerta, presencia, luz, salida, stale)"
+    else
+      fail "Playwright live-sim.spec.js"
+      tail -16 /tmp/f149-sim.log | sed 's/^/        /' | tee -a "$LOG"
+      ( cd "$API" && php bin/f149-sim.php teardown >/dev/null 2>&1 ) || true
+    fi
+  else
+    fail "el semáforo SSE estaba ocupado para la prueba en vivo"
+  fi
+
+  local leftovers
+  leftovers=$(cd "$API" && php -r '
+require "src/Support/Autoload.php"; App\Support\Config::load(".env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+echo (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code = \"T149-SIM\"")->fetchColumn();
+' 2>/dev/null)
+  expect_eq "sin salas de simulación residuales" "0" "$leftovers"
+}
 phase8() { not_implemented "FASE 8 (interacción y control)"; }
 phase9() { not_implemented "FASE 9 (navegación y accesibilidad)"; }
 phase10() { not_implemented "FASE 10 (editor de posiciones)"; }

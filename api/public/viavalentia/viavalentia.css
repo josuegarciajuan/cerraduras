@@ -84,3 +84,24 @@ html, body {
   font-size: 12px;
   letter-spacing: 0.12em;
 }
+
+/* Estado en vivo: etiqueta bajo la puerta y cara del monigote. */
+.vv-room-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  color: #e6edf7;
+  font-size: 10px;
+  line-height: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  white-space: nowrap;
+}
+.vv-room-tag--danger { border-color: #ef4444; color: #fecaca; }
+.vv-room-tag--muted { opacity: 0.65; }
+.vv-room-tag--countdown { border-color: #60a5fa; color: #bfdbfe; font-variant-numeric: tabular-nums; }
+
+.vv-face {
+  font-size: 14px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
+  user-select: none;
+}
