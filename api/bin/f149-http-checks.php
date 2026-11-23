@@ -370,6 +370,171 @@ function phase2(string $admin): void
     check($manual === 4, 'F149: los 4 vínculos manuales previos siguen intactos', (string) $manual);
 }
 
+
+// ─────────────────────────────────────────────────────────────────────
+// Fase 3 — estado agregado en vivo (RF-576, RF-585)
+// ─────────────────────────────────────────────────────────────────────
+function phase3(string $admin): void
+{
+    if ($admin === '') {
+        f('F149: ADMIN-CLI no disponible en el fichero de seeds');
+        return;
+    }
+    $pdo = db();
+
+    // ── Autorización ────────────────────────────────────────────────
+    $anon = http('GET', '/api/v1/map/state');
+    check($anon['code'] === 401, 'F149: /map/state sin sesión → 401', 'HTTP ' . $anon['code']);
+
+    // ── Estado agregado ─────────────────────────────────────────────
+    $res = http('GET', '/api/v1/map/state', ['key' => $admin]);
+    check($res['code'] === 200, 'F149: /map/state responde 200', 'HTTP ' . $res['code'] . ' ' . substr($res['body'], 0, 200));
+    $state = is_array($res['json']) ? $res['json'] : [];
+    check(count($state['rooms'] ?? []) === 60, 'F149: 60 salas en el estado', (string) count($state['rooms'] ?? []));
+    check(($state['counts']['no_devices'] ?? -1) === 60, 'F149: las 60 salas sin pack son NO_DEVICES', json_encode($state['counts'] ?? []));
+    check(isset($state['server_ts']) && isset($state['revision']), 'F149: el estado incluye server_ts y revisión');
+    $first = $state['rooms'][0] ?? [];
+    check(($first['device_state'] ?? '') === 'NO_DEVICES', 'F149: cada sala declara device_state');
+    check(($first['capabilities']['lock'] ?? true) === false, 'F149: sin dispositivos no hay capacidades falsas');
+    check(isset($first['hash']) && strlen((string) $first['hash']) === 16, 'F149: hash por sala');
+
+    // ETag / 304
+    $etag = '';
+    if (preg_match('/ETag:\s*(\S+)/i', $res['body'] . "\n", $m)) {
+        $etag = $m[1];
+    }
+    // La cabecera no está en el body: se pide de nuevo con -D.
+    $headers = [];
+    $ch = curl_init(rtrim(getenv('API_BASE') ?: 'http://127.0.0.1:8080', '/') . '/api/v1/map/state');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HEADER => true,
+        CURLOPT_HTTPHEADER => ['X-API-Key: ' . $admin],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $raw = (string) curl_exec($ch);
+    curl_close($ch);
+    $headerBlock = substr($raw, 0, (int) strpos($raw . "\r\n\r\n", "\r\n\r\n"));
+    if (preg_match('/^ETag:\s*(.+)$/mi', $headerBlock, $m)) {
+        $etag = trim($m[1]);
+    }
+    check($etag !== '', 'F149: /map/state devuelve ETag', $headerBlock);
+    if ($etag !== '') {
+        $ch = curl_init(rtrim(getenv('API_BASE') ?: 'http://127.0.0.1:8080', '/') . '/api/v1/map/state');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => ['X-API-Key: ' . $admin, 'If-None-Match: ' . $etag],
+            CURLOPT_TIMEOUT => 15,
+        ]);
+        curl_exec($ch);
+        $code304 = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        check($code304 === 304, 'F149: If-None-Match devuelve 304', 'HTTP ' . $code304);
+    }
+
+    // ── Layout ──────────────────────────────────────────────────────
+    $layout = http('GET', '/api/v1/map/layouts/viavalentia', ['key' => $admin]);
+    check($layout['code'] === 200, 'F149: /map/layouts/viavalentia responde 200', 'HTTP ' . $layout['code']);
+    $layoutJson = $layout['json'] ?? [];
+    check(count($layoutJson['assignments'] ?? []) === 75, 'F149: el layout expone 75 asignaciones', (string) count($layoutJson['assignments'] ?? []));
+    check(($layoutJson['orphaned'] ?? null) === [], 'F149: sin asignaciones huérfanas');
+    check(count($layoutJson['template']['room_slots'] ?? []) === 20, 'F149: el layout incluye la plantilla');
+    $missing = http('GET', '/api/v1/map/layouts/no-existe', ['key' => $admin]);
+    check($missing['code'] === 404, 'F149: layout desconocido → 404', 'HTTP ' . $missing['code']);
+
+    if ($pdo === null) {
+        f('F149: sin base de datos no se puede probar la paridad con /live');
+        return;
+    }
+
+    // ── Paridad con /live sobre una sala real (PROTO2) ──────────────
+    $layoutCode = 't149p';
+    $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$layoutCode}')");
+    $pdo->exec("DELETE FROM map_layouts WHERE code='{$layoutCode}'");
+    $pdo->exec("INSERT INTO map_layouts (code, name, template_file, template_version, template_sha256, revision)
+                VALUES ('{$layoutCode}', 'Paridad F149', 'viavalentia.v1.json', 1, '" . str_repeat('0', 64) . "', 0)");
+    $layoutId = (int) $pdo->lastInsertId();
+    $proto = $pdo->query("SELECT id FROM rooms WHERE code='PROTO2' LIMIT 1")->fetchColumn();
+    $protoId = $proto === false ? 0 : (int) $proto;
+    check($protoId > 0, 'F149: PROTO2 disponible para la paridad');
+    if ($protoId > 0) {
+        $pdo->prepare("INSERT INTO map_slot_assignments (layout_id, floor, slot_key, kind, room_id, hotel_camera_id, template_version)
+                       VALUES (:l, 2, 'H01', 'ROOM', :r, NULL, 1)")->execute([':l' => $layoutId, ':r' => $protoId]);
+
+        $mapState = http('GET', '/api/v1/map/state?layout=' . $layoutCode, ['key' => $admin]);
+        $liveState = http('GET', '/api/v1/rooms/' . $protoId . '/live');
+        check($mapState['code'] === 200 && $liveState['code'] === 200, 'F149: paridad — ambas respuestas 200');
+        $mv = $mapState['json']['rooms'][0] ?? [];
+        $lv = $liveState['json'] ?? [];
+        $norm = static function ($v) {
+            $s = $v === null ? 'UNKNOWN' : (string) $v;
+            return $s === '' ? 'UNKNOWN' : $s;
+        };
+        check($norm($mv['live']['door_state'] ?? null) === $norm($lv['iot_session']['door_state'] ?? null), 'F149: paridad puerta', $norm($mv['live']['door_state'] ?? null) . ' vs ' . $norm($lv['iot_session']['door_state'] ?? null));
+        check($norm($mv['live']['presence_state'] ?? null) === $norm($lv['iot_session']['presence_state'] ?? null), 'F149: paridad presencia', $norm($mv['live']['presence_state'] ?? null) . ' vs ' . $norm($lv['iot_session']['presence_state'] ?? null));
+        check($norm($mv['occupancy']['state'] ?? null) === $norm($lv['occupancy']['state'] ?? null), 'F149: paridad ocupación', $norm($mv['occupancy']['state'] ?? null) . ' vs ' . $norm($lv['occupancy']['state'] ?? null));
+        check($norm($mv['light']['state'] ?? null) === $norm($lv['switch_state']['state'] ?? null), 'F149: paridad luz', $norm($mv['light']['state'] ?? null) . ' vs ' . $norm($lv['switch_state']['state'] ?? null));
+        check($norm($mv['exit_deadline'] ?? null) === $norm($lv['exit_deadline'] ?? null), 'F149: paridad salida', $norm($mv['exit_deadline'] ?? null) . ' vs ' . $norm($lv['exit_deadline'] ?? null));
+        check(($mv['device_state'] ?? '') !== 'NO_DEVICES', 'F149: PROTO2 no se marca como sin dispositivos');
+        check(($mv['live']['door_stale'] ?? null) === ($lv['iot_session']['door_stale'] ?? null), 'F149: paridad frescura de puerta');
+
+        // ── SSE: snapshot y diff de una sola sala ───────────────────
+        $synth = 'T149-S';
+        $pdo->exec("DELETE FROM iot_sessions WHERE room_id IN (SELECT id FROM rooms WHERE code='{$synth}')");
+        $pdo->exec("DELETE FROM map_slot_assignments WHERE room_id IN (SELECT id FROM rooms WHERE code='{$synth}')");
+        $pdo->exec("DELETE FROM rooms WHERE code='{$synth}'");
+        $typeId = (int) $pdo->query("SELECT id FROM room_types WHERE code='STANDARD' LIMIT 1")->fetchColumn();
+        $pdo->prepare("INSERT INTO rooms (code, room_type_id, simulated_override, status, notes, floor)
+                       VALUES (:c, :t, NULL, 'FREE', 'F149 SSE', 0)")->execute([':c' => $synth, ':t' => $typeId]);
+        $synthId = (int) $pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO iot_sessions (room_id, door_state, presence_state) VALUES (:r, 'CLOSED', 'ABSENT')")
+            ->execute([':r' => $synthId]);
+        $pdo->prepare("INSERT INTO map_slot_assignments (layout_id, floor, slot_key, kind, room_id, hotel_camera_id, template_version)
+                       VALUES (:l, 3, 'H02', 'ROOM', :r, NULL, 1)")->execute([':l' => $layoutId, ':r' => $synthId]);
+
+        $sseFile = sys_get_temp_dir() . '/f149-sse-' . bin2hex(random_bytes(3)) . '.txt';
+        $base = rtrim(getenv('API_BASE') ?: 'http://127.0.0.1:8080', '/');
+        $cmd = ['curl', '-sN', '-m', '12', '-H', 'X-API-Key: ' . $admin, $base . '/api/v1/map/event-stream?layout=' . $layoutCode];
+        $proc = proc_open($cmd, [1 => ['file', $sseFile, 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        usleep(2_500_000);
+        $pdo->prepare("UPDATE iot_sessions SET door_state = 'OPEN', last_door_event_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3) WHERE room_id = :r")
+            ->execute([':r' => $synthId]);
+        usleep(3_000_000);
+        if (is_resource($proc)) {
+            proc_terminate($proc);
+            proc_close($proc);
+        }
+        $sse = (string) @file_get_contents($sseFile);
+        @unlink($sseFile);
+        check(str_contains($sse, 'event: snapshot'), 'F149: SSE envía snapshot', substr($sse, 0, 200));
+        check(str_contains($sse, 'event: rooms'), 'F149: SSE emite el diff de salas', substr($sse, 0, 400));
+        $diffRoom = null;
+        if (preg_match_all('/event: rooms\ndata: (.+)\n/', $sse, $mm)) {
+            foreach ($mm[1] as $payload) {
+                $data = json_decode($payload, true);
+                foreach (($data['changed'] ?? []) as $ch) {
+                    if (($ch['code'] ?? '') === $synth) {
+                        $diffRoom = $ch;
+                    }
+                }
+            }
+        }
+        check($diffRoom !== null && ($diffRoom['live']['door_state'] ?? '') === 'OPEN', 'F149: el diff trae solo el cambio de la sala');
+        if ($diffRoom !== null) {
+            check($diffRoom['room_id'] === $synthId, 'F149: el diff identifica la sala correcta');
+        }
+
+        // Limpieza.
+        $pdo->exec("DELETE FROM iot_sessions WHERE room_id = {$synthId}");
+        $pdo->exec("DELETE FROM map_slot_assignments WHERE room_id = {$synthId}");
+        $pdo->exec("DELETE FROM rooms WHERE id = {$synthId}");
+    }
+
+    $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id = {$layoutId}");
+    $pdo->exec("DELETE FROM map_layouts WHERE id = {$layoutId}");
+    check(true, 'F149: datos temporales de la fase 3 limpiados');
+}
+
 // ─────────────────────────────────────────────────────────────────────
 switch ($phase) {
     case 1:
@@ -377,6 +542,9 @@ switch ($phase) {
         break;
     case 2:
         phase2($admin);
+        break;
+    case 3:
+        phase3($admin);
         break;
     default:
         f('F149: fase HTTP ' . $phase . ' no implementada todavía');
