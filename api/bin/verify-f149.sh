@@ -261,7 +261,18 @@ phase3() {
     curl -sN -m 8 -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream" > /dev/null 2>&1 &
     pids="$pids $!"
   done
-  sleep 2
+  # Espera a que los 3 streams estén realmente registrados en el semáforo
+  # (el primer arranque del worker PHP puede tardar más de 2 s).
+  local waited=0 slots=0
+  while [ "$waited" -lt 10 ]; do
+    slots=$(ls "$API/run/map-sse/"slot-*.json 2>/dev/null | wc -l)
+    [ "$slots" -ge 3 ] && break
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if [ "$slots" -lt 3 ]; then
+    fail "los streams SSE no llegaron a abrirse (slots=$slots)"
+  fi
   code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream")
   for p in $pids; do kill "$p" 2>/dev/null; done
   wait 2>/dev/null
