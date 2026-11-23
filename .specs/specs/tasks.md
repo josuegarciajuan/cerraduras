@@ -12421,11 +12421,11 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-30: units y BLOCK 112E + `access.spec.js`. → RF-582, RF-583
 
 ## Fase 6 — Maqueta 3D estática
-- [ ] TSK-F149-31: vendorizar Three.js + addons con sumas y importmap. → RF-585
-- [ ] TSK-F149-32: `model/geometry.js` (muros, huecos, pilares, núcleo, atrio, posiciones). → RF-573, RF-577
-- [ ] TSK-F149-33: escena, materiales, mobiliario y rótulos de las 3 plantas. → RF-573, RF-585
-- [ ] TSK-F149-34: rig de cámara, render bajo demanda y calidad adaptativa. → RF-580, RF-585
-- [ ] TSK-F149-35: calibración contra las cámaras reales (`?debug=camera`) y pruebas de geometría/capturas. → RF-573, RF-585
+- [x] TSK-F149-31: vendorizar Three.js + addons con sumas y importmap. → RF-585
+- [x] TSK-F149-32: `model/geometry.js` (muros, huecos, pilares, núcleo, atrio, posiciones). → RF-573, RF-577
+- [x] TSK-F149-33: escena, materiales, mobiliario y rótulos de las 3 plantas. → RF-573, RF-585
+- [x] TSK-F149-34: rig de cámara, render bajo demanda y calidad adaptativa. → RF-580, RF-585
+- [x] TSK-F149-35: calibración contra las cámaras reales (`?debug=camera`) y pruebas de geometría/capturas. → RF-573, RF-585
 
 ## Fase 7 — Estado en vivo en 3D
 - [ ] TSK-F149-36: `net/live.js` (SSE, fallback ETag, reconexión, pausa). → RF-576, RF-585
