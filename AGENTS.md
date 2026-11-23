@@ -60,6 +60,17 @@ La evidencia vive en `switch_command_evidence` (migración `0140`) y se conserva
 30 días por defecto (`SWITCH_EVIDENCE_RETENTION_DAYS`). Sin polling a Tuya.
 Causa raíz de los incidentes 2026-11-02/03: **no determinada**.
 
+### Luz que se enciende sola sin orden (2026-11-23, HOTEL4)
+
+Un reporte periódico del contacto (el SNZB-04P republica su estado cacheado
+cada ~1 h con `contact:true`) se procesaba como una apertura nueva y reenviaba
+`ON`. **Un `REFRESH` de puerta ya no publica `ON`**: la luz solo sigue a una
+transición real del valor. `StandardOccupancyEngine` expone `door_repeat` y
+`postStandardCommit` lo respeta; el flujo no STANDARD exige `applied`.
+Si el contacto repite `OPEN` de forma permanente, revisar el montaje del imán
+(`contact:true` = imán separado = abierto, ver `docs/hardware/zigbee-capabilities.md`)
+y la polaridad en `/sensores`.
+
 ## Flujo obligatorio
 - No escribir código de negocio hasta que requirements, design, contracts y tasks estén aprobados.
 - Trabajar siempre en este orden:
@@ -278,7 +289,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F145 Sensores por pack HOTEL1/2/3 (puerta y presencia)** | **`DoorSensorProvisioningTest` + `PresenceProvisioningTest` + `DeviceIntegrationStatusTest`** | **Implementado: `bin/provision-door.php` (alta/movimiento con dry-run y `--move`), `bin/radar-provision.php` (`--move`/`--friendly`, herencia de `mqtt_profile`, `transport` en el alta), `publish-request.js` (permit_join/rename confirmados), estado de integración por canal MQTT y cuarentena reciente, runner con sala de radar dinámica. Puertas: HOTEL1 `0x983268fffe99107b` (movido), HOTEL2 `0x403802fffe02f33d`, HOTEL3 `0xc09b9efffef2e5f1`. Radares `wz-m100`: HOTEL1 `0xa4c1388a2b7269af` (movido desde DEVELOPMENTROOM), HOTEL2 `0xa4c1389fb9b6362c`, HOTEL3 `0xa4c138a8ac9af583`, los tres en la antena de oficina con perfil `dev`. Polaridad de puerta y calibración de radar pendientes en `/sensores` tras el montaje** |
 | **F147 Servidores y antenas Zigbee + vinculación de packs** | **units F147 + BLOCK 111** | **Implementado: `zigbee_servers`/`zigbee_antennas`, `device_packs.antenna_id` + `pending_antenna_id` + `antenna_state`, `devices.antenna_id` y transferencias por dispositivo; seed de `hotel`/`hotel-1` (prod, coordinador `0xf044d3fffe487a3c`) y `oficina`/`oficina-1` (dev, `0xf044d3fffe47dae4`); asignación PACK_ZIGBEE→hotel-1 y HOTEL1/2/3/DEVELOPMENT→oficina-1; `zigbee-antenna-seed/sync`, `zigbee-pack-status`, `zigbee-pack-transfer`; modal «Cambiar de antena» con aviso, progreso, parcial y reintento solo de faltantes; health y estado de integración por antena; mapa v2 vacío; sin Tuya ni pollers** |
 | **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
-| **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` + `tools/spec-trace-check.sh`** | **Fase 0 completada: spec F149 (RF-571…RF-587, design, contracts, tasks), línea base del runner (1837/7/18 con 7 fallos ambientales), verificador acumulativo por fases y Playwright headless con smoke. Fases 1–11 pendientes; plan en `/root/.opencode/plan/viavalentia-f149.md`** |
+| **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -2294,3 +2305,75 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   nuevos.
 - **E2E**: `tools/map3d-e2e` (Playwright 1.55 + Chromium headless, SwiftShader).
 - **Sin migración, sin cambios en la API y sin tocar puertos ni `ufw`.**
+
+
+### F149 — Plano 3D en vivo del hotel «Vía Valentia»
+
+**Objetivo**: gemelo digital del hotel en el panel (`/panel#ro` → iframe) y en
+`/viavalentia` tras el login de patrón. Sustituye la tarjeta «Mapa en vivo».
+
+**Datos (fase 1-2)**
+- Migración `0164_hotel_map.sql`: `rooms.floor`, `map_layouts`,
+  `map_slot_assignments`, `map_assignment_history` y
+  `hotel_camera_rooms.coverage`.
+- `api/config/map/viavalentia.v1.json`: 3 plantas iguales (2 lobby, 3 y 4 con
+  atrio), 20 posiciones de habitación, 5 de cámara con su cobertura y mobiliario.
+- `bin/viavalentia-seed.php` (`--dry-run|--apply|--rollback`): 60 salas
+  STANDARD sin pack, 75 asignaciones y 105 vínculos de cámara. Nunca borra ni
+  renombra; los vínculos `manual` previos se conservan.
+- KPIs: `RoomKpiScope` excluye las salas sin pack y las cuenta como
+  `rooms_no_devices` (panel y analítica).
+
+**Estado en vivo (fase 3, 7)**
+- `MapRoomViewBuilder`: vista por lote (sin N+1) que reutiliza
+  `ExitRuleEvaluator`, `KeyEpisodePolicy`, `RadarFreshness` y el criterio de luz
+  de F148; `NO_DEVICES` es un estado propio.
+- `GET /api/v1/map/state` con ETag/304 y `GET /api/v1/map/event-stream` (un SSE
+  agregado con `MapStreamGate`: 3 streams, 503 con `Retry-After`, slot liberado
+  a los 25 s o al morir el proceso).
+- Cliente: SSE con caída automática a polling con ETag, pausa con la pestaña
+  oculta. La tabla de estados (`assets/dashboard-states.js`) es **compartida**
+  con `/dashboard`; `room-visual.js` decide puerta, luz, anillo, monigote y
+  cuentas atrás con las mismas reglas.
+
+**Edición (fase 4, 10)**
+- `PUT /api/v1/map/layouts/{code}/assignments` con revisión optimista
+  (`409 revision_conflict`), validación de tipo (`slot_kind_mismatch`),
+  duplicados y auditoría en `map_assignment_history`.
+- `GET …/inventory` y `POST …/camera-links/sync` (dry-run por defecto; **nunca
+  borra**, informa de los vínculos que sobran).
+- Editor visual: posiciones + bandeja, arrastrar o «Asignar», borrador con
+  deshacer/rehacer y publicación que conserva el borrador ante un 409.
+
+**Acceso (fase 5)**
+- Gate propio `viavalentia-gate` (copia versionada en `ops/viavalentia-gate`)
+  en `127.0.0.1:8096`, con el **mismo patrón que yanoloves** y `vv_session`
+  propio. Añade `X-VV-Gate-Token` (secreto 0600) que PHP exige: `:8080` directo
+  responde 403.
+- `/viavalentia` emite `map_session` (HMAC 12 h, `HttpOnly`, `Secure`,
+  `SameSite=Strict`, claim CSRF). `/panel/map-frame` usa la sesión CRM y no
+  muestra el patrón. Las escrituras exigen `X-CSRF`.
+- **No se abrió ni cerró ningún puerto**; `ufw` intacto.
+
+**3D (fase 6, 8, 9)**
+- Three.js 0.187 vendorizado con sumas (`public/assets/vendor/three/`).
+- Maqueta: muros cortados con huecos, núcleo con 2 ascensores, servicio,
+  atrio con barandilla en 3-4, móviles sin sombra y 60 rótulos.
+- Habitación = linterna de vidrio con **abanico de luz bajo la puerta**, anillo
+  de ocupación, chincheta de anomalía y tarjeta de reserva; la puerta gira solo
+  con el sensor y el monigote sigue las 7 posiciones del dashboard.
+- Control: menú en arco, abrir manteniendo 1,2 s con `Idempotency-Key` (el
+  evento queda con origen `map`), luz optimista, ficha lateral, ocupaciones F143
+  y directo MJPEG que se corta al cerrar.
+- Navegación: ascensor con botonera y alertas, búsqueda Ctrl+K, filtros que
+  atenúan, minimapa, teclado completo, `?room=`, y **axe sin violaciones
+  graves**.
+
+**Panel (fase 11)**
+- `/panel#ro` monta un iframe persistente **fuera de `x-html`** (los refrescos
+  de 20 s no lo recrean), sin patrón, y abre el cajón de la sala desde el plano.
+
+**Verificación**: `bash api/bin/verify-f149.sh --all` (fases 0–11, acumulativa)
+y la regresión `bash api/bin/run-tests.sh`. E2E con `tools/map3d-e2e`
+(Playwright + Chromium): smoke, acceso, maqueta, estado, simulación real,
+control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.

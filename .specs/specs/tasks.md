@@ -12447,11 +12447,11 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-48: units y `navigation.spec.js` + axe. → RF-580, RF-586
 
 ## Fase 10 — Editor
-- [ ] TSK-F149-49: modo editor, bandeja, arrastrar y soltar y borrador. → RF-581
-- [ ] TSK-F149-50: publicación con 409/422 y sincronización de vínculos. → RF-574, RF-581
-- [ ] TSK-F149-51: units y `editor.spec.js`. → RF-574, RF-581
+- [x] TSK-F149-49: modo editor, bandeja, arrastrar y soltar y borrador. → RF-581
+- [x] TSK-F149-50: publicación con 409/422 y sincronización de vínculos. → RF-574, RF-581
+- [x] TSK-F149-51: units y `editor.spec.js`. → RF-574, RF-581
 
 ## Fase 11 — Panel y cierre
-- [ ] TSK-F149-52: iframe persistente en `#ro`, puente `postMessage` y pausa. → RF-583
-- [ ] TSK-F149-53: documentación (`AGENTS.md`, `docs/ops-viavalentia.md`, `docs/ops.md`). → RF-571…587
-- [ ] TSK-F149-54: verificación final `--all`, regresión, seguridad, rendimiento y publicación. → RF-571…587
+- [x] TSK-F149-52: iframe persistente en `#ro`, puente `postMessage` y pausa. → RF-583
+- [x] TSK-F149-53: documentación (`AGENTS.md`, `docs/ops-viavalentia.md`, `docs/ops.md`). → RF-571…587
+- [x] TSK-F149-54: verificación final `--all`, regresión, seguridad, rendimiento y publicación. → RF-571…587
