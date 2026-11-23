@@ -117,10 +117,11 @@ final class ViaValentiaPageController
         if (!is_file($file)) {
             return new Response(500, ['Content-Type' => 'text/plain; charset=utf-8'], 'viavalentia/index.html no existe');
         }
+        $nonce = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
         $html = (string) file_get_contents($file);
         $html = str_replace(
-            ['{{VV_MODE}}', '{{VV_CSRF}}'],
-            [htmlspecialchars($mode, ENT_QUOTES), htmlspecialchars($csrf, ENT_QUOTES)],
+            ['{{VV_MODE}}', '{{VV_CSRF}}', '{{VV_NONCE}}'],
+            [htmlspecialchars($mode, ENT_QUOTES), htmlspecialchars($csrf, ENT_QUOTES), $nonce],
             $html
         );
 
@@ -131,7 +132,8 @@ final class ViaValentiaPageController
             'Referrer-Policy' => 'no-referrer',
             'Content-Security-Policy' => trim(
                 "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:8086; "
-                . "media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                . "media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+                . "script-src 'self' 'nonce-" . $nonce . "'; "
                 . "connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; "
                 . "form-action 'self'; frame-ancestors " . $frameAncestors
             ),

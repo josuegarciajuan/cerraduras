@@ -12113,6 +12113,40 @@ if [ "$F149E_RC" -ne 0 ] && ! printf '%s\n' "$F149E_OUT" | grep -q '^FAIL'; then
 fi
 
 # =============================================================================
+# BLOCK 112F — F149 fase 6: maqueta 3D estática
+# Trazabilidad: F149 (RF-573, RF-585)
+# =============================================================================
+block "BLOCK 112F — F149: maqueta 3D estática"
+
+if F149F_OUT=$(node tests/Unit/map-geometry.test.js 2>&1); then
+    while IFS= read -r line; do
+        case "$line" in
+            *"✅"*) pass "F149 geometría: $(printf '%s' "$line" | sed 's/.*✅ //')" ;;
+        esac
+    done < <(printf '%s\n' "$F149F_OUT" | tail -40)
+    pass "F149: geometría del plano en verde"
+else
+    while IFS= read -r line; do
+        case "$line" in
+            *"❌"*) fail "F149 geometría: $(printf '%s' "$line" | sed 's/.*❌ //')" ;;
+        esac
+    done < <(printf '%s\n' "$F149F_OUT")
+fi
+
+F149F_VENDOR="$PROJECT_DIR/public/assets/vendor/three/0.187.0"
+if [ -f "$F149F_VENDOR/SHA256SUMS" ] && ( cd "$F149F_VENDOR" && sha256sum -c SHA256SUMS --quiet >/dev/null 2>&1 ); then
+    pass "F149: vendor de Three.js íntegro"
+else
+    fail "F149: vendor de Three.js ausente o alterado"
+fi
+
+if [ -f "$PROJECT_DIR/public/viavalentia/js/main.js" ] && grep -q 'importmap' "$PROJECT_DIR/public/viavalentia/index.html"; then
+    pass "F149: página 3D con importmap y módulo de arranque"
+else
+    fail "F149: página 3D incompleta"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

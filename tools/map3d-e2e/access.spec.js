@@ -27,7 +27,8 @@ test.describe('acceso al plano', () => {
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(`${WEB}/viavalentia`);
     await expect(page.locator('meta[name="vv-mode"]')).toHaveAttribute('content', 'standalone');
-    await expect(page.locator('#vv-status')).toContainText(/Plano listo|No se pudo/i, { timeout: 15000 });
+    await page.waitForFunction(() => window.__vv && window.__vv.ready === true, null, { timeout: 30000 });
+    await expect(page.locator('#vv-status')).toContainText(/Planta \d|No se pudo/i, { timeout: 15000 });
     expect(errors).toEqual([]);
     const csrf = await page.locator('meta[name="vv-csrf"]').getAttribute('content');
     expect(csrf).toHaveLength(32);

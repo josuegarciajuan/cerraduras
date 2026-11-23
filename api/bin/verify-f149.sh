@@ -404,7 +404,72 @@ phase5() {
   code=$(http_code "$API_BASE/api/v1/health")
   expect_eq "la API sigue sana" "200" "$code"
 }
-phase6() { not_implemented "FASE 6 (maqueta 3D estática)"; }
+phase6() {
+  title "FASE 6 — Maqueta 3D estática"
+
+  # ── Vendor de Three.js con sumas verificables ──────────────────────
+  local vendor="$API/public/assets/vendor/three/0.187.0"
+  if [ -f "$vendor/SHA256SUMS" ] && [ -f "$vendor/three.module.js" ] && [ -f "$vendor/addons/controls/OrbitControls.js" ]; then
+    pass "Three.js vendorizado con VERSION y SHA256SUMS"
+  else
+    fail "falta el vendor de Three.js"
+  fi
+  if ( cd "$vendor" && sha256sum -c SHA256SUMS --quiet ); then
+    pass "las sumas del vendor coinciden"
+  else
+    fail "las sumas del vendor no coinciden"
+  fi
+
+  if out=$(cd "$API" && node tests/Unit/map-geometry.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "unit map-geometry.test.js"
+  else
+    fail "unit map-geometry.test.js"
+    printf '%s\n' "$out" | grep -E '❌|Passed' | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Playwright: capturas de las 3 plantas y debug de cámara ───────
+  if ( cd "$E2E" && F149_SHOTS="$SHOTS" ./node_modules/.bin/playwright test static.spec.js >/tmp/f149-static.log 2>&1 ); then
+    pass "maqueta de las 3 plantas renderiza y difiere entre plantas"
+  else
+    fail "Playwright static.spec.js"
+    tail -14 /tmp/f149-static.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Calibración contra las cámaras reales ─────────────────────────
+  local match="$SHOTS/match"
+  mkdir -p "$match"
+  local frames=0
+  for ch in $(seq 1 15); do
+    if curl -sf -m 20 -o "$match/real-ch$ch.jpg" "http://127.0.0.1:1984/api/frame.jpeg?src=hotel_camera_$ch"; then
+      frames=$((frames + 1))
+    fi
+  done
+  if [ "$frames" -ge 10 ]; then
+    pass "fotogramas reales capturados para calibrar ($frames/15)"
+  else
+    fail "no se pudieron capturar los fotogramas reales ($frames/15)"
+  fi
+  local shots
+  shots=$(ls "$SHOTS"/debug-camera-C1.png "$SHOTS"/floor-2.png 2>/dev/null | wc -l)
+  if [ "$shots" -ge 2 ]; then
+    pass "capturas de calibración disponibles en $SHOTS"
+  else
+    fail "faltan capturas de calibración"
+  fi
+
+  # ── Contrato del cliente ──────────────────────────────────────────
+  local js="$API/public/viavalentia/js"
+  if [ -f "$js/main.js" ] && [ -f "$js/model/geometry.js" ] && [ -f "$js/scene/renderer.js" ]; then
+    pass "módulos del cliente presentes"
+  else
+    fail "faltan módulos del cliente"
+  fi
+  if grep -q 'importmap' "$API/public/viavalentia/index.html"; then
+    pass "importmap de Three.js en la página"
+  else
+    fail "la página no declara el importmap"
+  fi
+}
 phase7() { not_implemented "FASE 7 (estado en vivo en 3D)"; }
 phase8() { not_implemented "FASE 8 (interacción y control)"; }
 phase9() { not_implemented "FASE 9 (navegación y accesibilidad)"; }

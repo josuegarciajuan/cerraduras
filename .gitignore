@@ -90,3 +90,7 @@ contrato_firmado.php
 /tools/map3d-e2e/test-results/
 /tools/map3d-e2e/playwright-report/
 /tools/map3d-e2e/.cache/
+
+# F149 — Three.js vendorizado (sí se versiona: se sirve desde la propia web)
+!api/public/assets/vendor/
+!api/public/assets/vendor/**
