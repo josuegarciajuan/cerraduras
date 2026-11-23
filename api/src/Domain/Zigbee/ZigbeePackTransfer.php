@@ -21,10 +21,17 @@ final class ZigbeePackTransfer
     public int $adoptedCount;
     public ?string $deadlineAt;
     public bool $windowClosed;
+    public bool $closeRequested;
+    public string $phase;
+    public ?string $pairingConfirmedAt;
+    public ?string $windowOpenedAt;
+    public ?string $windowClosedConfirmedAt;
     public string $startedAt;
     public ?string $finishedAt;
     public ?string $createdBy;
     public ?string $notes;
+    /** @var array<string,mixed>|null */
+    public ?array $result = null;
     /** @var list<array<string,mixed>> */
     public array $devices = [];
 
@@ -42,6 +49,18 @@ final class ZigbeePackTransfer
         $this->adoptedCount  = (int) ($row['adopted_count'] ?? 0);
         $this->deadlineAt    = isset($row['deadline_at']) ? (string) $row['deadline_at'] : null;
         $this->windowClosed  = (bool) ($row['window_closed'] ?? false);
+        $this->closeRequested = (bool) ($row['close_requested'] ?? false);
+        $this->phase         = (string) ($row['phase'] ?? 'PREFLIGHT');
+        $this->pairingConfirmedAt    = isset($row['pairing_confirmed_at']) && $row['pairing_confirmed_at'] !== null
+            ? (string) $row['pairing_confirmed_at'] : null;
+        $this->windowOpenedAt        = isset($row['window_opened_at']) && $row['window_opened_at'] !== null
+            ? (string) $row['window_opened_at'] : null;
+        $this->windowClosedConfirmedAt = isset($row['window_closed_confirmed_at']) && $row['window_closed_confirmed_at'] !== null
+            ? (string) $row['window_closed_confirmed_at'] : null;
+        if (isset($row['result_json']) && is_string($row['result_json']) && $row['result_json'] !== '') {
+            $decoded = json_decode($row['result_json'], true);
+            $this->result = is_array($decoded) ? $decoded : null;
+        }
         $this->startedAt     = (string) ($row['started_at'] ?? '');
         $this->finishedAt    = isset($row['finished_at']) ? (string) $row['finished_at'] : null;
         $this->createdBy     = isset($row['created_by']) ? (string) $row['created_by'] : null;
@@ -76,10 +95,16 @@ final class ZigbeePackTransfer
             'adopted_count'    => $this->adoptedCount,
             'deadline_at'      => $this->deadlineAt,
             'window_closed'    => $this->windowClosed,
+            'close_requested'  => $this->closeRequested,
+            'phase'            => $this->phase,
+            'pairing_confirmed_at'     => $this->pairingConfirmedAt,
+            'window_opened_at'         => $this->windowOpenedAt,
+            'window_closed_confirmed_at' => $this->windowClosedConfirmedAt,
             'started_at'       => $this->startedAt,
             'finished_at'      => $this->finishedAt,
             'created_by'       => $this->createdBy,
             'notes'            => $this->notes,
+            'result'           => $this->result,
             'devices'          => $this->devices,
         ];
     }

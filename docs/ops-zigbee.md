@@ -566,17 +566,53 @@ php bin/zigbee-pack-status.php --all --probe  # + broker
 En el panel: **Sistema → Servidores Zigbee** y **Sistema → Antenas Zigbee**.
 La contraseña MQTT solo se escribe; la API no la devuelve.
 
-### Cambiar un pack de antena
+### Cambiar un pack de antena (F150)
 
-1. Panel → **Packs** → `📡 Antena` → elegir la antena destino.
-2. Leer el aviso y pulsar **Abrir emparejamiento y vincular**.
-3. Poner en pairing los dispositivos Zigbee del pack (puerta 5 s, radar según
-   manual, luz 10 s si existe).
-4. El modal muestra `vinculado` por dispositivo. Si uno no aparece, el pack
-   queda **PARCIAL** con el motivo y el botón **Reintentar los que faltan**.
-5. Al completar, el pack pasa a `STABLE` con la antena nueva.
+**Requisitos**: la antena destino tiene que estar **conectada**. El panel solo
+deja elegir antenas online; si aparece «Sin broker», «Z2M apagado» o «Ingesta
+parada» hay que arreglarlo antes (ver más abajo). Se comprueba con
+`bridge/state` de Zigbee2MQTT, no con un mensaje retenido de `bridge/info`.
 
-Por SSH (mismo motor):
+1. Panel → **Packs** → `📡 Antena`.
+2. Elegir la antena destino (las desconectadas salen deshabilitadas con el motivo).
+3. Pulsar **Continuar**. El aviso indica que **todos** los dispositivos Zigbee
+   del pack deben estar en modo emparejamiento y cerca de la antena destino, con
+   instrucciones por tipo (puerta, radar, luz).
+4. Marcar la casilla **«Todos los dispositivos están en modo emparejamiento»**.
+   El botón no se habilita sin ella. La API también lo exige
+   (`409 pairing_not_confirmed`).
+5. **Abrir emparejamiento y vincular**.
+6. Seguir el progreso: pasos (`Abriendo emparejamiento` → `Esperando
+   dispositivos` → `Vinculando` → `Verificando` → `Limpiando antena anterior` →
+   `Cerrando ventana` → `Terminado`), cuenta atrás de la ventana, fase de cada
+   dispositivo y registro de eventos.
+7. Al terminar: banner verde (COMPLETED) o ámbar (PARCIAL) con dispositivos
+   vinculados, verificados, fallos, estado de la ventana y retirada del origen.
+   `Copiar informe` deja el detalle completo en el portapapeles.
+
+**Motor**: `cerraduras-worker@zigbee-transfers` ejecuta
+`bin/zigbee-transfer-worker.php` cada 2 s. La transferencia avanza **aunque el
+panel esté cerrado**; el modal retoma la transferencia activa al reabrirse.
+
+**Qué hace por dispositivo**
+
+| Paso | Qué ocurre |
+|------|------------|
+| Detectar | Aparece en `bridge/devices` o en `bridge/event` (`device_joined`) |
+| Entrevista | Espera a `interview_completed`; si no, avisa «entrevista en curso» |
+| Renombrar | `device/rename` al nombre amigable del pack en la antena destino |
+| Adoptar | Mapa destino en lote + `devices.antenna_id` + perfil MQTT + sin `staging` |
+| Verificar | Entrevista correcta o `last_seen_at` posterior a la adopción (máx. 60 s) |
+| Limpiar origen | `device/remove` **forzado** en el Z2M anterior + borrar su mapa |
+
+- Un dispositivo ajeno que se una durante la ventana **no se adopta**: se
+  registra «dispositivo ajeno» en el log.
+- Si la antena de origen está caída, la limpieza queda **diferida** y se
+  reintenta sola; el pack puede quedar `COMPLETED` con ese aviso.
+- Si algo no aparece, el pack queda **PARCIAL** y «Reintentar los que faltan»
+  abre una ventana nueva solo para los pendientes.
+
+**Por SSH** (mismo motor; `--wait` avanza el motor él mismo):
 
 ```bash
 php bin/zigbee-pack-transfer.php --pack=HOTEL1 --to=hotel-1
@@ -584,6 +620,23 @@ php bin/zigbee-pack-transfer.php --pack=HOTEL1 --to=hotel-1 --apply --wait=240
 php bin/zigbee-pack-transfer.php --status=12
 php bin/zigbee-pack-transfer.php --retry=12
 ```
+
+**Diagnóstico rápido**
+
+```bash
+systemctl status cerraduras-worker@zigbee-transfers
+tail -f api/logs/zigbee-transfers.log
+bash api/bin/verify-f150.sh
+cat api/run/zigbee-bridge-status-dev.json       # bridge/state real de Z2M dev
+cat api/run/zigbee-bridge-events-dev.jsonl      # uniones y entrevistas
+```
+
+- **Antena OFFLINE aunque Z2M esté vivo**: revisar `cerraduras-zigbee-ingress*`
+  y `bridge/state`. `bridge/info` es retenido y no demuestra que Z2M esté up.
+- **`antenna_offline` al iniciar**: el servidor revalida la conectividad; no se
+  puede forzar desde la API.
+- **La ventana no se cierra**: el motor reintenta y, tras 5 intentos, deja que
+  Z2M la cierre sola (`window_close_expired`).
 
 ### Antenas nuevas
 

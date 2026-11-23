@@ -39,7 +39,7 @@ log() { echo "[stop-all] $*"; }
 
 # ── Workers gestionados (nombre = nombre del PID file en api/run) ─────────────
 # F122: el consumer Tuya ya no existe; solo quedan los workers del proyecto.
-WORKERS="exit-scan overstay-scan outbox-worker anomaly-scanner"
+WORKERS="exit-scan overstay-scan outbox-worker anomaly-scanner zigbee-transfers"
 
 # ── Patrón 1: wrappers `bash -c ... bin/<worker>` (mueren PRIMERO) ────────────
 #    Comentario por patrón: cada uno acota al wrapper de UN worker concreto.
@@ -48,6 +48,7 @@ WRAPPER_PATTERNS=(
   'bash -c .*bin/overstay-scan\.php'      # wrapper while-true de overstay-scan
   'bash -c .*bin/outbox-worker\.php'      # wrapper while-true de outbox-worker
   'bash -c .*bin/anomaly-scanner\.php'    # wrapper while-true de anomaly-scanner
+  'bash -c .*bin/zigbee-transfer-worker\.php' # wrapper while-true de zigbee-transfers
 )
 
 # ── Patrón 2: hijos directos (mueren DESPUÉS de los wrappers) ────────────────
@@ -57,6 +58,7 @@ CHILD_PATTERNS=(
   'php .*bin/overstay-scan\.php'          # hijo php de overstay-scan
   'php .*bin/outbox-worker\.php'          # hijo php de outbox-worker
   'php .*bin/anomaly-scanner\.php'        # hijo php de anomaly-scanner
+  'php .*bin/zigbee-transfer-worker\.php' # hijo php de zigbee-transfers
 )
 
 pid_alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
@@ -139,7 +141,7 @@ done
 for unit in $(systemctl list-units --all --no-legend 'cerraduras-zigbee-spool@*.service' 2>/dev/null | awk '{print $1}'); do
   systemctl stop "$unit" 2>/dev/null || true
 done
-for _w in exit-scan overstay-scan outbox-worker anomaly-scanner; do
+for _w in exit-scan overstay-scan outbox-worker anomaly-scanner zigbee-transfers; do
   systemctl stop "cerraduras-worker@$_w" 2>/dev/null || true
 done
 

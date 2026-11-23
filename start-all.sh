@@ -110,9 +110,10 @@ if [ -f "$API_DIR/.env" ] && grep -q '^TUYA_ACCESS_ID=' "$API_DIR/.env" 2>/dev/n
 fi
 echo "       sin consumer/poller de Tuya: Zigbee por push OK"
 
-echo "[4/8] Workers de fondo (systemd: exit-scan, overstay-scan, outbox-worker, anomaly-scanner)..."
+echo "[4/8] Workers de fondo (systemd: exit-scan, overstay-scan, outbox-worker, anomaly-scanner, zigbee-transfers)..."
 if systemctl restart cerraduras-worker@exit-scan cerraduras-worker@overstay-scan \
-     cerraduras-worker@outbox-worker cerraduras-worker@anomaly-scanner 2>/dev/null; then
+     cerraduras-worker@outbox-worker cerraduras-worker@anomaly-scanner \
+     cerraduras-worker@zigbee-transfers 2>/dev/null; then
   echo "       workers: systemd arrancados (Restart=always)"
 else
   echo "       (units cerraduras-worker@ ausentes — wrappers de respaldo)"
@@ -120,6 +121,7 @@ else
   launch "overstay-scan" "php bin/overstay-scan.php" 60 "$LOG_DIR/overstay-scan.log"
   launch "outbox-worker" "php bin/outbox-worker.php" 30 "$LOG_DIR/outbox-worker.log"
   launch "anomaly-scanner" "php bin/anomaly-scanner.php" 5 "$LOG_DIR/anomaly-scanner.log"
+  launch "zigbee-transfers" "php bin/zigbee-transfer-worker.php" 2 "$LOG_DIR/zigbee-transfers.log"
 fi
 
 echo "[4b/8] Warehouse recorder (systemd — grabación del almacén, F64)..."

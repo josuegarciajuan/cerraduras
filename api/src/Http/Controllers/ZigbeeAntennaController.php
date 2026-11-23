@@ -10,6 +10,7 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Infrastructure\Sensors\ZigbeePipelineStatusService;
 use App\Infrastructure\Zigbee\AntennaPipeline;
+use App\Infrastructure\Zigbee\ZigbeeAntennaConnectivityService;
 use App\Infrastructure\Zigbee\ZigbeeBridgeClient;
 use App\Support\Errors\ApiException;
 use App\Support\Json\JsonBody;
@@ -26,6 +27,7 @@ final class ZigbeeAntennaController
     private ZigbeeBridgeClient $bridge;
     private AntennaPipeline $pipeline;
     private ZigbeePipelineStatusService $health;
+    private ZigbeeAntennaConnectivityService $connectivity;
 
     public function __construct(
         PDO $pdo,
@@ -33,7 +35,8 @@ final class ZigbeeAntennaController
         ZigbeeServerRepository $servers,
         ?ZigbeeBridgeClient $bridge = null,
         ?AntennaPipeline $pipeline = null,
-        ?ZigbeePipelineStatusService $health = null
+        ?ZigbeePipelineStatusService $health = null,
+        ?ZigbeeAntennaConnectivityService $connectivity = null
     ) {
         $this->pdo = $pdo;
         $this->antennas = $antennas;
@@ -41,6 +44,7 @@ final class ZigbeeAntennaController
         $this->bridge = $bridge ?? new ZigbeeBridgeClient();
         $this->pipeline = $pipeline ?? new AntennaPipeline($antennas);
         $this->health = $health ?? new ZigbeePipelineStatusService();
+        $this->connectivity = $connectivity ?? new ZigbeeAntennaConnectivityService();
     }
 
     public function index(Request $request): Response
@@ -256,10 +260,32 @@ final class ZigbeeAntennaController
     {
         $data = $antenna->toArray();
         $data['pipeline'] = $this->health->forProfile($antenna->pipelineProfile);
+        $data['connectivity'] = $this->connectivity->forAntenna($antenna);
         $data['pack_count'] = $this->antennas->countPacks($antenna->id);
         $data['device_count'] = $this->antennas->countDevices($antenna->id);
         $data['config_pending'] = $antenna->configAppliedAt === null;
         return $data;
+    }
+
+    /**
+     * F150: conectividad de todas las antenas de una sola pasada, sin MQTT.
+     * La usa el selector de antena destino del cambio de pack y el refresco
+     * periódico del panel.
+     */
+    public function connectivityStatus(Request $request): Response
+    {
+        $items = [];
+        foreach ($this->antennas->findAll() as $antenna) {
+            $connectivity = $this->connectivity->forAntenna($antenna);
+            $items[] = [
+                'id' => $antenna->id,
+                'code' => $antenna->code,
+                'external_name' => $antenna->externalName,
+                'enabled' => $antenna->enabled,
+                'connectivity' => $connectivity,
+            ];
+        }
+        return Response::json(200, ['items' => $items, 'checked_at' => gmdate('Y-m-d\TH:i:s\Z')]);
     }
 
     /**

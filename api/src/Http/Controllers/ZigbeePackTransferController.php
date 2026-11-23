@@ -41,9 +41,11 @@ final class ZigbeePackTransferController
         $packId = (int) $request->routeParam('id');
         $body = JsonBody::require($request->jsonBody);
         $antennaId = JsonBody::int($body, 'antenna_id');
+        $confirmed = ($body['pairing_confirmed'] ?? false) === true
+            || (string) ($body['pairing_confirmed'] ?? '') === '1';
         $client = $request->attr('api_client');
         $createdBy = $client instanceof ApiClient ? $client->code : null;
-        return Response::json(201, $this->service->start($packId, $antennaId, $createdBy));
+        return Response::json(201, $this->service->start($packId, $antennaId, $createdBy, $confirmed));
     }
 
     public function status(Request $request): Response

@@ -47,6 +47,96 @@ final class ZigbeePackTransferRepository
         return $transfer;
     }
 
+    /**
+     * Transferencias que el motor debe seguir avanzando (F150).
+     *
+     * @return list<ZigbeePackTransfer>
+     */
+    public function listActive(int $limit = 20): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM zigbee_pack_transfers
+              WHERE status = 'IN_PROGRESS'
+                 OR (status = 'PARTIAL' AND (close_requested = 0 OR window_closed = 0))
+              ORDER BY id ASC LIMIT " . max(1, min(50, $limit))
+        );
+        $stmt->execute();
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $transfer = new ZigbeePackTransfer($row);
+            $transfer->devices = $this->findDevices($transfer->id);
+            $out[] = $transfer;
+        }
+        return $out;
+    }
+
+    /**
+     * Dispositivos adoptados con limpieza de origen pendiente (F150).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function pendingSourceCleanup(int $limit = 100): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT t.*, tr.status AS transfer_status, tr.to_antenna_id
+               FROM zigbee_pack_transfer_devices t
+               JOIN zigbee_pack_transfers tr ON tr.id = t.transfer_id
+              WHERE t.status IN ('ADOPTED','SKIPPED')
+                AND t.source_cleanup_state IN ('PENDING','DEFERRED')
+                AND t.updated_at < (NOW(3) - INTERVAL 30 SECOND)
+              ORDER BY t.id ASC LIMIT " . max(1, min(500, $limit))
+        );
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /** @param array<string,mixed> $fields */
+    public function addEvent(int $transferId, array $fields): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO zigbee_pack_transfer_events
+                (transfer_id, device_id, event_ms, phase, level, code, message, data_json)
+             VALUES (:t, :d, :ms, :phase, :level, :code, :message, :data)'
+        );
+        $data = $fields['data'] ?? null;
+        $stmt->execute([
+            ':t'       => $transferId,
+            ':d'       => $fields['device_id'] ?? null,
+            ':ms'      => (int) round(microtime(true) * 1000),
+            ':phase'   => mb_substr((string) ($fields['phase'] ?? ''), 0, 24),
+            ':level'   => in_array(($fields['level'] ?? 'info'), ['info', 'ok', 'warn', 'error'], true)
+                ? (string) $fields['level'] : 'info',
+            ':code'    => mb_substr((string) ($fields['code'] ?? 'event'), 0, 48),
+            ':message' => mb_substr((string) ($fields['message'] ?? ''), 0, 255),
+            ':data'    => $data !== null
+                ? mb_substr((string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 0, 60000)
+                : null,
+        ]);
+    }
+
+    /**
+     * @return list<array<string,mixed>>
+     */
+    public function listEvents(int $transferId, int $limit = 200): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, device_id, event_at, event_ms, phase, level, code, message, data_json
+               FROM zigbee_pack_transfer_events
+              WHERE transfer_id = :t
+              ORDER BY id DESC LIMIT ' . max(1, min(500, $limit))
+        );
+        $stmt->execute([':t' => $transferId]);
+        $rows = array_reverse($stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+        foreach ($rows as &$row) {
+            $row['device_id'] = $row['device_id'] !== null ? (int) $row['device_id'] : null;
+            $row['event_ms'] = (int) $row['event_ms'];
+            $decoded = $row['data_json'] !== null ? json_decode((string) $row['data_json'], true) : null;
+            $row['data'] = is_array($decoded) ? $decoded : null;
+            unset($row['data_json']);
+        }
+        return $rows;
+    }
+
     /** @return list<ZigbeePackTransfer> */
     public function listByPack(int $packId, int $limit = 20): array
     {
@@ -98,6 +188,8 @@ final class ZigbeePackTransferRepository
         $allowed = [
             'status', 'attempts', 'expected_count', 'adopted_count', 'deadline_at',
             'window_closed', 'finished_at', 'created_by', 'notes',
+            'phase', 'pairing_confirmed_at', 'window_opened_at',
+            'window_closed_confirmed_at', 'close_requested', 'result_json',
         ];
         $sets = [];
         $params = [':id' => $id];
@@ -147,6 +239,9 @@ final class ZigbeePackTransferRepository
         $allowed = [
             'status', 'attempts', 'error_code', 'error_message', 'detected_at',
             'adopted_at', 'from_antenna_id',
+            'phase', 'source_friendly', 'target_friendly', 'joined_at',
+            'interviewed_at', 'renamed_at', 'mapped_at', 'verified_at',
+            'verify_state', 'source_cleanup_state', 'source_cleanup_error',
         ];
         $sets = [];
         $params = [':id' => $id];

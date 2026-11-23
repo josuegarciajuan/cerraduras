@@ -27,6 +27,34 @@ final class ZigbeeBridgeClient
     }
 
     /**
+     * Estado de Zigbee2MQTT publicado por el propio bridge (`bridge/state`).
+     * Es un mensaje retenido y su last-will lo pone en `offline` cuando el
+     * proceso cae, así que sirve para saber si está realmente encendido.
+     *
+     * @return array{state:?string,permit_join:?bool,coordinator_ieee:?string,z2m_version:?string,raw:array<string,mixed>}
+     */
+    public function bridgeSnapshot(ZigbeeAntenna $antenna): array
+    {
+        $state = $this->readPayload($antenna, $this->topic($antenna, 'bridge/state'));
+        $stateValue = is_array($state) ? ($state['state'] ?? null) : (is_string($state) ? $state : null);
+        $info = [];
+        try {
+            $info = $this->info($antenna);
+        } catch (\Throwable) {
+            // Sin `bridge/info` seguimos sabiendo si está online/offline.
+        }
+        return [
+            'state' => is_string($stateValue) ? strtolower(trim($stateValue)) : null,
+            'permit_join' => isset($info['permit_join']) && is_bool($info['permit_join'])
+                ? $info['permit_join'] : null,
+            'coordinator_ieee' => isset($info['coordinator']['ieee_address'])
+                ? strtolower((string) $info['coordinator']['ieee_address']) : null,
+            'z2m_version' => isset($info['version']) ? (string) $info['version'] : null,
+            'raw' => $info,
+        ];
+    }
+
+    /**
      * @return array<string,mixed> payload de `bridge/info`
      */
     public function info(ZigbeeAntenna $antenna): array
@@ -80,10 +108,40 @@ final class ZigbeeBridgeClient
         return $res + ['already_in_use' => str_contains($res['raw'], 'already in use')];
     }
 
-    public function remove(ZigbeeAntenna $antenna, string $idOrFriendly): bool
+    public function remove(ZigbeeAntenna $antenna, string $idOrFriendly, bool $force = false): bool
     {
-        $res = $this->request($antenna, 'device/remove', ['id' => $idOrFriendly], 18);
+        $payload = ['id' => $idOrFriendly];
+        if ($force) {
+            // El dispositivo ya vive en otra red: `force` borra su registro sin
+            // pedirle que abandone (lo normal fallaría).
+            $payload['force'] = true;
+        }
+        $res = $this->request($antenna, 'device/remove', $payload, 18);
         return $res['ok'];
+    }
+
+    /**
+     * Publica `bridge/request/permit_join` y devuelve también si `bridge/info`
+     * confirma el nuevo estado. La respuesta del request no basta: se comprueba
+     * la ventana real con una lectura del mensaje retenido.
+     *
+     * @return array{ok:bool,raw:string,confirmed:?bool}
+     */
+    public function setPermitJoin(ZigbeeAntenna $antenna, int $seconds): array
+    {
+        $res = $this->permitJoin($antenna, $seconds);
+        $confirmed = null;
+        if ($res['ok']) {
+            try {
+                $info = $this->info($antenna);
+                if (isset($info['permit_join']) && is_bool($info['permit_join'])) {
+                    $confirmed = $info['permit_join'];
+                }
+            } catch (\Throwable) {
+                $confirmed = null;
+            }
+        }
+        return $res + ['confirmed' => $confirmed];
     }
 
     /**

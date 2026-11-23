@@ -3470,8 +3470,9 @@
           + '<td class="small mono">' + F.escape(a.coordinator_ieee || '—') + '<div class="small muted">canal ' + (a.channel || '—') + ' · PAN ' + (a.pan_id || '—') + '</div></td>'
           + '<td class="small"><code>' + F.escape(a.mqtt_host + ':' + a.mqtt_port) + '</code><div class="small muted">' + F.escape(a.topic_prefix) + '</div></td>'
           + '<td class="small">' + a.pack_count + ' packs · ' + a.device_count + ' disp.</td>'
-          + '<td>' + that.antennaPipelineBadge(a) + '<div class="small" style="margin-top:4px">' + that.antennaProbeBadge(a) + (a.config_pending ? ' <span class="small muted">config pendiente</span>' : '') + '</div></td>'
+          + '<td>' + that.transferConnBadge(a.connectivity) + '<div class="small" style="margin-top:4px">' + that.antennaPipelineBadge(a) + '</div><div class="small" style="margin-top:4px">' + that.antennaProbeBadge(a) + (a.config_pending ? ' <span class="small muted">config pendiente</span>' : '') + '</div></td>'
           + '<td><div class="row-actions">'
+          + '<button class="btn btn-o btn-xs" @click="refreshAntennaConnectivity()" ' + (busy ? 'disabled' : '') + '>Estado</button>'
           + '<button class="btn btn-o btn-xs" @click="editAntenna(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Editar</button>'
           + '<button class="btn btn-o btn-xs" @click="probeAntenna(' + a.id + ')" ' + (busy ? 'disabled' : '') + '>Probar</button>'
           + '<button class="btn btn-o btn-xs" @click="openAntennaDevices(' + a.id + ')">Dispositivos</button>'
@@ -3652,24 +3653,87 @@
       }
     };
 
-    /* ── Cambio de antena de un pack ───────────────────────────────── */
+    /* ── Cambio de antena de un pack (F147 + F150) ─────────────────── */
     o.transferKindLabel = function (kind) {
       return ({ PROXIMITY: 'Puerta', PRESENCE: 'Radar', SWITCH: 'Luz' })[String(kind || '').toUpperCase()] || kind || '—';
     };
 
     o.transferStatusLabel = function (status) {
       return ({
-        PENDING: 'esperando', DETECTED: 'detectado', ADOPTED: 'vinculado', SKIPPED: 'ya estaba',
+        PENDING: 'en cola', DETECTED: 'detectado', ADOPTED: 'vinculado', SKIPPED: 'ya estaba',
         FAILED: 'falló', NOT_SEEN: 'no apareció',
         pending: 'pendiente', already: 'ya estaba', wait: 'esperando', error: 'error'
       })[status] || status || '—';
+    };
+
+    o.transferPhaseLabel = function (phase) {
+      return ({
+        PREFLIGHT: 'Preparando', WINDOW_OPENING: 'Abriendo emparejamiento',
+        WAITING_DEVICES: 'Esperando dispositivos', ADOPTING: 'Vinculando',
+        VERIFYING: 'Verificando', SOURCE_CLEANUP: 'Limpiando antena anterior',
+        WINDOW_CLOSING: 'Cerrando ventana', DONE: 'Terminado',
+        PENDING: 'en cola', WAITING: 'esperando', JOINED: 'unido',
+        INTERVIEW: 'entrevista', READY: 'listo', RENAMED: 'renombrado',
+        ADOPTED: 'vinculado', VERIFIED: 'verificado', CLEANED: 'retirado del origen',
+        FAILED: 'falló', NOT_SEEN: 'no apareció'
+      })[phase] || phase || '—';
+    };
+
+    o.transferConnBadge = function (conn) {
+      var c = conn || {};
+      if (c.online) {
+        var extra = c.permit_join ? ' · ventana abierta' : '';
+        return F.badge('online', 'Conectada' + extra);
+      }
+      var label = ({
+        disabled: 'Deshabilitada', ingress_stopped: 'Ingesta parada',
+        ingress_stale: 'Ingesta atrasada', ingress_missing: 'Sin datos de ingesta',
+        disconnected: 'Sin broker', broker_unreachable: 'Sin broker',
+        z2m_offline: 'Z2M apagado', bridge_unknown: 'Sin estado de Z2M',
+        coordinator_mismatch: 'Coordinador distinto', unknown: 'Sin comprobar'
+      })[c.state] || 'No conectada';
+      return F.badge('offline', label);
+    };
+
+    o.antennaConn = function (a) {
+      return (a && a.connectivity) || {};
+    };
+
+    o.refreshAntennaConnectivity = async function () {
+      try {
+        var d = await this.api('/api/v1/zigbee/antennas/connectivity');
+        var map = {};
+        (d.items || []).forEach(function (i) { map[i.id] = i.connectivity; });
+        (this.antennas || []).forEach(function (a) { if (map[a.id]) a.connectivity = map[a.id]; });
+        if (this.transfer && this.transfer.open && this.transfer.stage === 'choose') this.renderTransfer();
+        this.toastOk('Conectividad de antenas actualizada');
+      } catch (e) {
+        this.toastErr(e.message);
+      }
     };
 
     o.openAntennaTransfer = async function (packId) {
       this.stopTransferPolling();
       var pack = (this.packs || []).filter(function (p) { return Number(p.id) === Number(packId); })[0] || null;
       if (!this.antennas) await this.loadZigbeeAntennasV2();
-      this.transfer = { packId: packId, pack: pack, antennaId: '', stage: 'choose', preview: null, data: null, busy: false, error: null };
+      this.transfer = {
+        packId: packId, pack: pack, antennaId: '', stage: 'choose', preview: null,
+        data: null, busy: false, error: null, confirmed: false, open: true
+      };
+      // F150: si el pack ya tiene una transferencia abierta, se retoma.
+      try {
+        var active = await this.api('/api/v1/device-packs/' + packId + '/antenna-transfer/active');
+        if (active && active.transfer) {
+          this.transfer.data = active;
+          this.transfer.antennaId = active.transfer.to_antenna_id;
+          this.transfer.stage = 'progress';
+          this.renderTransfer();
+          if (active.transfer.status === 'IN_PROGRESS') this.startTransferPolling();
+          return;
+        }
+      } catch (e) {
+        if (e.code !== 'not_found') this.toastErr(e.message);
+      }
       this.renderTransfer();
     };
 
@@ -3682,16 +3746,30 @@
       var subtitle = pack.code ? (pack.code + ' · ' + (pack.name || '')) : '';
 
       if (t.stage === 'choose') {
+        var packAntenna = Number(pack.antenna_id || 0);
         var opts = list.map(function (a) {
           var selected = Number(t.antennaId) === Number(a.id);
-          return '<button type="button" class="btn ' + (selected ? 'btn-p' : 'btn-o') + '" style="margin:4px 6px 4px 0" '
-            + '@click="selectTransferAntenna(' + a.id + ')">'
-            + '📡 ' + F.escape(a.external_name) + ' <span class="small muted">· ' + F.escape(a.server_name || '') + '</span></button>';
+          var conn = o.antennaConn(a);
+          var isCurrent = Number(a.id) === packAntenna;
+          var offline = !conn.online;
+          var disabled = offline || isCurrent;
+          var reason = isCurrent ? 'Es la antena actual del pack'
+            : (offline ? (conn.detail || 'Antena no conectada') : (a.server_name || ''));
+          return '<button type="button" class="btn ' + (selected ? 'btn-p' : 'btn-o') + '" style="margin:4px 6px 4px 0;display:block;width:100%;text-align:left" '
+            + (disabled ? 'disabled ' : '') + '@click="selectTransferAntenna(' + a.id + ')">'
+            + '📡 ' + F.escape(a.external_name)
+            + ' <span class="small muted">· ' + F.escape(a.server_name || '') + '</span><br>'
+            + '<span class="small">' + o.transferConnBadge(conn) + ' <span class="muted">' + F.escape(reason) + '</span></span>'
+            + '</button>';
         }).join('');
+        var offlineCount = list.filter(function (a) { return !o.antennaConn(a).online; }).length;
         content = '<div class="card"><div class="card-body">'
           + '<p>Antena actual: <b>' + F.escape(pack.antenna_name || 'sin antena') + '</b>'
           + (pack.antenna_state && pack.antenna_state !== 'STABLE' ? ' · estado <b>' + F.escape(pack.antenna_state) + '</b>' : '') + '</p>'
-          + '<div class="field"><span>Antena destino</span><div>' + opts + '</div></div>'
+          + '<div class="field"><span>Antena destino <button class="btn btn-o btn-xs" @click="refreshAntennaConnectivity()">↻ Comprobar ahora</button></span><div>' + opts + '</div></div>'
+          + (offlineCount
+            ? '<div class="alert warning"><span>⚠️</span><span>Solo se pueden elegir antenas conectadas. ' + offlineCount + ' antena(s) sin conexión quedan deshabilitadas con su motivo.</span></div>'
+            : '')
           + '<p class="small muted">Solo se mueven los dispositivos Zigbee del pack (puerta, radar y luz). El lector, la cerradura y las cámaras no cambian de antena.</p>'
           + '</div></div>';
         footer = '<button class="btn btn-o" @click="closeAntennaTransfer()">Cancelar</button>'
@@ -3706,44 +3784,104 @@
             + '<td class="small">' + F.escape(d.current_antenna_name || 'sin antena') + '</td>'
             + '<td>' + (d.status === 'already' ? F.badge('online', 'ya estaba') : (d.status === 'error' ? F.badge('offline', 'error') : F.badge('warning', 'pendiente'))) + '</td></tr>';
         });
-        var names = devs.map(function (d) { return o.transferKindLabel(d.kind); });
+        var instructions = (p.pairing_instructions || []).map(function (i) {
+          return '<li><b>' + F.escape(i.label) + '</b>: ' + F.escape(i.instruction) + '</li>';
+        }).join('');
+        var blocked = (p.blocked || []).map(function (b) {
+          return '<div class="alert danger"><span>⛔</span><span>' + F.escape(b.message) + '</span></div>';
+        }).join('');
         content = '<div class="alert"><span>⚠️</span><span><b>Vas a mover ' + F.escape(pack.code || '') + '</b> de <b>'
           + F.escape((p.from_antenna && p.from_antenna.external_name) || pack.antenna_name || 'sin antena') + '</b> a <b>'
-          + F.escape((p.to_antenna && p.to_antenna.external_name) || '') + '</b>.<br>'
-          + 'Pon en modo emparejamiento los <b>' + devs.length + ' dispositivos Zigbee</b> del pack: <b>'
-          + F.escape(names.join(', ') || 'ninguno') + '</b>.<br>'
-          + 'La ventana estará abierta <b>' + (p.pairing_seconds || 240) + ' s</b>. Si alguno no se vincula, el pack quedará <b>PARCIAL</b> y podrás reintentar solo ese.</span></div>'
+          + F.escape((p.to_antenna && p.to_antenna.external_name) || '') + '</b>.</span></div>'
           + (p.assign_only ? '<div class="alert info">El pack no tiene dispositivos Zigbee: se asignará la antena sin emparejar.</div>' : '')
+          + '<div class="alert danger"><span>📣</span><span><b>Requisito imprescindible:</b> los <b>' + devs.length + ' dispositivos Zigbee</b> del pack deben estar <b>todos en modo emparejamiento</b> y cerca de la antena destino <b>antes de continuar</b>. Si alguno no está en emparejamiento, no se vinculará y el pack quedará PARCIAL.</span></div>'
+          + (instructions ? '<div class="card"><div class="card-head"><h3>Cómo poner cada dispositivo en emparejamiento</h3></div><div class="card-body"><ul class="small">' + instructions + '</ul></div></div>' : '')
+          + blocked
           + (p.warnings || []).map(function (w) { return '<div class="alert warning">' + F.escape(w) + '</div>'; }).join('')
-          + this.v2Table(['Tipo', 'IEEE', 'Nombre destino', 'Antena actual', 'Estado'], rows, 'Sin dispositivos');
+          + this.v2Table(['Tipo', 'IEEE', 'Nombre destino', 'Antena actual', 'Estado'], rows, 'Sin dispositivos')
+          + (p.requires_confirmation
+            ? '<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" ' + (t.confirmed ? 'checked ' : '')
+              + '@change="toggleTransferConfirm($event.target.checked)"><span>Todos los dispositivos del pack (<b>' + devs.length + '</b>) están en modo emparejamiento y junto a la antena destino.</span></label>'
+            : '')
+          + '<p class="small muted">La ventana estará abierta <b>' + (p.pairing_seconds || 240) + ' s</b>. Si alguno no se vincula, el pack quedará <b>PARCIAL</b> y podrás reintentar solo ese.</p>';
         footer = '<button class="btn btn-o" @click="backToChooseAntenna()">Volver</button>'
-          + '<button class="btn btn-p" @click="startAntennaTransfer()" ' + (p.can_start ? '' : 'disabled') + '>'
+          + '<button class="btn btn-p" @click="startAntennaTransfer()" '
+          + (p.can_start && (!p.requires_confirmation || t.confirmed) ? '' : 'disabled') + '>'
           + (p.assign_only ? 'Asignar antena' : 'Abrir emparejamiento y vincular') + '</button>';
       } else {
         var d2 = t.data || {};
         var tr = d2.transfer || {};
         var sum = d2.summary || {};
+        var result = tr.result || null;
+        var phases = ['WINDOW_OPENING', 'WAITING_DEVICES', 'ADOPTING', 'VERIFYING', 'SOURCE_CLEANUP', 'WINDOW_CLOSING', 'DONE'];
+        var phaseIdx = phases.indexOf(tr.phase);
+        if (phaseIdx < 0) phaseIdx = (tr.status === 'COMPLETED' || tr.status === 'PARTIAL') ? phases.length - 1 : 1;
+        var stepList = phases.map(function (ph, i) {
+          var cls = i < phaseIdx ? 'ok' : (i === phaseIdx ? 'on' : 'dim');
+          var icon = i < phaseIdx ? '✔' : (i === phaseIdx ? '●' : '○');
+          return '<span class="tchip" style="--tc:' + (cls === 'ok' ? '#4caf93' : (cls === 'on' ? '#6c8ee0' : '#8b8fa3'))
+            + ';--tcbg:rgba(108,142,224,.10)">' + icon + ' ' + F.escape(o.transferPhaseLabel(ph)) + '</span>';
+        }).join(' ');
+        var secs = d2.seconds_left || 0;
+        var total = (d2.to_antenna && d2.to_antenna.connectivity && d2.to_antenna.connectivity.permit_join_end) ? (t.preview && t.preview.pairing_seconds) || 240 : 240;
+        var pct = Math.max(0, Math.min(100, Math.round((1 - (secs / Math.max(1, total))) * 100)));
         var rows2 = (tr.devices || []).map(function (d) {
           var color = d.status === 'ADOPTED' || d.status === 'SKIPPED' ? 'online' : (d.status === 'FAILED' || d.status === 'NOT_SEEN' ? 'offline' : 'warning');
+          var verify = d.verify_state === 'VERIFIED' ? ' <span class="small" style="color:#4caf93">✔ verificado</span>'
+            : (d.verify_state === 'UNVERIFIED' ? ' <span class="small" style="color:#e0a33a">sin tráfico aún</span>' : '');
+          var cleanup = d.source_cleanup_state === 'DONE' ? ' <span class="small muted">origen limpio</span>'
+            : (d.source_cleanup_state === 'DEFERRED' ? ' <span class="small muted">origen pendiente</span>' : '');
           return '<tr><td>' + F.escape(o.transferKindLabel(d.kind)) + '</td><td class="mono small">' + F.escape(d.ieee) + '</td>'
-            + '<td>' + F.escape(d.label || '—') + '</td>'
-            + '<td>' + F.badge(color, o.transferStatusLabel(d.status)) + '</td>'
+            + '<td>' + F.escape(d.label || d.target_friendly || '—') + '</td>'
+            + '<td>' + F.badge(color, o.transferStatusLabel(d.status)) + '<div class="small muted">' + F.escape(o.transferPhaseLabel(d.phase)) + verify + cleanup + '</div></td>'
             + '<td class="small">' + F.escape(d.error_message || d.error_code || '—') + '</td></tr>';
         });
-        var secs = d2.seconds_left || 0;
-        content = '<div class="alert ' + (tr.status === 'COMPLETED' ? '' : (tr.status === 'PARTIAL' || tr.status === 'FAILED' ? 'danger' : 'info')) + '">'
-          + '<span>' + (tr.status === 'COMPLETED' ? '✅' : (tr.status === 'PARTIAL' || tr.status === 'FAILED' ? '⚠️' : '⏳')) + '</span><span>'
-          + (tr.status === 'COMPLETED'
-            ? '<b>Pack vinculado a la antena nueva.</b>'
-            : (tr.status === 'PARTIAL' || tr.status === 'FAILED'
-              ? '<b>' + (sum.adopted + sum.skipped) + ' de ' + sum.expected + ' dispositivos vinculados.</b> Los que faltan siguen en su antena anterior. Puedes reintentar solo los pendientes.'
-              : '<b>Vinculando…</b> quedan ' + secs + ' s de ventana. Pulsa los botones de emparejamiento de los dispositivos.'))
-          + '</span></div>'
+        var events = (d2.events || []).slice(-12).map(function (ev) {
+          var color = ev.level === 'error' ? '#d05c5c' : (ev.level === 'warn' ? '#e0a33a' : (ev.level === 'ok' ? '#4caf93' : '#8b8fa3'));
+          var when = ev.event_at ? String(ev.event_at).slice(11, 19) : '';
+          return '<div class="small" style="color:' + color + '"><span class="mono muted">' + F.escape(when) + '</span> ' + F.escape(ev.message || ev.code) + '</div>';
+        }).join('');
+
+        var banner = '';
+        if (tr.status === 'COMPLETED' && result) {
+          banner = '<div class="alert" style="border-left:4px solid #4caf93"><span>✅</span><span>'
+            + '<b>Pack vinculado a ' + F.escape(result.to_antenna_name || '') + '.</b><br>'
+            + '<b>' + (result.adopted + result.skipped) + ' de ' + (result.adopted + result.skipped + result.failed) + '</b> dispositivos vinculados'
+            + (result.skipped ? ' (' + result.skipped + ' ya estaban)' : '') + '.'
+            + '<br>Ventana de emparejamiento: <b>' + (result.window_closed_confirmed_at ? 'cerrada y confirmada por la antena' : 'cerrada') + '</b>.'
+            + '<br>Antena anterior: <b>' + (result.source_cleanup ? result.source_cleanup.done : 0) + ' retirados</b>'
+            + ((result.source_cleanup && result.source_cleanup.pending) ? ', <b>' + result.source_cleanup.pending + ' pendientes</b> (se reintentará solo)' : '') + '.'
+            + (result.unverified ? '<br><b>' + result.unverified + '</b> vinculado(s) sin tráfico confirmado todavía; revisa que el dispositivo siga encendido.' : '')
+            + '</span></div>';
+        } else if ((tr.status === 'PARTIAL' || tr.status === 'FAILED') && result) {
+          banner = '<div class="alert danger"><span>⚠️</span><span>'
+            + '<b>' + (result.adopted + result.skipped) + ' de ' + (result.adopted + result.skipped + result.failed) + ' dispositivos vinculados.</b> '
+            + 'Los que faltan siguen en su antena anterior y el pack queda <b>PARCIAL</b>.'
+            + '<br>Ventana: <b>' + (result.window_closed_confirmed_at ? 'cerrada y confirmada' : 'cerrada') + '</b>.'
+            + '</span></div>';
+        } else if (tr.status === 'CANCELLED') {
+          banner = '<div class="alert warning"><span>⛔</span><span>Transferencia cancelada. El pack sigue en su antena anterior.</span></div>';
+        } else {
+          banner = '<div class="alert info"><span>⏳</span><span><b>Vinculando…</b> quedan <b>' + secs + ' s</b> de ventana. '
+            + 'Pon cada dispositivo en modo emparejamiento si aún no lo has hecho.</span></div>';
+        }
+
+        content = banner
+          + '<div class="small" style="margin:8px 0">' + stepList + '</div>'
+          + (secs > 0 && tr.status === 'IN_PROGRESS'
+            ? '<div style="height:8px;background:rgba(139,143,163,.18);border-radius:4px;overflow:hidden;margin-bottom:10px">'
+              + '<div style="height:8px;width:' + pct + '%;background:#6c8ee0;transition:width .4s"></div></div>'
+            : '')
           + this.v2Table(['Tipo', 'IEEE', 'Etiqueta', 'Estado', 'Motivo'], rows2, 'Sin dispositivos')
-          + '<p class="small muted">Resumen: ' + (sum.adopted || 0) + ' vinculados · ' + (sum.skipped || 0) + ' ya estaban · ' + (sum.pending || 0) + ' pendientes · ' + (sum.failed || 0) + ' con fallo.</p>';
-        footer = '<button class="btn btn-o" @click="closeAntennaTransfer()">Cerrar</button>';
+          + '<p class="small muted">Resumen: ' + (sum.adopted || 0) + ' vinculados · ' + (sum.skipped || 0) + ' ya estaban · '
+          + (sum.pending || 0) + ' pendientes · ' + (sum.failed || 0) + ' con fallo · ' + (sum.verified || 0) + ' verificados · '
+          + (sum.cleanup_pending || 0) + ' con limpieza pendiente.</p>'
+          + (events ? '<details ' + (tr.status === 'IN_PROGRESS' ? '' : '') + '><summary class="small"><b>Registro de la transferencia</b></summary><div style="max-height:220px;overflow:auto;margin-top:6px">' + events + '</div></details>' : '');
+
+        footer = '<button class="btn btn-o" @click="closeAntennaTransfer()">' + (tr.status === 'IN_PROGRESS' ? 'Seguir en segundo plano' : 'Cerrar') + '</button>';
+        if (d2.actions && d2.actions.can_view_report) footer += '<button class="btn btn-o" @click="copyTransferReport()">Copiar informe</button>';
         if (d2.actions && d2.actions.can_cancel) footer += '<button class="btn btn-d" @click="cancelAntennaTransfer()">Cancelar</button>';
-        if (d2.actions && d2.actions.can_finish) footer += '<button class="btn btn-o" @click="finishAntennaTransfer()">Cerrar ventana</button>';
+        if (d2.actions && d2.actions.can_finish) footer += '<button class="btn btn-o" @click="finishAntennaTransfer()">Cerrar ventana ya</button>';
         if (d2.actions && d2.actions.can_retry) footer += '<button class="btn btn-p" @click="retryAntennaTransfer()">Reintentar los que faltan</button>';
       }
 
@@ -3756,6 +3894,12 @@
       };
     };
 
+    o.toggleTransferConfirm = function (value) {
+      if (!this.transfer) return;
+      this.transfer.confirmed = value === true;
+      this.renderTransfer();
+    };
+
     o.selectTransferAntenna = function (id) {
       this.transfer.antennaId = Number(id);
       this.renderTransfer();
@@ -3764,6 +3908,7 @@
     o.backToChooseAntenna = function () {
       this.transfer.stage = 'choose';
       this.transfer.preview = null;
+      this.transfer.confirmed = false;
       this.renderTransfer();
     };
 
@@ -3776,6 +3921,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ antenna_id: Number(t.antennaId) })
         });
         t.stage = 'preview';
+        t.confirmed = false;
         this.renderTransfer();
       } catch (e) {
         this.toastErr(e.message);
@@ -3789,11 +3935,12 @@
       t.busy = true;
       try {
         var res = await this.api('/api/v1/device-packs/' + t.packId + '/antenna-transfer', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ antenna_id: Number(t.antennaId) })
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ antenna_id: Number(t.antennaId), pairing_confirmed: t.confirmed === true })
         });
         if (res.assigned) {
           this.toastOk('Antena asignada');
-          this.transfer = { stage: 'done' };
+          this.stopTransferPolling();
           this.drawer.show = false;
           await this.loadPacks();
           return;
@@ -3802,6 +3949,7 @@
         t.stage = 'progress';
         this.renderTransfer();
         this.startTransferPolling();
+        this.toastOk('Ventana abierta: pon todos los dispositivos en emparejamiento');
       } catch (e) {
         this.toastErr(e.message);
       } finally {
@@ -3812,7 +3960,7 @@
     o.startTransferPolling = function () {
       var that = this;
       this.stopTransferPolling();
-      this._transferTimer = setInterval(function () { that.pollAntennaTransfer(); }, 2000);
+      this._transferTimer = setInterval(function () { that.pollAntennaTransfer(); }, 1000);
     };
 
     o.stopTransferPolling = function () {
@@ -3824,7 +3972,12 @@
 
     o.pollAntennaTransfer = async function () {
       var t = this.transfer || {};
-      if (!this.drawer.show || !t.data || !t.data.transfer) { this.stopTransferPolling(); return; }
+      if (!this.drawer.show || !t.open || this.drawer.title !== 'Cambiar de antena' || !t.data || !t.data.transfer) {
+        this.stopTransferPolling();
+        return;
+      }
+      if (this._transferBusy) return;
+      this._transferBusy = true;
       try {
         var res = await this.api('/api/v1/zigbee/transfers/' + t.data.transfer.id);
         t.data = res;
@@ -3835,13 +3988,14 @@
           await this.loadPacks();
           if (this.p === 'at') await this.loadZigbeeAntennasV2();
           if (st === 'COMPLETED') this.toastOk('Pack vinculado a la antena nueva');
+          else if (st === 'PARTIAL') this.toastErr('Pack PARCIAL: algunos dispositivos no se vincularon');
         }
       } catch (e) {
-        // Otra petición puede tener el lock de la transferencia; se reintenta
-        // en el siguiente tick sin detener el progreso.
         if (e.code === 'transfer_busy') return;
         this.stopTransferPolling();
         this.toastErr(e.message);
+      } finally {
+        this._transferBusy = false;
       }
     };
 
@@ -3885,8 +4039,37 @@
       }
     };
 
+    o.copyTransferReport = function () {
+      var t = this.transfer || {};
+      var d = t.data || {};
+      var tr = d.transfer || {};
+      var result = tr.result || null;
+      var lines = ['Cambio de antena — ' + ((t.pack && t.pack.code) || '')];
+      lines.push('Estado: ' + (tr.status || ''));
+      if (result) {
+        lines.push('Destino: ' + (result.to_antenna_name || ''));
+        lines.push('Vinculados: ' + (result.adopted + result.skipped) + ' · Fallos: ' + result.failed + ' · Sin tráfico confirmado: ' + result.unverified);
+        lines.push('Ventana: ' + (result.window_closed_confirmed_at ? 'cerrada y confirmada' : 'cerrada sin confirmación de la antena'));
+        lines.push('Origen: ' + (result.source_cleanup ? result.source_cleanup.done : 0) + ' retirados · ' + (result.source_cleanup ? result.source_cleanup.pending : 0) + ' pendientes');
+      }
+      (tr.devices || []).forEach(function (device) {
+        lines.push('- ' + device.kind + ' ' + device.ieee + ': ' + device.status + (device.verify_state ? ' / ' + device.verify_state : '') + (device.error_message ? ' — ' + device.error_message : ''));
+      });
+      (d.events || []).forEach(function (ev) {
+        lines.push('  ' + (ev.event_at || '') + ' [' + ev.level + '] ' + (ev.message || ev.code));
+      });
+      var text = lines.join('\n');
+      try {
+        navigator.clipboard.writeText(text);
+        this.toastOk('Informe copiado al portapapeles');
+      } catch (e) {
+        this.toastErr('No se pudo copiar: ' + e.message);
+      }
+    };
+
     o.closeAntennaTransfer = function () {
       this.stopTransferPolling();
+      if (this.transfer) this.transfer.open = false;
       this.drawer.show = false;
     };
 
