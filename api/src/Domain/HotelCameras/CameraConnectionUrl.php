@@ -100,6 +100,33 @@ final class CameraConnectionUrl
     }
 
     /**
+     * Devuelve la misma URL apuntando a otro canal (mismas credenciales, host,
+     * puerto y subtipo). Solo admite URLs que declaren `channel=N`, que es el
+     * formato de las cámaras realmonitor del hotel.
+     */
+    public static function withChannel(string $url, int $channel): string
+    {
+        if ($channel < 1 || $channel > 255) {
+            throw new UnprocessableException('camera_channel_invalid', 'Canal fuera de rango');
+        }
+        if (preg_match('/\bchannel=\d+/i', $url) !== 1) {
+            throw new UnprocessableException(
+                'camera_channel_unsupported',
+                'La URL de origen no declara channel=N'
+            );
+        }
+        $replaced = preg_replace_callback(
+            '/\bchannel=\d+/i',
+            static fn(array $m): string => 'channel=' . $channel,
+            $url
+        );
+        if (!is_string($replaced)) {
+            throw new UnprocessableException('camera_url_invalid', 'No se pudo reescribir el canal');
+        }
+        return $replaced;
+    }
+
+    /**
      * Build the initial realmonitor URL for provisioning. Credentials are
      * percent-encoded (the provided password contains '#').
      */

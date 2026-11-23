@@ -16,6 +16,9 @@ const path = require('path');
 const {
   extractJpegFrames,
   frameMjpeg,
+  resolveLiveSource,
+  hotelStreamUrl,
+  cameras,
 } = require(path.join(__dirname, '..', '..', 'bin', 'cameras-live.js'));
 
 let passed = 0;
@@ -88,6 +91,27 @@ check('termina con CRLF', packet.subarray(-2).toString('latin1') === '\r\n');
 // ─── 9. Módulo require-safe (no arranca servidor al importar) ──────────
 check('module exports pure logic',
   typeof extractJpegFrames === 'function' && typeof frameMjpeg === 'function');
+
+// ─── 10. F141.1: directo de cámaras del hotel (?hc=<id>) ───────────────
+const hotel = resolveLiveSource(new URLSearchParams('hc=13'));
+check('hc resuelve clave separada del almacén', hotel.key === 'hotel:13');
+check('hc usa el alias go2rtc', /\/hotel_camera_13$/.test(hotel.url));
+check('hc por defecto apunta al RTSP local', hotel.url.startsWith('rtsp://127.0.0.1:8554/'));
+
+process.env.CAMERAS_LIVE_RTSP_BASE = 'rtsp://127.0.0.1:9999/';
+check('hc respeta CAMERAS_LIVE_RTSP_BASE', hotelStreamUrl(3) === 'rtsp://127.0.0.1:9999/hotel_camera_3');
+delete process.env.CAMERAS_LIVE_RTSP_BASE;
+
+check('hc no numérico → 400', resolveLiveSource(new URLSearchParams('hc=abc')).error === 400);
+check('hc cero → 400', resolveLiveSource(new URLSearchParams('hc=0')).error === 400);
+check('hc negativo → 400', resolveLiveSource(new URLSearchParams('hc=-3')).error === 400);
+
+cameras.set('7', { id: 7, position: 'INTERIOR', url: 'rtsp://ejemplo/cam' });
+const almacen = resolveLiveSource(new URLSearchParams('id=7'));
+check('id de almacén sigue funcionando', almacen.key === '7' && almacen.url === 'rtsp://ejemplo/cam');
+check('id de almacén no colisiona con hotel:7', resolveLiveSource(new URLSearchParams('hc=7')).key === 'hotel:7');
+check('id desconocido → 404', resolveLiveSource(new URLSearchParams('id=999')).error === 404);
+check('sin parámetros → 400', resolveLiveSource(new URLSearchParams('')).error === 400);
 
 console.log('\n' + (failed === 0 ? '\u2705' : '\u274c') + ' cameras-live: ' + passed + ' passed, ' + failed + ' failed\n');
 if (failed > 0) process.exit(1);

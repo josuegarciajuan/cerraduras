@@ -36,6 +36,26 @@ HOTEL_CAMERA_PROVISION_USER=... HOTEL_CAMERA_PROVISION_PASSWORD=... \
 `--probe=0` omite la sonda inicial. El script es idempotente por `code`
 (`hotel-realm-chN`).
 
+Para dar de alta más canales del mismo NVR sin volver a introducir la clave, se
+clona la conexión de una cámara existente (solo cambia `channel=N`) y se dejan
+sin asignar:
+
+```bash
+php api/bin/hotel-camera-provision.php \
+  --from-code=hotel-realm-ch13 \
+  --channels=1,2,3,4,5,6,7,8,9,10,11,12,14 --no-assign
+```
+
+## 2.1 Directo
+
+`Sistema → Cámaras del hotel → ▶ Directo` abre un MJPEG en el cajón lateral.
+La imagen la sirve `cameras-live.js` (`?hc=<id>`) leyendo el alias go2rtc
+`hotel_camera_<id>`: no hay credenciales en el navegador ni en el proceso de
+ffmpeg, y el proceso se detiene 5 s después de cerrar el directo.
+
+Si la cámara está deshabilitada o archivada el botón aparece deshabilitado
+(`mjpeg_url: null`). El directo no graba: para eso está el recorder.
+
 ## 3. Asignación
 
 En el detalle de una habitación `STANDARD` → tarjeta **Cámaras del hotel**.

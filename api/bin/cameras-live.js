@@ -229,6 +229,38 @@ function getStream(id, url) {
   return st;
 }
 
+/**
+ * F141.1: directo de una cámara del hotel por su alias de go2rtc
+ * (`hotel_camera_<id>`, ya registrado por `HotelCameraStreamRegistry`).
+ * Se consume el alias local para no necesitar credenciales en este proceso.
+ */
+function hotelStreamUrl(cameraId) {
+  const base = process.env.CAMERAS_LIVE_RTSP_BASE || 'rtsp://127.0.0.1:8554';
+  return `${String(base).replace(/\/+$/, '')}/hotel_camera_${cameraId}`;
+}
+
+/**
+ * Resuelve el origen del directo a partir de la query.
+ * - `?id=<device_id>` → cámara de almacén/timbrado (caché de la API)
+ * - `?hc=<camera_id>` → cámara del hotel (alias go2rtc)
+ * @returns {{key:string,url:string}|{error:number,message:string}}
+ */
+function resolveLiveSource(searchParams) {
+  const hc = searchParams.get('hc');
+  if (hc !== null) {
+    const id = String(hc).trim();
+    if (!/^\d{1,9}$/.test(id) || Number(id) <= 0) {
+      return { error: 400, message: 'hc inválido' };
+    }
+    return { key: 'hotel:' + id, url: hotelStreamUrl(id) };
+  }
+  const id = searchParams.get('id');
+  if (!id) return { error: 400, message: 'id requerido' };
+  const cam = cameras.get(String(id));
+  if (!cam) return { error: 404, message: 'cámara no disponible' };
+  return { key: String(id), url: cam.url };
+}
+
 function handleLive(req, res) {
   const u = new URL(req.url, `http://${HOST}:${PORT}`);
   if (u.pathname !== '/live') {
@@ -236,18 +268,14 @@ function handleLive(req, res) {
     res.end('not found');
     return;
   }
-  const id = u.searchParams.get('id');
-  if (!id) {
-    res.writeHead(400, { 'Content-Type': 'text/plain' });
-    res.end('id requerido');
+  const source = resolveLiveSource(u.searchParams);
+  if (source.error) {
+    res.writeHead(source.error, { 'Content-Type': 'text/plain' });
+    res.end(source.message);
     return;
   }
-  const cam = cameras.get(String(id));
-  if (!cam) {
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('cámara no disponible');
-    return;
-  }
+  const id = source.key;
+  const url = source.url;
 
   res.writeHead(200, {
     'Content-Type': 'multipart/x-mixed-replace; boundary=frame',
@@ -256,7 +284,7 @@ function handleLive(req, res) {
     'X-Accel-Buffering': 'no',
   });
 
-  const st = getStream(String(id), cam.url);
+  const st = getStream(id, url);
   if (st.idle) {
     clearTimeout(st.idle);
     st.idle = null;
@@ -271,8 +299,8 @@ function handleLive(req, res) {
     try {
       res.end();
     } catch (_) {}
-    if (st.subs.size === 0 && streams.get(String(id)) === st) {
-      st.idle = setTimeout(() => killStream(String(id)), IDLE_MS);
+    if (st.subs.size === 0 && streams.get(id) === st) {
+      st.idle = setTimeout(() => killStream(id), IDLE_MS);
     }
   };
   res.on('close', cerrar);
@@ -311,7 +339,7 @@ function createServer() {
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('Cerraduras cameras-live — usa /live?id=<camara_id>');
+    res.end('Cerraduras cameras-live — usa /live?id=<camara_id> o /live?hc=<hotel_camera_id>');
   });
 }
 
@@ -347,6 +375,8 @@ module.exports = {
   frameMjpeg,
   createServer,
   refreshCameras,
+  resolveLiveSource,
+  hotelStreamUrl,
   cameras,
   streams,
 };

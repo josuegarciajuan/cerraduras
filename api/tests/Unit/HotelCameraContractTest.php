@@ -127,5 +127,17 @@ check(str_contains($panelJs, 'hotelCamerasPageV2'), 'página de inventario imple
 check(str_contains($panelJs, 'renderRoomHotelCameras'), 'tarjeta de habitación implementada');
 check(str_contains($panelJs, 'openHotelClip'), 'reproductor de clips implementado');
 
+// ── F141.1: directo MJPEG y alta de canales sin asignar ─────────────────────
+check(str_contains($controller, "'mjpeg_url' =>"), 'la API expone mjpeg_url del directo');
+check(str_contains(readFileSafe($root . '/src/Domain/HotelCameras/HotelCameraStreamRegistry.php'), 'CAMERAS_LIVE_BASE_URL'), 'el directo reutiliza el servidor MJPEG existente');
+$live = readFileSafe($root . '/bin/cameras-live.js');
+check(str_contains($live, "'hc='") || str_contains($live, "'hc'"), 'cameras-live resuelve cámaras del hotel por ?hc=');
+check(str_contains($live, 'hotel_camera_'), 'cameras-live consume el alias go2rtc hotel_camera_<id>');
+check(str_contains($panelJs, 'openHotelLive'), 'el listado ofrece botón de directo por cámara');
+$prov = readFileSafe($root . '/bin/hotel-camera-provision.php');
+check(str_contains($prov, "--no-assign"), 'el provisionado permite alta sin asignar');
+check(str_contains($prov, '--from-code') || str_contains($prov, "'from-code'"), 'el provisionado clona la conexión de otra cámara');
+check(str_contains(readFileSafe($root . '/src/Domain/HotelCameras/CameraConnectionUrl.php'), 'withChannel'), 'reescritura de canal aislada y testeable');
+
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

@@ -94,5 +94,29 @@ try {
 }
 same('realmonitor construida es válida', true, $ok);
 
+// F141.1 — clonar la conexión cambiando solo el canal.
+$ch14 = CameraConnectionUrl::withChannel($realmonitor, 14);
+same('withChannel cambia el canal', true, str_contains($ch14, 'channel=14'));
+same('withChannel no deja el anterior', false, str_contains($ch14, 'channel=13'));
+same('withChannel conserva credenciales', true, str_contains($ch14, 'admin:secret%23x@'));
+same('withChannel conserva host y puerto', true, str_contains($ch14, '80.28.208.122:556'));
+same('withChannel conserva subtipo', true, str_contains($ch14, 'subtype=0'));
+same('withChannel conserva el resto', false, str_contains($ch14, 'channel=141'));
+same('withChannel es reversible', $realmonitor, CameraConnectionUrl::withChannel($ch14, 13));
+
+$rejectsWithChannel = static function (string $name, string $url, int $channel): void {
+    try {
+        CameraConnectionUrl::withChannel($url, $channel);
+        fail($name, 'no lanzó excepción');
+    } catch (UnprocessableException $e) {
+        pass($name);
+    } catch (Throwable $e) {
+        fail($name, 'excepción inesperada ' . $e->getMessage());
+    }
+};
+$rejectsWithChannel('withChannel rechaza canal 0', $realmonitor, 0);
+$rejectsWithChannel('withChannel rechaza canal 256', $realmonitor, 256);
+$rejectsWithChannel('withChannel exige channel=N', 'rtsp://host/cam', 3);
+
 echo "\n{$passed} passed, {$failed} failed\n";
 exit($failed > 0 ? 1 : 0);

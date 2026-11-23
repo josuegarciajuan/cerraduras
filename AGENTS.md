@@ -267,6 +267,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F139 Ingreso selectivo de sensores y ocupación v2** | **BLOCK 107 + `StandardOccupancyV2Test`/`PresenceEventIngestPolicyTest`** | **Implementado: transiciones + ventana de captura, retención diaria, sensor de puerta de oficina dado de alta** |
 | **F140 Buffer de detección y eco fuera de alcance en Radar Studio** | **BLOCK 108 + `RadarEvidenceBufferTimelineTest`/`RadarBufferViewTest`/`radar-scope.test.js`** | **Implementado: tira de 5 s con %, umbrales y motivos; aviso y anillo de eco fuera de alcance; validación visual pendiente** |
 | **F141 Cámaras del hotel (inventario, asignación, entrada/salida y clips)** | **BLOCK 109 + `HotelCameraConnectionUrlTest`/`HotelCameraCipherTest`/`HotelCameraExitTransitionTest`/`HotelCameraContractTest`** | **Implementado: 2 cámaras realmonitor en PROTO2 (ONLINE); grabación real verificada a 15 s (H.264 720p, sin audio en la fuente); regresión en curso** |
+| **F141.1 Directo por cámara y canales clonados** | **`HotelCameraConnectionUrlTest` (37)/`HotelCameraContractTest` (60)/`cameras-live.test.js` (31)** | **Implementado: `?hc=<id>` en cameras-live, botón ▶ Directo en el inventario, `--from-code`/`--no-assign`; canales 1–12 y 14 dados de alta sin asignar** |
 | **F142 Varios modelos de radar con un algoritmo único** | **`RadarModelCatalogTest`/`RadarModelMapperTest`/`RadarModelAgnosticDomainTest`/`radar-converters-parity.test.js` + BLOCK F142** | **Implementado: catálogo `zy-m100`/`wz-m100`/`generic-dp1`, identificación automática en la primera conexión, conversor del WZ y calibración por perfil; WZ-M100 de oficina identificado y aplicando ajustes por push** |
 | **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
 | **F142.2 Barrera de alcance en STANDARD** | **`RadarOperationalRangeDecisionTest`/`StandardOccupancyEngineTest` + units radar F142.1** | **Implementado: la barrera F130 se aplica también en habitaciones `STANDARD`; `PRESENT` fuera de alcance ⇒ `ABSENT` operativo y Radar Studio lo publica; sala 201 con consistencia en `enforce`; prueba física pendiente** |
@@ -1313,8 +1314,20 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   secretos en Git) y `bin/hotel-camera-sync.php`.
 - **Verificación**: units `HotelCameraConnectionUrlTest`, `HotelCameraCipherTest`,
   `HotelCameraExitTransitionTest`, `HotelCameraContractTest` + `BLOCK 109`.
-  Las cámaras `hotel-realm-ch13` y `hotel-realm-ch15` están asignadas a `PROTO2`
-  y responden `ONLINE` en la sonda.
+
+### F141.1 — Directo por cámara y alta de canales clonados
+
+- **Directo**: `Sistema → Cámaras del hotel` añade **▶ Directo** por fila. La
+  imagen la sirve `cameras-live.js` con `?hc=<id>` leyendo el alias go2rtc
+  `hotel_camera_<id>` (sin credenciales en navegador ni en ffmpeg); el proceso se
+  apaga 5 s después de cerrar el cajón. `mjpeg_url` es aditivo y `null` si la
+  cámara está deshabilitada, archivada o no hay `CAMERAS_LIVE_BASE_URL`.
+- **Canales**: `hotel-camera-provision.php --from-code=hotel-realm-ch13
+  --channels=1,...,14 --no-assign` clona la conexión (mismas credenciales) y solo
+  reescribe `channel=N` con `CameraConnectionUrl::withChannel()`.
+- **Datos**: `hotel-realm-ch1…ch12` y `ch14` creadas sin asignar; `ch13` conserva
+  `DEVELOPMENTROOM`/`PROTO2` y `ch15` conserva `PROTO2`.
+- **Sin migración, sin Apache nuevo, sin Tuya y sin pollers.**
 
 ### F118 — Monigote del dashboard por sensores + ficha
 
