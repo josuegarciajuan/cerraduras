@@ -27,7 +27,7 @@ use PDO;
  */
 final class HotelMapStreamController
 {
-    private const MAX_LIFETIME_S = 60;
+    private const MAX_LIFETIME_S = 25;
     private const PING_S = 5;
     private const FINGERPRINT_US = 750_000;
 
