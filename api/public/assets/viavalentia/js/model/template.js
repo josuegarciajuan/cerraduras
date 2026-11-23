@@ -164,6 +164,27 @@
       var cz = c && c.z !== undefined ? num(c.z) : -1;
       if (cx < 0 || cx > d.length || cz < 0 || cz > d.width) add('camera_outside', path, 'la cámara debe estar dentro del plano');
 
+      // F149.1: objetivo explícito opcional (cámara frontal al ascensor).
+      var target = c ? c.target : null;
+      if (target !== undefined && target !== null) {
+        if (typeof target !== 'object' || Array.isArray(target)) {
+          add('camera_target_invalid', path + '.target', 'objeto {x,y,z}');
+        } else {
+          var tx = target.x === undefined || target.x === null ? NaN : Number(target.x);
+          var ty = target.y === undefined || target.y === null ? NaN : Number(target.y);
+          var tz = target.z === undefined || target.z === null ? NaN : Number(target.z);
+          if (!isFinite(tx) || !isFinite(ty) || !isFinite(tz)) {
+            add('camera_target_invalid', path + '.target', 'x, y y z numéricos');
+          } else if (tx < 0 || tx > d.length || tz < 0 || tz > d.width) {
+            add('camera_target_outside', path + '.target', 'el objetivo debe estar dentro de la planta');
+          } else if (ty < 0 || ty > d.height) {
+            add('camera_target_height', path + '.target.y', 'y entre 0 y la altura de la planta');
+          } else if (Math.abs(tx - cx) < 0.2 && Math.abs(tz - cz) < 0.2) {
+            add('camera_target_self', path + '.target', 'el objetivo no puede coincidir con la cámara');
+          }
+        }
+      }
+
       var covers = c && c.covers;
       if (!Array.isArray(covers) || covers.length === 0) {
         add('camera_covers_empty', path + '.covers', 'la cámara no cubre ninguna habitación');

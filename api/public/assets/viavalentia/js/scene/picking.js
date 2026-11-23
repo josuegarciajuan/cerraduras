@@ -36,6 +36,10 @@ export function createPicking(camera, domElement, scene, options) {
     scene.traverse((obj) => {
       if (!obj.isMesh || !isVisible(obj)) return;
       const name = obj.name || '';
+      if (obj.userData && obj.userData.pick) {
+        list.push(obj);
+        return;
+      }
       if (name.startsWith('door-') || name.startsWith('room-') || name.startsWith('camera-')
         || name.startsWith('lantern-') || name.startsWith('person-')
         || name === 'elevator-core' || name.startsWith('elevator-door-')) {
@@ -45,12 +49,37 @@ export function createPicking(camera, domElement, scene, options) {
     return list;
   }
 
+  /** Busca metadatos de interacción subiendo por los ancestros. */
+  function pickMeta(obj) {
+    let node = obj;
+    while (node) {
+      if (node.userData && node.userData.pick) return { pick: node.userData.pick, node };
+      node = node.parent;
+    }
+    return null;
+  }
+
   function pick(event) {
     toPointer(event);
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects(candidates(), false);
     if (hits.length === 0) return null;
     const obj = hits[0].object;
+
+    // F149.1: la cámara se resuelve por metadatos (canal + hotel_camera_id).
+    const meta = pickMeta(obj);
+    if (meta && meta.pick && meta.pick.kind === 'camera' && meta.pick.camera) {
+      const cam = meta.pick.camera;
+      return {
+        kind: 'camera',
+        slot: cam.slot,
+        camera: cam,
+        cameraId: cam.cameraId,
+        channelLabel: cam.channelLabel,
+        object: meta.node,
+      };
+    }
+
     let node = obj;
     while (node && !node.name) node = node.parent;
     const name = (node && node.name) || obj.name || '';
@@ -58,7 +87,15 @@ export function createPicking(camera, domElement, scene, options) {
       return { kind: 'elevator', object: obj };
     }
     if (name.startsWith('camera-')) {
-      return { kind: 'camera', slot: name.replace('camera-', ''), object: node };
+      const cam = node && node.userData && node.userData.camera;
+      return {
+        kind: 'camera',
+        slot: name.replace('camera-', ''),
+        camera: cam || null,
+        cameraId: cam ? cam.cameraId : null,
+        channelLabel: cam ? cam.channelLabel : null,
+        object: node,
+      };
     }
     if (name.startsWith('room-')) {
       return { kind: 'room', code: name.replace('room-', ''), object: node };

@@ -375,7 +375,7 @@
       "yaw_deg": 180,
       "pitch_deg": -12,
       "fov_deg": 115,
-      "note": "Centro, mira a las puertas del ascensor (montada en la barandilla en plantas con atrio)",
+      "note": "Centro, apunta a las puertas del ascensor con objetivo explícito (montada en la barandilla en plantas con atrio)",
       "covers": [
         {
           "slot": "H18",
@@ -401,7 +401,12 @@
           "slot": "H20",
           "coverage": "corridor"
         }
-      ]
+      ],
+      "target": {
+        "x": 6.8,
+        "y": 1.05,
+        "z": 7.0
+      }
     },
     {
       "key": "C4",

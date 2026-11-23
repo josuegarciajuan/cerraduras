@@ -1,24 +1,32 @@
 /**
- * renderer.js — renderer, escena, cámara y luces del plano (F149 / RF-585).
+ * renderer.js — renderer, escena, cámara y luces del plano (F149 / RF-585, F149.1 / RF-588).
  *
+ * - **Canvas transparente**: la fotografía corporativa vive en CSS y se ve bajo
+ *   la maqueta (sin fondo opaco que la tape).
  * - Render **bajo demanda** (`requestRender`), no en bucle continuo.
- * - DPR limitado a 1,5 y calidad adaptativa (si el frame es lento se quitan
- *   sombras y AO).
+ * - DPR limitado a 1,5 y calidad adaptativa (si el frame es lento se quita el
+ *   antialias fino y baja el DPR).
  * - Pausa automática cuando la pestaña está oculta.
  */
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
-export const LIMITS = { minPolar: 12, maxPolar: 82, minDistance: 4, maxDistance: 90 };
+// Se conserva el nombre por compatibilidad con el rig anterior.
+export const LIMITS = { minPolar: 40, maxPolar: 40, minDistance: 27, maxDistance: 58 };
 
 export function createViewport(container) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1220);
+  scene.background = null; // la fachada es CSS
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: true,
+    premultipliedAlpha: true,
+    powerPreference: 'high-performance',
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.shadowMap.enabled = false; // Fase 6: sin sombras, la maqueta se lee mejor
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setClearColor(0x000000, 0);
+  renderer.shadowMap.enabled = false; // maqueta de arquitecto: luz plana y legible
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
 
@@ -33,18 +41,15 @@ export function createViewport(container) {
   camera.position.set(40, 34, 46);
   camera.lookAt(14, 0, 7);
 
-  // Luces de estudio: una direccional con sombras y ambiente suave.
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x2a3446, 1.7);
+  // Luz de estudio cálida: ambiente de piedra + direccional suave.
+  const hemi = new THREE.HemisphereLight(0xfff8ea, 0x8a7f70, 1.75);
   scene.add(hemi);
-  const dir = new THREE.DirectionalLight(0xffffff, 1.1);
+  const dir = new THREE.DirectionalLight(0xfff5e8, 1.15);
   dir.position.set(-18, 40, -12);
-  dir.castShadow = true;
-  dir.shadow.mapSize.set(1024, 1024);
-  dir.shadow.camera.left = -30;
-  dir.shadow.camera.right = 30;
-  dir.shadow.camera.top = 30;
-  dir.shadow.camera.bottom = -30;
   scene.add(dir);
+  const fill = new THREE.DirectionalLight(0xdfe7f2, 0.45);
+  fill.position.set(26, 18, 30);
+  scene.add(fill);
 
   let pending = false;
   let frameMs = 16;
@@ -68,12 +73,11 @@ export function createViewport(container) {
     labelRenderer.render(scene, camera);
     const dt = performance.now() - t0;
     frameMs = frameMs * 0.8 + dt * 0.2;
-    if (frameMs > 20) {
+    if (frameMs > 22) {
       slowFrames += 1;
       if (slowFrames > 12 && quality === 'high') {
-        // Calidad adaptativa: fuera sombras y menor DPR.
+        // Calidad adaptativa: menor DPR y antialias fuera de la ecuación.
         quality = 'low';
-        renderer.shadowMap.enabled = false;
         renderer.setPixelRatio(1);
         resize();
       }
@@ -109,6 +113,8 @@ export function createViewport(container) {
       triangles: renderer.info.render.triangles,
       frameMs: Math.round(frameMs * 10) / 10,
       quality,
+      alpha: renderer.getClearAlpha(),
+      background: scene.background,
     }),
   };
 }

@@ -95,8 +95,22 @@
       .map(function (v) { return v.code; });
   }
 
-  /** Enlace profundo: ?room=305&floor=3 (la planta se deduce del código). */
-  function parseDeepLink(search) {
+  /**
+   * Contadores por filtro (F149.1 / RF-589): cuántas salas cumplen cada filtro.
+   * Se calcula sobre las vistas de **todas** las plantas, no solo la activa.
+   */
+  function filterCounts(visuals) {
+    var list = visuals || [];
+    var out = {};
+    filters().forEach(function (f) {
+      out[f.id] = f.id === '' ? list.length : list.filter(function (v) {
+        return matchesFilter(v, f.id);
+      }).length;
+    });
+    return out;
+  }
+
+  /** Enlace profundo: ?room=305&floor=3 (la planta se deduce del código). */  function parseDeepLink(search) {
     var params = new URLSearchParams(search || '');
     var room = params.get('room');
     var floor = params.get('floor');
@@ -137,6 +151,7 @@
     floorAlertCounts: floorAlertCounts,
     matchesFilter: matchesFilter,
     dimmedFor: dimmedFor,
+    filterCounts: filterCounts,
     parseDeepLink: parseDeepLink,
     nextFloor: nextFloor,
     filters: filters,

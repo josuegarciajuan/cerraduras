@@ -1,140 +1,145 @@
 /**
- * nav-ui.js — búsqueda, filtros, minimapa y alternativa accesible
- * (F149 / RF-580, RF-586).
+ * nav-ui.js — contenido del panel «Explorar habitaciones» (F149 / RF-580 ·
+ * F149.1 / RF-589).
+ *
+ * Búsqueda, filtros con contadores, listado de la planta activa y árbol
+ * accesible. **No** cambia de planta: si la búsqueda apunta a otra planta, el
+ * consumidor decide (y lo hace viajando con el ascensor/transición).
+ * Ya no hay botones de planta ni minimapa: el ascensor es el único selector
+ * manual.
  */
 export function createNavUi(deps) {
   const root = deps.root;
   const nav = deps.nav;
   const onSelect = deps.onSelect || (() => {});
   const onFilter = deps.onFilter || (() => {});
-  const onFloor = deps.onFloor || (() => {});
   const getVisuals = deps.getVisuals || (() => []);
   const getRooms = deps.getRooms || (() => []);
   const currentFloor = deps.currentFloor || (() => 2);
 
-  const bar = document.createElement('div');
-  bar.className = 'vv-toolbar';
-  bar.innerHTML = `
+  root.innerHTML = `
     <label class="vv-search">
-      <span class="sr-only">Buscar sala</span>
-      <input type="search" id="vv-search" placeholder="Buscar sala (Ctrl+K)" autocomplete="off" />
+      <span class="sr-only">Buscar habitación</span>
+      <input type="search" id="vv-search" placeholder="Número de habitación (Ctrl+K)" autocomplete="off" />
     </label>
     <div class="vv-filters" role="group" aria-label="Filtros">
-      ${nav.filters().map((f) => `<button class="vv-chipbtn" data-filter="${f.id}">${f.label}</button>`).join('')}
+      ${nav.filters().map((f) => `
+        <button class="vv-chipbtn" type="button" data-filter="${f.id}" aria-pressed="false">
+          <span>${f.label}</span><span class="vv-chipbtn__count" data-filter-count="${f.id}">0</span>
+        </button>`).join('')}
     </div>
-    <div class="vv-floors" role="group" aria-label="Plantas">
-      ${nav.FLOORS.map((f) => `<button class="vv-chipbtn" data-floor="${f}">P${f}</button>`).join('')}
-    </div>`;
-  root.appendChild(bar);
+    <p class="vv-explore__section">Habitaciones · <span data-floor-label>P${currentFloor()}</span></p>
+    <ul class="vv-roomlist" data-roomlist></ul>
+    <div class="vv-a11y"></div>`;
 
-  const minimap = document.createElement('div');
-  minimap.className = 'vv-minimap';
-  minimap.setAttribute('aria-hidden', 'true');
-  root.appendChild(minimap);
-
-  // Árbol accesible: una entrada por sala, con su estado en texto.
-  const a11y = document.createElement('div');
-  a11y.className = 'vv-a11y';
-  root.appendChild(a11y);
-
-  const search = bar.querySelector('#vv-search');
+  const search = root.querySelector('#vv-search');
+  const list = root.querySelector('[data-roomlist]');
   const results = document.createElement('datalist');
   results.id = 'vv-rooms';
   root.appendChild(results);
   search.setAttribute('list', 'vv-rooms');
 
+  const a11y = root.querySelector('.vv-a11y');
+  const floorLabel = root.querySelector('[data-floor-label]');
+
   let filter = '';
+
+  function visualFor(code) {
+    return getVisuals().find((v) => v.code === code) || null;
+  }
+
+  function dotClass(visual) {
+    if (!visual) return 'vv-roomlist__dot--muted';
+    if (visual.flags && visual.flags.anomaly) return 'vv-roomlist__dot--danger';
+    if (visual.noDevices) return 'vv-roomlist__dot--muted';
+    if (visual.flags && visual.flags.stale) return 'vv-roomlist__dot--warn';
+    if (visual.flags && visual.flags.guestInside) return 'vv-roomlist__dot--ok';
+    return 'vv-roomlist__dot--muted';
+  }
+
+  function renderCounts() {
+    const counts = nav.filterCounts(getVisuals());
+    root.querySelectorAll('[data-filter-count]').forEach((node) => {
+      const key = node.dataset.filterCount;
+      node.textContent = String(counts[key] === undefined ? 0 : counts[key]);
+    });
+  }
 
   function renderRoomsList() {
     const rooms = getRooms();
     const order = nav.keyboardOrder(rooms);
     const byCode = {};
     rooms.forEach((r) => { byCode[r.code] = r; });
+    if (floorLabel) floorLabel.textContent = 'P' + currentFloor();
     results.innerHTML = order.map((code) => `<option value="${code}"></option>`).join('');
-    a11y.innerHTML = `<ul class="sr-only" aria-label="Habitaciones del hotel">${order.map((code) => {
-      const v = getVisuals().find((x) => x.code === code);
+
+    list.innerHTML = order.map((code) => {
+      const v = visualFor(code);
+      const stateName = v ? (v.stateName || '') : '';
+      return `<li>
+        <button class="vv-roomlist__item" type="button" data-room="${code}">
+          <span class="vv-roomlist__dot ${dotClass(v)}" aria-hidden="true"></span>
+          <span class="vv-roomlist__code">${code}</span>
+          <span class="vv-roomlist__state">${stateName}</span>
+        </button>
+      </li>`;
+    }).join('');
+
+    a11y.innerHTML = `<ul class="sr-only" aria-label="Habitaciones de la planta ${currentFloor()}">${order.map((code) => {
+      const v = visualFor(code);
       const text = v ? `${code}: ${v.stateName}${v.noDevices ? ', sin dispositivos' : ''}` : code;
-      return `<li><button tabindex="0" data-room="${code}">${text}</button></li>`;
+      return `<li><button type="button" data-room="${code}">${text}</button></li>`;
     }).join('')}</ul>`;
-    a11y.querySelectorAll('[data-room]').forEach((btn) => {
+
+    root.querySelectorAll('[data-room]').forEach((btn) => {
       btn.addEventListener('click', () => onSelect(btn.dataset.room));
     });
-  }
-
-  function renderMinimap() {
-    const visuals = getVisuals();
-    minimap.innerHTML = nav.FLOORS.map((f) => {
-      const rooms = visuals.filter((v) => v.floor === f);
-      const alerts = rooms.filter((v) => v.flags && (v.flags.anomaly || v.flags.stale)).length;
-      const occupied = rooms.filter((v) => v.flags && v.flags.guestInside).length;
-      return `<div class="vv-minimap__floor ${f === currentFloor() ? 'is-active' : ''}" data-mini-floor="${f}">
-        <span class="vv-minimap__label">P${f}</span>
-        <span class="vv-minimap__bars">
-          <i style="--w:${Math.min(100, occupied * 12)}%" class="is-occ"></i>
-          <i style="--w:${Math.min(100, alerts * 20)}%" class="is-alert"></i>
-        </span>
-      </div>`;
-    }).join('');
-    minimap.querySelectorAll('[data-mini-floor]').forEach((node) => {
-      node.addEventListener('click', () => onFloor(Number(node.dataset.miniFloor)));
-    });
+    // `byCode` se conserva para futuras ampliaciones (estado por sala).
+    void byCode;
   }
 
   function setFilter(next) {
     filter = next || '';
-    bar.querySelectorAll('[data-filter]').forEach((b) => {
-      b.classList.toggle('is-active', b.dataset.filter === filter);
-      b.setAttribute('aria-pressed', String(b.dataset.filter === filter));
+    root.querySelectorAll('[data-filter]').forEach((b) => {
+      const active = b.dataset.filter === filter;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', String(active));
     });
     onFilter(filter);
-    renderMinimap();
+    renderCounts();
   }
-
-  function setFloorActive(floor) {
-    bar.querySelectorAll('[data-floor]').forEach((b) => {
-      b.classList.toggle('is-active', Number(b.dataset.floor) === Number(floor));
-    });
-  }
-
-  function selectByCode(code) {
-    if (!code) return;
-    onSelect(code);
-  }
-
-  search.addEventListener('change', () => selectByCode(search.value.trim()));
-  search.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') {
-      ev.preventDefault();
-      selectByCode(search.value.trim());
-    }
-    if (ev.key === 'Escape') {
-      search.blur();
-    }
-  });
-  bar.querySelectorAll('[data-filter]').forEach((b) => {
-    b.addEventListener('click', () => setFilter(b.dataset.filter));
-  });
-  bar.querySelectorAll('[data-floor]').forEach((b) => {
-    b.addEventListener('click', () => onFloor(Number(b.dataset.floor)));
-  });
 
   function focusSearch() {
     search.focus();
     search.select();
   }
 
+  search.addEventListener('change', () => {
+    const code = search.value.trim();
+    if (code) onSelect(code);
+  });
+  search.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const code = search.value.trim();
+      if (code) onSelect(code);
+    }
+    if (ev.key === 'Escape') search.blur();
+  });
+  root.querySelectorAll('[data-filter]').forEach((b) => {
+    b.addEventListener('click', () => setFilter(b.dataset.filter));
+  });
+
   renderRoomsList();
-  renderMinimap();
-  setFloorActive(currentFloor());
+  renderCounts();
   setFilter('');
 
   return {
-    el: bar,
+    el: root,
     focusSearch,
     setFilter,
-    setFloorActive,
-    renderMinimap,
     renderRoomsList,
+    renderCounts,
     filter: () => filter,
     searchInput: () => search,
   };

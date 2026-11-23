@@ -11,7 +11,7 @@ export const PALETTE = {
   plaster: 0xeceae6,
   cutLine: 0xffffff,
   carpetLobby: 0xa7abb1,
-  carpetUpper: 0x3e6fb8,
+  carpetUpper: 0x47536b,
   navy: 0x1f2a44,
   wood: 0xb0703a,
   marbleBeige: 0xd9cdb4,
@@ -47,13 +47,4 @@ export function createMaterials() {
     ghost: new THREE.MeshBasicMaterial({ color: PALETTE.ghost, transparent: true, opacity: 0.08, depthWrite: false }),
     dome: mesh({ color: 0x30363d, roughness: 0.4, metalness: 0.3 }),
   };
-}
-
-/** Clona un material cambiando opacidad (capas fantasma de otras plantas). */
-export function withOpacity(material, opacity) {
-  const copy = material.clone();
-  copy.transparent = true;
-  copy.opacity = opacity;
-  copy.depthWrite = opacity > 0.5;
-  return copy;
 }
