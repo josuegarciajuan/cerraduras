@@ -145,6 +145,10 @@ test('sin violaciones graves de accesibilidad con el panel abierto', async () =>
 
 test('el móvil usa la bandeja inferior sin tapar toda la maqueta', async () => {
   const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true });
+  const token = execFileSync('node', [`${GATE_DIR}/bin/test-issue.js`], { encoding: 'utf8' }).trim();
+  await ctx.addCookies([
+    { name: 'vv_session', value: token, domain: new URL(WEB).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' },
+  ]);
   const m = await ctx.newPage();
   await m.goto(`${WEB}/viavalentia?floor=2`);
   await m.waitForFunction(() => window.__vv && window.__vv.ready === true, null, { timeout: 30000 });

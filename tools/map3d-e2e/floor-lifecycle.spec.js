@@ -134,6 +134,10 @@ test('abrir y cerrar el ascensor cinco veces no duplica viajes', async () => {
 
 test('con movimiento reducido el viaje es corto y consistente', async () => {
   const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
+  const token = execFileSync('node', [`${GATE_DIR}/bin/test-issue.js`], { encoding: 'utf8' }).trim();
+  await ctx.addCookies([
+    { name: 'vv_session', value: token, domain: new URL(WEB).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' },
+  ]);
   const m = await ctx.newPage();
   await m.goto(`${WEB}/viavalentia?floor=2`);
   await m.waitForFunction(() => window.__vv && window.__vv.ready === true, null, { timeout: 30000 });
