@@ -54,7 +54,7 @@ test('el viaje se puede saltar con Esc', async () => {
   await page.evaluate(() => window.__vv.elevator().open());
   await page.locator('.vv-elevator [data-floor="4"]').click();
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => window.__vv.floor === 4, null, { timeout: 6000 });
+  await page.waitForFunction(() => window.__vv.floor === 4 && window.__vv.elevator().isBusy() === false, null, { timeout: 6000 });
   expect(await page.evaluate(() => window.__vv.elevator().isBusy())).toBe(false);
 });
 
@@ -84,12 +84,16 @@ test('buscar 415 cambia de planta y selecciona la sala', async () => {
 
 test('los filtros atenúan sin ocultar', async () => {
   await boot('?floor=2');
+  await page.click('#vv-explore-toggle');
+  await expect(page.locator('#vv-explore')).toBeVisible();
   await page.locator('[data-filter="nodevices"]').click();
   await expect(page.locator('[data-filter="nodevices"]')).toHaveClass(/is-active/);
   const dimmed = await page.evaluate(() => window.__vv.nav.dimmedFor(Object.values(window.__vv.visual('201') ? [window.__vv.visual('201')] : []), 'nodevices').length);
   expect(typeof dimmed).toBe('number');
   await page.locator('[data-filter=""]').click();
   await expect(page.locator('[data-filter=""]')).toHaveClass(/is-active/);
+  // Solo un filtro activo a la vez.
+  await expect(page.locator('.vv-chipbtn.is-active')).toHaveCount(1);
 });
 
 test('teclado: flechas recorren las puertas y Enter abre el menú', async () => {
@@ -106,12 +110,24 @@ test('teclado: flechas recorren las puertas y Enter abre el menú', async () => 
   await expect(page.locator('.vv-arc--open')).toHaveCount(0);
 });
 
-test('PgDn/PgUp cambian de planta', async () => {
+test('no hay atajos de planta ni selectores fuera del ascensor', async () => {
   await boot('?floor=2');
   await page.keyboard.press('PageDown');
-  await page.waitForFunction(() => window.__vv.floor === 3, null, { timeout: 6000 });
   await page.keyboard.press('PageUp');
-  await page.waitForFunction(() => window.__vv.floor === 2, null, { timeout: 6000 });
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.__vv.floor)).toBe(2);
+  await expect(page.locator('.vv-floors')).toHaveCount(0);
+  await expect(page.locator('.vv-minimap')).toHaveCount(0);
+  await expect(page.locator('[data-floor]')).toHaveCount(0);
+});
+
+test('el panel Explorar no cambia de planta por sí solo', async () => {
+  await boot('?floor=2');
+  await page.click('#vv-explore-toggle');
+  await expect(page.locator('#vv-explore [data-room]').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#vv-explore')).toBeHidden();
+  expect(await page.evaluate(() => window.__vv.floor)).toBe(2);
 });
 
 test('el enlace profundo abre la sala pedida', async () => {
@@ -134,24 +150,9 @@ test('sin violaciones graves de accesibilidad', async () => {
   expect(serious.map((v) => v.id)).toEqual([]);
 });
 
-/** Proyecta el centro de un objeto 3D a coordenadas de pantalla. */
+/** Proyecta el centro de un objeto 3D a coordenadas de ventana. */
 async function screenPoint(name) {
-  return page.evaluate((wanted) => {
-    const v = window.__vv;
-    let obj = null;
-    v.scene.traverse((o) => {
-      if (o.name === wanted) {
-        let node = o;
-        let visible = true;
-        while (node) { if (node.visible === false) visible = false; node = node.parent; }
-        if (visible) obj = o;
-      }
-    });
-    if (!obj) return null;
-    const p = obj.getWorldPosition(new v.THREE.Vector3());
-    p.project(v.camera);
-    return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight };
-  }, name);
+  return page.evaluate((wanted) => window.__vv.screenPoint(wanted), name);
 }
 
 test('al cambiar de planta aparecen solo los números de la planta activa', async () => {
@@ -187,6 +188,7 @@ test('clicar el núcleo del ascensor abre la botonera', async () => {
 
 test('clicar una habitación abre su ficha con la información completa', async () => {
   await boot('?floor=2');
+  await page.waitForFunction(() => window.__vv.visual('201') !== null, null, { timeout: 15000 });
   // Cambia la cámara a la vista general para que la puerta de 201 sea clicable.
   const point = await screenPoint('door-201');
   expect(point).not.toBeNull();
@@ -197,6 +199,6 @@ test('clicar una habitación abre su ficha con la información completa', async 
   expect(text).toMatch(/Habitación estándar/);
   expect(text).toMatch(/Planta 2/);
   expect(text).toMatch(/Dispositivos/);
-  expect(text).toMatch(/Cámaras que la cubren/);
+  expect(text).toMatch(/cámaras que la cubren/i);
   await page.locator('.vv-sheet [data-close]').click();
 });

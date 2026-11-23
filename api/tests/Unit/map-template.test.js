@@ -128,6 +128,12 @@ const cases = [
   }, 'room_not_covered'],
   ['puerta_sobre_pilar', 'puerta sobre pilar', (d) => { d.pillars[0].t = d.room_slots[3].t + 0.005; }, 'door_pillar_overlap'],
   ['canal_ausente', 'canal ausente', (d) => { delete d.camera_channels['3'].C5; }, 'channel_missing'],
+  ['objetivo_fuera', 'objetivo fuera del plano', (d) => { d.camera_slots[2].target = { x: 99, y: 1, z: 7 }; }, 'camera_target_outside'],
+  ['objetivo_invalido', 'objetivo con coordenadas no numéricas', (d) => { d.camera_slots[2].target = { x: 'a', y: 1, z: 7 }; }, 'camera_target_invalid'],
+  ['objetivo_sobre_camara', 'objetivo sobre la propia cámara', (d) => {
+    const c = d.camera_slots[2];
+    c.target = { x: c.x, y: 1, z: c.z };
+  }, 'camera_target_self'],
   ['atrio_sin_barandilla', 'atrio sin barandilla', (d) => { d.furniture.atrium_edge = []; }, 'atrium_without_railing'],
 ];
 
