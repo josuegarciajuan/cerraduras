@@ -17928,3 +17928,132 @@ añade `installation_pack`.
   `FAILED`, `CANCELLED`.
 - Errores por dispositivo: `device_not_seen`, `interview_incomplete`,
   `identity_mismatch`, `name_in_use`, `rename_failed`, `map_write_failed`.
+
+---
+
+# Fase 149 — Contratos del plano 3D «Vía Valentia»
+
+Todos los contratos son **aditivos**. Autenticación por cookie `crm_session`,
+`map_session`, `dashboard_session` o API key, según `AuthApiKeyMiddleware`.
+Errores con el sobre habitual `{error:{code,message,details?}}`.
+
+## Scopes
+
+| Scope | Roles CRM | Uso |
+|---|---|---|
+| `map:read` | todos | Leer plantilla, estado y SSE |
+| `map:write` | admin, operador | Editar asignaciones y sincronizar vínculos |
+
+`MAP-VIEW` (cookie `map_session`) recibe `map:read`, `map:write`, `rooms:read`,
+`switches:write` y `locks:open`. Nunca `locks:override`.
+
+## Plantilla y estado
+
+`GET /api/v1/map/layouts/{code}` → 200
+```json
+{ "layout": {"code":"viavalentia","name":"Vía Valentia","template_version":1,
+             "template_sha256":"…","revision":7},
+  "template": { "...": "contenido de viavalentia.v1.json" },
+  "assignments": [ {"floor":2,"slot_key":"H01","kind":"ROOM","room_id":700,
+                    "room_code":"201","template_version":1},
+                   {"floor":2,"slot_key":"C1","kind":"CAMERA","camera_id":4,
+                    "camera_code":"hotel-realm-ch1"} ],
+  "orphaned": [],
+  "server_ts": "2026-11-23T10:00:00Z" }
+```
+Errores: `404 layout_not_found`.
+
+`GET /api/v1/map/layouts/{code}/inventory` → 200
+```json
+{ "rooms": [{"room_id":701,"code":"202","floor":2,"status":"FREE"}],
+  "cameras": [{"camera_id":7,"code":"hotel-realm-ch4"}],
+  "server_ts": "…" }
+```
+
+`PUT /api/v1/map/layouts/{code}/assignments` (`map:write`)
+```json
+{ "revision": 7,
+  "changes": [ {"floor":2,"slot_key":"H01","kind":"ROOM","room_id":701},
+               {"floor":2,"slot_key":"C2","kind":"CAMERA","camera_id":null} ] }
+```
+→ 200 `{ "revision": 8, "assignment": {...}, "orphaned": [] }`
+
+| Código | HTTP | Cuándo |
+|---|---|---|
+| `revision_conflict` | 409 | La revisión enviada no es la vigente |
+| `duplicate_assignment` | 422 | Sala o cámara ya asignada en ese layout |
+| `slot_kind_mismatch` | 422 | Sala en posición de cámara o al contrario |
+| `unknown_room` / `unknown_camera` | 422 | No existe o está archivada |
+
+`POST /api/v1/map/layouts/{code}/camera-links/sync` (`map:write`)
+```json
+{ "apply": false, "floor": 3 }
+```
+→ 200 `{ "to_create":[{"camera_id":10,"room_id":712,"coverage":"direct"}],
+         "extra":[{"camera_id":1,"room_id":12,"coverage":"manual"}],
+         "applied": false }`
+`apply:true` crea solo las faltantes. **Nunca borra**; `extra` es informativo.
+
+`GET /api/v1/map/state?layout=viavalentia&floor=2` → 200 (ETag, `If-None-Match`
+→ 304)
+```json
+{ "layout":"viavalentia","revision":7,"template_version":1,
+  "server_ts":"2026-11-23T10:00:00.123Z",
+  "rooms":[ {"room_id":700,"code":"201","floor":2,"slot_key":"H01",
+             "status":"FREE",
+             "capabilities":{"lock":false,"light":false,"door":false,
+                             "presence":false,"camera":true},
+             "device_state":"NO_DEVICES",
+             "live":{"door_state":null,"presence_state":null,"switch_state":null,
+                     "switch_state_inferred":null,"last_open_at":null,
+                     "last_close_at":null,"last_absent_since":null,
+                     "door_stale":true,"presence_stale":true,
+                     "door_age_seconds":null,"presence_age_seconds":null,
+                     "presence_decision":null,"recent_presence":[]},
+             "occupancy":{"state":null,"since":null,"deadline_at":null,
+                          "light_desired":null},
+             "key_episode":{"phase":"none"},
+             "light":{"installed":false,"state":null,"state_at":null,
+                      "last_command":null,"commanded_at":null,
+                      "pending_confirmation":false,"confirmed":false,
+                      "unreachable":false,"last_error":null},
+             "qr":{"status":null,"valid_until":null},
+             "stay":null,"reservation":{"active":false,"status":null},
+             "occupation":null,"anomalies_open":0,"last_access":null,
+             "exit_deadline":null,
+             "cameras":[{"id":4,"code":"hotel-realm-ch1","coverage":"direct"}],
+             "hash":"…"} ],
+  "counts":{"rooms":60,"no_devices":60,"occupied":0,"alerts":0} }
+```
+
+`GET /api/v1/map/event-stream?layout=viavalentia` (`text/event-stream`)
+- `event: snapshot` `data: {...estado completo…}` (o ninguno si `Last-Event-ID`
+  coincide con la revisión de datos).
+- `event: rooms` `data: {"server_ts":"…","changed":[ ...MapRoomView... ]}`.
+- `event: layout` `data: {"revision":8}`.
+- `event: ping` cada 5 s. Vida máxima 60 s.
+- Con más de `MAP_SSE_MAX_STREAMS` conexiones → `503` + `Retry-After: 5`.
+
+## Páginas
+
+`GET /viavalentia` (gate) → 200 HTML con `<meta name="vv-mode" content="standalone">`,
+`<meta name="vv-csrf">` y `Set-Cookie: map_session=…`.
+Sin `X-VV-Gate-Token` válido → `403 gate_required`. `frame-ancestors 'none'`.
+
+`GET /panel/map-frame` (sesión CRM) → 200 HTML con `vv-mode=embed`, sin cookie
+nueva y `frame-ancestors 'self'`. Sin sesión CRM → `302 /panel/login`.
+
+## Acciones reutilizadas
+
+- `POST /api/v1/rooms/{id}/unlock` (`locks:open`, `Idempotency-Key` obligatoria,
+  cabecera `X-Client-Origin: map`). Repetir la misma clave → `replayed:true`.
+- `POST /api/v1/rooms/{id}/light` `{state:"ON"|"OFF"}` (`switches:write`).
+- `GET /api/v1/rooms/{id}/status`, `GET /api/v1/rooms/{id}/occupations`,
+  `GET /api/v1/room-occupations/{id}`, `GET /api/v1/rooms/{id}/hotel-cameras`.
+- Directo MJPEG: `GET /almacen-live?hc=<hotel_camera_id>` (F141.1).
+
+## Migración
+
+`0164_hotel_map.sql` (aditiva e idempotente): `rooms.floor`,
+`map_layouts`, `map_slot_assignments`, `map_assignment_history`,
+`hotel_camera_rooms.coverage`.

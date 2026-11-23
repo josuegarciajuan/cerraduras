@@ -1,0 +1,15 @@
+# Línea base del runner de cerraduras para F149
+# Generado: 2026-11-23T10:53:16Z
+# Fuente: /tmp/f149-runner-baseline.log
+passed: 1837
+failed: 7
+skipped: 18
+
+# Fallos observados (se toleran solo estos en la fase final):
+A2 trigger: anomaly not found in list
+A2 trigger: anomaly not in /live
+F118: calibración del radar restaurada
+F147: preview de traslado
+F147: preview idempotente
+F42: consolidación de entrada por presencia tardía
+F42: exit_deadline tras confirmar entrada

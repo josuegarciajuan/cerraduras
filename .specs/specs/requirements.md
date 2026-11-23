@@ -15140,3 +15140,122 @@ reflejarse.
   recargar la página: la celda se refresca sin re-renderizar la tabla y sin
   perder el foco de la búsqueda. Sin polling a Tuya ni llamadas de red a los
   dispositivos: solo lectura local de la BD.
+
+---
+
+# Fase 149 — Plano 3D en vivo «Vía Valentia» (RF-571…RF-587)
+
+## Contexto
+
+El hotel tiene **3 plantas (2, 3 y 4) con la misma distribución**: 20 habitaciones
+por planta (201–220, 301–320 y 401–420) alrededor de un pasillo perimetral, un
+núcleo de ascensores, un bloque de servicio y —en las plantas 3 y 4— un atrio
+central abierto con barandilla. Cada planta tiene **5 cámaras de pasillo** ya
+dadas de alta en `hotel_cameras`.
+
+El panel CRM (`/panel → Habitaciones`) muestra hoy un «Mapa en vivo» de baldosas.
+Se quiere sustituirlo por un **plano 3D en vivo** que represente el edificio real,
+muestre en tiempo real lo mismo que el croquis de `/dashboard` para cada
+habitación, permita **controlar** luz y cerradura, ver el **directo de cada
+cámara** y navegar entre plantas como si se usara el ascensor. El mismo plano
+debe abrirse **de forma independiente** en `https://cerraduras.duckdns.org/viavalentia`,
+protegido por el login universal de patrón.
+
+## Requisitos de datos y modelo
+
+- **RF-571. Plantas.** El concepto habitación incluye su planta. Las salas
+  existentes quedan en la planta `0`; las nuevas se crean con su planta real
+  (2, 3 o 4). La planta se puede filtrar y se muestra en la interfaz.
+- **RF-572. Alta del hotel.** Se crean las 60 habitaciones (201–220, 301–320,
+  401–420) como `STANDARD` **sin pack**, de forma idempotente y reversible, con
+  un informe previo (dry-run) y un lote que permita revertir solo lo creado.
+  La creación no borra, no modifica ni renombra salas existentes ni se confunde
+  con el identificador interno de una sala.
+- **RF-573. Plantilla del plano.** La geometría (muros, puertas con su bisagra,
+  pilares, núcleo de ascensores, bloque de servicio, atrio, mobiliario y
+  posiciones de cámara con orientación y cobertura) vive en una plantilla
+  **versionada e idéntica para las 3 plantas**. La plantilla se valida (posiciones
+  únicas, `t ∈ [0,1]`, puertas sin solape con otras puertas ni con pilares, cada
+  habitación cubierta por al menos una cámara y canales existentes en el sistema)
+  y la validación es la misma en servidor y en cliente.
+- **RF-574. Posiciones y huecos.** El plano tiene posiciones de habitación y de
+  cámara. Cada posición se asigna a una sala o cámara existente; una posición sin
+  asignar es un **hueco** y se ve como tal. Una sala solo puede ocupar una
+  posición de sala y una cámara solo una posición de cámara; nada puede estar en
+  dos posiciones.
+- **RF-575. Vínculos de grabación.** Cada cámara se vincula a las habitaciones
+  cuya puerta ve, distinguiendo **visión directa**, **detrás de pilar** y
+  **fondo de pasillo**. Los vínculos faltantes se pueden sincronizar desde la
+  plantilla; la sincronización **nunca borra** vínculos manuales, solo los
+  informa. Se conservan los vínculos preexistentes con salas de pruebas.
+
+## Requisitos de estado en vivo
+
+- **RF-576. Estado agregado.** El plano obtiene el estado de todas las salas
+  asignadas desde el servidor, reutilizando las mismas derivaciones que
+  `/dashboard` (ocupación, episodio de llave, luz, frescura, anomalías, estancia
+  y ocupación física). El estado llega por **una sola** conexión por cliente,
+  limitada para no agotar los workers del servidor, con paso automático a
+  consultas periódicas si se supera el límite o falla la conexión. Las salas sin
+  pack ni dispositivos se identifican como «sin dispositivos», nunca como vacías
+  ni como un estado inventado.
+- **RF-577. Representación por habitación.** Cada habitación representa, en
+  tiempo real y con la misma lógica que el croquis de `/dashboard`:
+  posición del monigote (fuera, acercándose, escaneando, cruzando, dentro,
+  saliendo y esperando), puerta abierta/cerrada (el giro solo con el sensor
+  físico), pestillo verde tras QR correcto, luz encendida/apagada/pendiente,
+  los estados de ocupación (vacío, acceso pendiente, verificación de entrada,
+  ocupado, verificación de salida e incierto), sensores sin datos, anomalías y
+  reserva. El estado no depende solo del color: lleva forma, icono y texto.
+- **RF-578. Control por habitación.** Desde el plano se puede abrir la cerradura
+  (con confirmación y llave de idempotencia), encender o apagar la luz, consultar
+  la ficha de la sala (reserva, ocupación, puerta, presencia, luz, cerradura,
+  anomalías, deuda, últimas entradas y cámaras que la cubren) y abrir el
+  historial de ocupaciones en un emergente. Las acciones respetan capacidades y
+  permisos: una sala sin dispositivos no ofrece acciones.
+- **RF-579. Directo de cámara.** Al pulsar una cámara se abre su directo en un
+  emergente; al cerrarlo se corta la transmisión. La cámara muestra además las
+  habitaciones que cubre.
+
+## Requisitos de navegación y edición
+
+- **RF-580. Navegación.** El plano abre en la planta 2. Al pulsar el ascensor se
+  elige planta con una transición de viaje por el atrio (respetando
+  `prefers-reduced-motion`). Hay búsqueda por código de sala, filtros
+  (ocupadas, alertas, sin datos, sin dispositivos, sin asignar y cámaras),
+  minimapa, enlace directo a una sala, navegación por teclado y táctil, y una
+  alternativa 2D cuando no hay WebGL.
+- **RF-581. Editor de posiciones.** Con permiso de edición, un modo permite
+  asignar, sustituir o liberar posiciones de habitación y de cámara, con
+  borrador, deshacer y publicación. Los conflictos de concurrencia (otra persona
+  guardó antes) se detectan y se comunican sin perder el trabajo propio. Cada
+  cambio queda auditado con su autor.
+
+## Requisitos de acceso
+
+- **RF-582. Acceso independiente por patrón.** `/viavalentia` exige el login
+  universal de patrón (el mismo patrón que yanoloves) mediante un gate propio.
+  Una vez desbloqueado, la página obtiene su propia sesión firmada con permisos
+  mínimos. No vale con saltarse el gate entrando por el puerto interno: la página
+  exige un token que solo añade el gate. No se abre, cierra ni modifica ningún
+  puerto ni el cortafuegos.
+- **RF-583. Acceso embebido sin patrón.** Dentro de `/panel#ro`, el plano se
+  muestra en un iframe que sustituye la tarjeta «Mapa en vivo», usa la sesión del
+  panel y **nunca** muestra la pantalla del patrón. El iframe no se recarga con
+  los refrescos del panel y se pausa cuando no está visible.
+
+## Requisitos transversales
+
+- **RF-584. Métricas.** Las salas sin pack no alteran los KPIs de habitaciones:
+  se excluyen de total, ocupadas y libres y se cuentan aparte como «sin
+  dispositivos».
+- **RF-585. Rendimiento.** El estado agregado responde con p95 acotado, el
+  cliente dibuja bajo demanda (sin bucle continuo), limita la resolución, degrada
+  calidad si el fotograma es lento y no consume workers permanentes más allá del
+  límite definido.
+- **RF-586. Accesibilidad.** El plano tiene un árbol accesible paralelo con una
+  entrada por sala, funciona con teclado completo, respeta las animaciones
+  reducidas y ofrece una lista 2D equivalente como alternativa y como fallback.
+- **RF-587. Auditoría.** Las aperturas, los cambios de luz y las ediciones del
+  plano registran actor, origen (`map`) e identificador de idempotencia cuando
+  corresponde, sin exponer secretos ni contraseñas.

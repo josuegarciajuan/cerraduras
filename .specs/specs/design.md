@@ -28254,3 +28254,115 @@ la única recarga ocurría antes de que llegase la confirmación por push.
 
 - Sin migración, sin Tuya, sin pollers de sistema y sin cambios en la
   calibración del radar, la ocupación o las reglas de luz de F137/F138.
+
+---
+
+# Fase 149 — Plano 3D en vivo «Vía Valentia»
+
+## Alcance
+
+Sustituye la tarjeta «Mapa en vivo» de `/panel#ro` por un plano 3D del hotel y
+expone el mismo plano en `/viavalentia` tras el login de patrón. No cambia
+cerradura, QR, ocupación, luz ni calibración: **consume** lo que ya existe.
+
+## Modelo de datos (migración aditiva `0164_hotel_map.sql`)
+
+- `rooms.floor SMALLINT NOT NULL DEFAULT 0` + `idx_rooms_floor`. Las salas
+  existentes quedan en `0`.
+- `map_layouts(id, code UNIQUE, name, template_file, template_version,
+  template_sha256, revision INT, created_at, updated_at)`. La revisión se usa
+  para concurrencia optimista del editor.
+- `map_slot_assignments(id, layout_id, floor, slot_key, kind ENUM('ROOM','CAMERA'),
+  room_id NULL, hotel_camera_id NULL, template_version, updated_by, updated_at)`
+  con `UNIQUE(layout_id,floor,slot_key)`, `UNIQUE(layout_id,room_id)` y
+  `UNIQUE(layout_id,hotel_camera_id)`. Una posición sin fila es un hueco.
+- `map_assignment_history(id, layout_id, revision, actor, origin, changes_json,
+  created_at)`.
+- `hotel_camera_rooms.coverage ENUM('direct','pillar','corridor','manual')
+  DEFAULT 'manual'` (aditiva; las filas existentes quedan `manual`).
+
+## Plantilla
+
+`api/config/map/viavalentia.v1.json`: dimensiones, plantas (centro `lobby` en la
+2 y `atrium` en 3–4), muros, núcleo de ascensores, bloque de servicio, pilares,
+`room_slots` H01…H20 (pared, `t`, bisagra, profundidad), `camera_slots` C1…C5
+(posición, `yaw`, `fov`, altura y `covers` con su calidad), canales por planta
+(`hotel-realm-chN`) y mobiliario. Se valida con `MapTemplateValidator` en PHP y
+`js/model/template.js` en cliente; un test de paridad exige el mismo veredicto.
+
+## Estado en vivo
+
+- `RoomLiveSnapshot` extrae de `RoomLiveController` una lectura **por lote**
+  (`IN (...)`, sin N+1). La salida de `/rooms/{id}/live` no cambia.
+- `MapRoomViewBuilder` compone la vista por sala con `lightViewFromMeta`
+  (F148), `KeyEpisodePolicy`, la ocupación F143, anomalías, cámaras y
+  `device_state` (`OK`, `PARTIAL`, `NO_DEVICES`).
+- `GET /api/v1/map/state` devuelve todas las salas asignadas con ETag.
+- `GET /api/v1/map/event-stream` es un **único SSE agregado** con el patrón de
+  dos niveles ya usado: fingerprint ligero cada 750 ms (una consulta agregada),
+  `snapshot` al conectar y `rooms` con solo las salas cuyo hash cambió; `layout`
+  cuando cambia la revisión y `ping` cada 5 s. Vida 60 s, `retry: 3000`.
+- `MapStreamGate` limita los streams concurrentes (`MAP_SSE_MAX_STREAMS`, def. 3)
+  con flock por fichero en `api/run/map-sse/`; por encima responde `503` con
+  `Retry-After` y el cliente cae a polling con ETag. Motivo: cada SSE ocupa un
+  worker del servidor PHP integrado (16 en total, incidente F46).
+- El hash por sala se calcula sin edades para no emitir eventos por el paso del
+  tiempo.
+
+## Cliente 3D
+
+`api/public/viavalentia/` con módulos ES y Three.js vendorizado
+(`assets/vendor/three/<versión>/` + `SHA256SUMS`, importmap, sin CDN en
+ejecución). Módulos puros (`model/geometry.js`, `model/room-visual.js`) se
+prueban con Node. `croquis-logic.js` y `choreography.js` se reutilizan tal cual
+(UMD) y la tabla `STATES`/`MONIGOTE_POS` del dashboard se extrae a
+`assets/dashboard-states.js` para que dashboard y mapa compartan una sola fuente.
+
+Concepto «maqueta viva con atrio»: paredes cortadas, 3 plantas apiladas, atrio
+real en 3–4, habitaciones como volúmenes de vidrio esmerilado con **abanico de
+luz bajo la puerta** (el dato principal), anillo de ocupación en la tapa,
+chincheta de anomalía, tarjeta de reserva, puertas azules marino y cerezo según
+las cámaras reales. Render bajo demanda, DPR ≤ 1,5, instancing y calidad
+adaptativa; lista 2D si no hay WebGL.
+
+## Acceso
+
+- Gate propio `viavalentia-gate` (copia de `panel-gate-elfico`) en
+  `127.0.0.1:8096`, `COOKIE_NAME=vv_session`, `PATTERN_HASH` copiado de
+  `/root/panel-gate-elfico/.env` y `GATE_SECRET` propio. Añade a las peticiones
+  proxyadas la cabecera `X-VV-Gate-Token` (secreto en
+  `/etc/cerraduras/viavalentia-gate.secret`, 0600) y **elimina** la que envíe el
+  cliente. Solo proxya `/viavalentia*`.
+- Apache `cerraduras.duckdns-le-ssl.conf`: `ProxyPass /viavalentia` y
+  `/__gate/` → `127.0.0.1:8096` antes del catch-all. Sin cambios de puertos ni
+  `ufw`.
+- PHP `GET /viavalentia`: compara el token en tiempo constante (`hash_equals`);
+  si no coincide → `403`. Emite `map_session` (HMAC `MAP_SESSION_SECRET`, 12 h,
+  `HttpOnly`, `Secure`, `SameSite=Strict`, claim `csrf`) y sirve el HTML con
+  `frame-ancestors 'none'`.
+- `GET /panel/map-frame`: `CrmSessionMiddleware` + `PanelAccessMiddleware`, mismo
+  HTML en modo `embed`, `frame-ancestors 'self'`, sin patrón.
+- `AuthApiKeyMiddleware` acepta `map_session` como `MAP-VIEW` con `map:read`,
+  `map:write`, `rooms:read`, `switches:write` y `locks:open` (nunca
+  `locks:override`); prioridad `crm_session` > `map_session` >
+  `dashboard_session` > API key.
+- `CsrfMiddleware` exige `X-CSRF` en POST/PUT autenticados por `map_session`.
+- `X-Client-Origin: map` se propaga a `meta.origin`/`meta.actor` de aperturas y
+  cambios de luz.
+
+## Panel
+
+La tarjeta «Mapa en vivo» se sustituye por un contenedor **fuera del `x-html`**
+(`x-show`) con `<iframe src="/panel/map-frame">`, para que los refrescos de 20 s
+no lo recreen. Puente `postMessage` (`vv:open-drawer`, `vv:focus-room`,
+`vv:pause`, `vv:height`) con validación de origen.
+
+## Límites y riesgos
+
+- Sin Tuya, sin pollers de sistema nuevos, sin migraciones destructivas.
+- `:8080` sigue público (decisión del operador): la seguridad se resuelve con
+  token de gate + sesión firmada, no con firewall.
+- El id interno 201 (DEVELOPMENTROOM) no es el código `201`: el mapa trabaja con
+  `room_id` resuelto por la asignación; el TPV usa `by-code`.
+- Salas sin pack aparecen como «sin dispositivos» y se excluyen de los KPIs.
+- Calibración de la maqueta por superposición con las 15 cámaras reales.

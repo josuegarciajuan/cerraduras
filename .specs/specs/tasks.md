@@ -12370,3 +12370,88 @@ pendientes.
 - [ ] TSK-F147-13: prueba física en el hotel de los packs HOTEL1/2/3 y
   calibración de puerta/radar por sala.
 - [ ] TSK-F147-14: decidir topología/canal definitivo para 60 habitaciones.
+
+---
+
+# Fase 149 — Plano 3D en vivo «Vía Valentia»
+
+Cada tarea es pequeña, verificable y trazable a los RF de la fase 149.
+La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
+
+## Fase 0 — Spec y andamiaje
+- [ ] TSK-F149-01: requisitos F149 (RF-571…RF-587), diseño, contratos y tareas. → RF-571…587
+- [ ] TSK-F149-02: línea base del runner en `api/logs/f149-baseline.txt`. → RF-585
+- [ ] TSK-F149-03: `api/bin/verify-f149.sh` con verificaciones acumulativas y `tools/spec-trace-check.sh F149`. → RF-571…587
+- [ ] TSK-F149-04: `tools/map3d-e2e/` (Playwright + Chromium instalado) y `smoke.spec.js`. → RF-585, RF-586
+
+## Fase 1 — Datos y plantas
+- [ ] TSK-F149-05: migración `0164_hotel_map.sql`. → RF-571, RF-574, RF-575
+- [ ] TSK-F149-06: `floor` en modelo, servicio, repositorio, controlador y filtro de listado. → RF-571
+- [ ] TSK-F149-07: campo y filtro de planta en el panel. → RF-571
+- [ ] TSK-F149-08: `RoomKpiScope` y KPIs sin salas sin pack. → RF-584
+- [ ] TSK-F149-09: scopes `map:read`/`map:write`. → RF-582, RF-583
+- [ ] TSK-F149-10: units de esquema, planta y KPIs + BLOCK 112A. → RF-571, RF-584
+
+## Fase 2 — Plantilla y seed
+- [ ] TSK-F149-11: `api/config/map/viavalentia.v1.json` (geometría, coberturas, canales, mobiliario). → RF-573, RF-575
+- [ ] TSK-F149-12: `MapTemplate` + `MapTemplateValidator` (PHP). → RF-573
+- [ ] TSK-F149-13: `js/model/template.js` y test de paridad PHP/JS. → RF-573
+- [ ] TSK-F149-14: `bin/viavalentia-seed.php` (dry-run, apply, rollback por lote, prefijo). → RF-572, RF-574, RF-575
+- [ ] TSK-F149-15: units de validador y planificador + BLOCK 112B y ejecución real. → RF-572…575
+
+## Fase 3 — Estado agregado
+- [ ] TSK-F149-16: extraer `RoomLiveSnapshot` sin cambiar `/live`. → RF-576
+- [ ] TSK-F149-17: `MapRoomViewBuilder` con derivaciones existentes y `device_state`. → RF-576, RF-577
+- [ ] TSK-F149-18: `MapStateService` + `GET /map/state` con ETag. → RF-576, RF-585
+- [ ] TSK-F149-19: SSE agregado, `MapStreamGate` y `map-state-bench`. → RF-576, RF-585
+- [ ] TSK-F149-20: paridad `/live` ↔ `/map/state`, units y BLOCK 112C. → RF-576
+
+## Fase 4 — Edición backend
+- [ ] TSK-F149-21: `MapAssignmentService` transaccional con revisión e historial. → RF-574, RF-581, RF-587
+- [ ] TSK-F149-22: `GET inventory` y `POST camera-links/sync` (nunca borra). → RF-574, RF-575
+- [ ] TSK-F149-23: evento SSE `layout` al cambiar la revisión. → RF-576, RF-581
+- [ ] TSK-F149-24: units y BLOCK 112D. → RF-574, RF-575, RF-581
+
+## Fase 5 — Acceso
+- [ ] TSK-F149-25: `viavalentia-gate` (8096, `vv_session`, token secreto, solo `/viavalentia*`). → RF-582
+- [ ] TSK-F149-26: secretos `/etc/cerraduras/viavalentia-gate.secret` y `MAP_SESSION_SECRET`. → RF-582, RF-587
+- [ ] TSK-F149-27: Apache `/viavalentia` + `/__gate/` → 8096, sin tocar puertos ni `ufw`. → RF-582
+- [ ] TSK-F149-28: `ViaValentiaPageController` y `/panel/map-frame`. → RF-582, RF-583
+- [ ] TSK-F149-29: `MapSessionService`, `AuthApiKeyMiddleware`, `CsrfMiddleware` y auditoría `origin=map`. → RF-582, RF-587
+- [ ] TSK-F149-30: units y BLOCK 112E + `access.spec.js`. → RF-582, RF-583
+
+## Fase 6 — Maqueta 3D estática
+- [ ] TSK-F149-31: vendorizar Three.js + addons con sumas y importmap. → RF-585
+- [ ] TSK-F149-32: `model/geometry.js` (muros, huecos, pilares, núcleo, atrio, posiciones). → RF-573, RF-577
+- [ ] TSK-F149-33: escena, materiales, mobiliario y rótulos de las 3 plantas. → RF-573, RF-585
+- [ ] TSK-F149-34: rig de cámara, render bajo demanda y calidad adaptativa. → RF-580, RF-585
+- [ ] TSK-F149-35: calibración contra las cámaras reales (`?debug=camera`) y pruebas de geometría/capturas. → RF-573, RF-585
+
+## Fase 7 — Estado en vivo en 3D
+- [ ] TSK-F149-36: `net/live.js` (SSE, fallback ETag, reconexión, pausa). → RF-576, RF-585
+- [ ] TSK-F149-37: `model/room-visual.js` y `assets/dashboard-states.js` compartido. → RF-577
+- [ ] TSK-F149-38: puerta, linterna, anillo, abanico, chincheta, tarjeta y monigote. → RF-577
+- [ ] TSK-F149-39: tests de paridad con el dashboard, fixtures y simulación real. → RF-577
+
+## Fase 8 — Interacción y control
+- [ ] TSK-F149-40: picking, menú en arco y confirmación por pulsación. → RF-578
+- [ ] TSK-F149-41: apertura idempotente y luz optimista. → RF-578, RF-587
+- [ ] TSK-F149-42: ficha lateral completa y emergente de ocupaciones. → RF-578
+- [ ] TSK-F149-43: emergente de cámara con MJPEG y corte al cerrar. → RF-579
+- [ ] TSK-F149-44: units y `control.spec.js`. → RF-578, RF-579, RF-587
+
+## Fase 9 — Navegación y accesibilidad
+- [ ] TSK-F149-45: ascensor con botonera y viaje por el atrio. → RF-580
+- [ ] TSK-F149-46: búsqueda, filtros, minimapa y enlaces directos. → RF-580
+- [ ] TSK-F149-47: teclado, táctil, árbol accesible, reducción de movimiento y fallback 2D. → RF-580, RF-586
+- [ ] TSK-F149-48: units y `navigation.spec.js` + axe. → RF-580, RF-586
+
+## Fase 10 — Editor
+- [ ] TSK-F149-49: modo editor, bandeja, arrastrar y soltar y borrador. → RF-581
+- [ ] TSK-F149-50: publicación con 409/422 y sincronización de vínculos. → RF-574, RF-581
+- [ ] TSK-F149-51: units y `editor.spec.js`. → RF-574, RF-581
+
+## Fase 11 — Panel y cierre
+- [ ] TSK-F149-52: iframe persistente en `#ro`, puente `postMessage` y pausa. → RF-583
+- [ ] TSK-F149-53: documentación (`AGENTS.md`, `docs/ops-viavalentia.md`, `docs/ops.md`). → RF-571…587
+- [ ] TSK-F149-54: verificación final `--all`, regresión, seguridad, rendimiento y publicación. → RF-571…587
