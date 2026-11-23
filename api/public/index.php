@@ -2366,6 +2366,32 @@ $router->post(
     $authFactory(['rooms:state'])
 );
 // F126: must precede /rooms/{id} so "controls" is not read as an id.
+// --- F149: plano 3D «Vía Valentia» ---
+// `state` y `layouts` van antes de las rutas de sala para que ninguna captura
+// genérica las intercepte. El SSE se autentica con el mismo middleware y el
+// controlador escribe el stream y termina (exit).
+$router->get(
+    '/api/v1/map/state',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->state($request);
+    },
+    $authFactory(['map:read'])
+);
+$router->get(
+    '/api/v1/map/layouts/{code}',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->layout($request);
+    },
+    $authFactory(['map:read'])
+);
+$router->get(
+    '/api/v1/map/event-stream',
+    function () use ($pdoProvider) {
+        (new \App\Http\Controllers\HotelMapStreamController($pdoProvider()))->stream();
+    },
+    $authFactory(['map:read'])
+);
+
 $router->get(
     '/api/v1/rooms/controls',
     [$roomControlController, 'controls'],

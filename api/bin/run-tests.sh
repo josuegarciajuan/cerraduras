@@ -12056,6 +12056,27 @@ if [ "$F149B_RC" -ne 0 ] && ! printf '%s\n' "$F149B_OUT" | grep -q '^FAIL'; then
 fi
 
 # =============================================================================
+# BLOCK 112C — F149 fase 3: estado agregado, ETag, layout y SSE
+# Trazabilidad: F149 (RF-576, RF-585)
+#
+# Incluye la paridad campo a campo con /rooms/{id}/live sobre PROTO2 y el diff
+# del SSE con una sala sintética, que se purga al terminar.
+# =============================================================================
+block "BLOCK 112C — F149: estado agregado en vivo"
+
+F149C_OUT=$(php bin/f149-http-checks.php --phase=3 2>&1)
+F149C_RC=$?
+while IFS= read -r line; do
+    case "$line" in
+        PASS\ *) pass "${line#PASS }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+    esac
+done < <(printf '%s\n' "$F149C_OUT" | grep -E '^(PASS|FAIL) ')
+if [ "$F149C_RC" -ne 0 ] && ! printf '%s\n' "$F149C_OUT" | grep -q '^FAIL'; then
+    fail "F149: comprobaciones de la fase 3" "el script terminó con código $F149C_RC"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

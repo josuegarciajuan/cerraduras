@@ -232,7 +232,58 @@ phase2() {
   manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
   expect_eq "los vínculos manuales previos se conservan" "4" "$manual"
 }
-phase3() { not_implemented "FASE 3 (estado agregado en vivo)"; }
+phase3() {
+  title "FASE 3 — Estado agregado en vivo"
+
+  for t in MapStreamGateTest MapRoomViewBuilderTest; do
+    if out=$(cd "$API" && php "tests/Unit/${t}.php" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+      pass "unit ${t}"
+    else
+      fail "unit ${t}"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
+
+  # ── Comprobaciones HTTP y paridad con /live ────────────────────────
+  local http_out
+  if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=3 2>&1); then
+    pass "estado, ETag, layout, paridad y SSE ($(printf '%s\n' "$http_out" | grep -c '^PASS') ok)"
+  else
+    fail "estado agregado de la fase 3"
+    printf '%s\n' "$http_out" | grep -E '^FAIL' | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
+  local key pids code
+  key=$(awk '$1=="ADMIN-CLI"{print $2}' "$API/seeds/dev_api_keys.txt" 2>/dev/null)
+  pids=""
+  for i in 1 2 3; do
+    curl -sN -m 8 -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream" > /dev/null 2>&1 &
+    pids="$pids $!"
+  done
+  sleep 2
+  code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream")
+  for p in $pids; do kill "$p" 2>/dev/null; done
+  wait 2>/dev/null
+  if [ "$code" = "503" ]; then
+    pass "el 4.º stream SSE se rechaza con 503"
+  else
+    fail "el límite de streams SSE no se aplicó (HTTP $code)"
+  fi
+
+  # ── Rendimiento ────────────────────────────────────────────────────
+  if out=$(cd "$API" && php bin/map-state-bench.php --n=20 2>&1); then
+    pass "$(printf '%s\n' "$out" | grep -E '^state:' | tr -s ' ')"
+  else
+    fail "rendimiento de /map/state fuera de umbral"
+    printf '%s\n' "$out" | tail -5 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Sin regresiones en la tabla de salas ───────────────────────────
+  local rooms
+  rooms=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'")
+  expect_eq "las 60 habitaciones siguen intactas" "60" "$rooms"
+}
 phase4() { not_implemented "FASE 4 (edición de asignaciones)"; }
 phase5() { not_implemented "FASE 5 (acceso: gate, /viavalentia y panel)"; }
 phase6() { not_implemented "FASE 6 (maqueta 3D estática)"; }
