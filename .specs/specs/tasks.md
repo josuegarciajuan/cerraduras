@@ -12400,11 +12400,11 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-15: units de validador y planificador + BLOCK 112B y ejecución real. → RF-572…575
 
 ## Fase 3 — Estado agregado
-- [ ] TSK-F149-16: extraer `RoomLiveSnapshot` sin cambiar `/live`. → RF-576
-- [ ] TSK-F149-17: `MapRoomViewBuilder` con derivaciones existentes y `device_state`. → RF-576, RF-577
-- [ ] TSK-F149-18: `MapStateService` + `GET /map/state` con ETag. → RF-576, RF-585
-- [ ] TSK-F149-19: SSE agregado, `MapStreamGate` y `map-state-bench`. → RF-576, RF-585
-- [ ] TSK-F149-20: paridad `/live` ↔ `/map/state`, units y BLOCK 112C. → RF-576
+- [x] TSK-F149-16: extraer `RoomLiveSnapshot` sin cambiar `/live`. → RF-576
+- [x] TSK-F149-17: `MapRoomViewBuilder` con derivaciones existentes y `device_state`. → RF-576, RF-577
+- [x] TSK-F149-18: `MapStateService` + `GET /map/state` con ETag. → RF-576, RF-585
+- [x] TSK-F149-19: SSE agregado, `MapStreamGate` y `map-state-bench`. → RF-576, RF-585
+- [x] TSK-F149-20: paridad `/live` ↔ `/map/state`, units y BLOCK 112C. → RF-576
 
 ## Fase 4 — Edición backend
 - [ ] TSK-F149-21: `MapAssignmentService` transaccional con revisión e historial. → RF-574, RF-581, RF-587
