@@ -12441,10 +12441,10 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-44: units y `control.spec.js`. → RF-578, RF-579, RF-587
 
 ## Fase 9 — Navegación y accesibilidad
-- [ ] TSK-F149-45: ascensor con botonera y viaje por el atrio. → RF-580
-- [ ] TSK-F149-46: búsqueda, filtros, minimapa y enlaces directos. → RF-580
-- [ ] TSK-F149-47: teclado, táctil, árbol accesible, reducción de movimiento y fallback 2D. → RF-580, RF-586
-- [ ] TSK-F149-48: units y `navigation.spec.js` + axe. → RF-580, RF-586
+- [x] TSK-F149-45: ascensor con botonera y viaje por el atrio. → RF-580
+- [x] TSK-F149-46: búsqueda, filtros, minimapa y enlaces directos. → RF-580
+- [x] TSK-F149-47: teclado, táctil, árbol accesible, reducción de movimiento y fallback 2D. → RF-580, RF-586
+- [x] TSK-F149-48: units y `navigation.spec.js` + axe. → RF-580, RF-586
 
 ## Fase 10 — Editor
 - [ ] TSK-F149-49: modo editor, bandeja, arrastrar y soltar y borrador. → RF-581
