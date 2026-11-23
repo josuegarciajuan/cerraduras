@@ -492,6 +492,23 @@ function phase3(string $admin): void
         $pdo->prepare("INSERT INTO map_slot_assignments (layout_id, floor, slot_key, kind, room_id, hotel_camera_id, template_version)
                        VALUES (:l, 3, 'H02', 'ROOM', :r, NULL, 1)")->execute([':l' => $layoutId, ':r' => $synthId]);
 
+        // El semáforo SSE puede tener streams de otra corrida; se espera a que
+        // se liberen (vida máxima 25 s) antes de abrir el nuestro.
+        $slotsDir = dirname(__DIR__) . '/run/map-sse';
+        for ($try = 0; $try < 40; $try++) {
+            $busy = 0;
+            foreach (glob($slotsDir . '/slot-*.json') ?: [] as $slotFile) {
+                $slotData = json_decode((string) @file_get_contents($slotFile), true);
+                if (is_array($slotData) && (int) ($slotData['expires_at'] ?? 0) > time()) {
+                    $busy++;
+                }
+            }
+            if ($busy === 0) {
+                break;
+            }
+            sleep(1);
+        }
+
         $sseFile = sys_get_temp_dir() . '/f149-sse-' . bin2hex(random_bytes(3)) . '.txt';
         $base = rtrim(getenv('API_BASE') ?: 'http://127.0.0.1:8080', '/');
         $cmd = ['curl', '-sN', '-m', '12', '-H', 'X-API-Key: ' . $admin, $base . '/api/v1/map/event-stream?layout=' . $layoutCode];

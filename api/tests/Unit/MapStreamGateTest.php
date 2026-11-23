@@ -76,7 +76,7 @@ check($small->acquire() === 1 && $small->acquire() === null, 'límite 1 funciona
 
 // Default del contrato.
 check(MapStreamGate::DEFAULT_MAX === 3, 'límite por defecto 3');
-check(MapStreamGate::TTL_SECONDS === 90, 'TTL por defecto 90 s');
+check(MapStreamGate::TTL_SECONDS === 35, 'TTL por defecto 35 s');
 
 // Limpieza.
 foreach (glob($dir . '/slot-*.json') ?: [] as $f) {

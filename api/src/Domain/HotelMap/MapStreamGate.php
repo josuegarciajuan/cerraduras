@@ -16,7 +16,7 @@ namespace App\Domain\HotelMap;
 final class MapStreamGate
 {
     public const DEFAULT_MAX = 3;
-    public const TTL_SECONDS = 90;
+    public const TTL_SECONDS = 35;
 
     private string $dir;
     private int $max;
