@@ -12413,12 +12413,12 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-24: units y BLOCK 112D. → RF-574, RF-575, RF-581
 
 ## Fase 5 — Acceso
-- [ ] TSK-F149-25: `viavalentia-gate` (8096, `vv_session`, token secreto, solo `/viavalentia*`). → RF-582
-- [ ] TSK-F149-26: secretos `/etc/cerraduras/viavalentia-gate.secret` y `MAP_SESSION_SECRET`. → RF-582, RF-587
-- [ ] TSK-F149-27: Apache `/viavalentia` + `/__gate/` → 8096, sin tocar puertos ni `ufw`. → RF-582
-- [ ] TSK-F149-28: `ViaValentiaPageController` y `/panel/map-frame`. → RF-582, RF-583
-- [ ] TSK-F149-29: `MapSessionService`, `AuthApiKeyMiddleware`, `CsrfMiddleware` y auditoría `origin=map`. → RF-582, RF-587
-- [ ] TSK-F149-30: units y BLOCK 112E + `access.spec.js`. → RF-582, RF-583
+- [x] TSK-F149-25: `viavalentia-gate` (8096, `vv_session`, token secreto, solo `/viavalentia*`). → RF-582
+- [x] TSK-F149-26: secretos `/etc/cerraduras/viavalentia-gate.secret` y `MAP_SESSION_SECRET`. → RF-582, RF-587
+- [x] TSK-F149-27: Apache `/viavalentia` + `/__gate/` → 8096, sin tocar puertos ni `ufw`. → RF-582
+- [x] TSK-F149-28: `ViaValentiaPageController` y `/panel/map-frame`. → RF-582, RF-583
+- [x] TSK-F149-29: `MapSessionService`, `AuthApiKeyMiddleware`, `CsrfMiddleware` y auditoría `origin=map`. → RF-582, RF-587
+- [x] TSK-F149-30: units y BLOCK 112E + `access.spec.js`. → RF-582, RF-583
 
 ## Fase 6 — Maqueta 3D estática
 - [ ] TSK-F149-31: vendorizar Three.js + addons con sumas y importmap. → RF-585
