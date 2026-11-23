@@ -148,9 +148,13 @@ phase1() {
 
   local manual
   manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
-  local total_links
-  total_links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms")
-  expect_eq "vínculos previos quedan en manual" "$total_links" "$manual"
+  expect_eq "quedan 4 vínculos heredados en manual" "4" "$manual"
+
+  local manual_floor0
+  manual_floor0=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms h
+      JOIN rooms r ON r.id = h.room_id
+     WHERE h.coverage='manual' AND r.floor = 0")
+  expect_eq "los vínculos manuales son de salas sin planta (heredados)" "$manual" "$manual_floor0"
 
   # ── HTTP (misma implementación que BLOCK 112A) ─────────────────────
   local http_out
