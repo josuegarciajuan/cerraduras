@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Domain\HotelMap\MapAssignmentService;
 use App\Domain\HotelMap\MapRoomViewBuilder;
 use App\Domain\HotelMap\MapStateService;
 use App\Domain\HotelMap\MapTemplate;
 use App\Http\Request;
 use App\Http\Response;
+use App\Support\Errors\BadRequestException;
 use App\Support\Errors\NotFoundException;
 use PDO;
 
@@ -85,6 +87,72 @@ final class HotelMapController
         }
 
         return Response::json(200, $state, ['ETag' => $etag]);
+    }
+
+    /**
+     * PUT /api/v1/map/layouts/{code}/assignments  (map:write)
+     *
+     * Cuerpo: {"revision": 7, "changes": [{floor, slot_key, kind, room_id|room_id:null,
+     * camera_id|camera_id:null}]}
+     */
+    public function putAssignments(Request $request): Response
+    {
+        $code = (string) $request->routeParam('code');
+        $body = $request->jsonBody ?? [];
+        if (!is_array($body)) {
+            throw new BadRequestException('JSON body required');
+        }
+        $revision = $body['revision'] ?? null;
+        if (!is_int($revision) && !(is_string($revision) && ctype_digit($revision))) {
+            throw new BadRequestException('revision must be an integer');
+        }
+        $changes = $body['changes'] ?? null;
+        if (!is_array($changes)) {
+            throw new BadRequestException('changes must be an array');
+        }
+
+        $client = $request->attr('api_client');
+        $crmUser = $request->attr('crm_user');
+        $actor = 'unknown';
+        if (is_object($crmUser) && isset($crmUser->email)) {
+            $actor = 'crm:' . (string) $crmUser->email;
+        } elseif (is_object($client) && method_exists($client, 'code')) {
+            $actor = 'client:' . (string) $client->code();
+        }
+        $origin = (string) ($_SERVER['HTTP_X_CLIENT_ORIGIN'] ?? 'map');
+
+        $service = new MapAssignmentService($this->pdo, $this->loadTemplate('viavalentia.v1.json', 1));
+        $result = $service->apply($code, (int) $revision, array_values($changes), $actor, $origin);
+
+        return Response::json(200, $result);
+    }
+
+    /**
+     * GET /api/v1/map/layouts/{code}/inventory  (map:read)
+     */
+    public function inventory(Request $request): Response
+    {
+        $code = (string) $request->routeParam('code');
+        $service = new MapAssignmentService($this->pdo, $this->loadTemplate('viavalentia.v1.json', 1));
+        return Response::json(200, $service->inventory($code));
+    }
+
+    /**
+     * POST /api/v1/map/layouts/{code}/camera-links/sync  (map:write)
+     *
+     * Cuerpo opcional: {"apply": true, "floor": 3}
+     */
+    public function cameraLinkSync(Request $request): Response
+    {
+        $code = (string) $request->routeParam('code');
+        $body = $request->jsonBody ?? [];
+        $apply = is_array($body) ? (bool) ($body['apply'] ?? false) : false;
+        $floor = is_array($body) && isset($body['floor']) && $body['floor'] !== null
+            ? (int) $body['floor']
+            : null;
+
+        $service = new MapAssignmentService($this->pdo, $this->loadTemplate('viavalentia.v1.json', 1));
+        return Response::json(200, $service->syncCameraLinks($code, $apply, $floor));
     }
 
     /** @return array<string,mixed>|null */
