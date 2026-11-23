@@ -382,11 +382,11 @@ body { -webkit-font-smoothing: antialiased; }
 }
 
 .vv-label--floor {
-  background: rgba(251, 248, 243, 0.9);
+  background: rgba(251, 248, 243, 0.94);
   border: 1px solid var(--vv-border-strong);
   border-radius: 999px;
   color: var(--vv-gold-text);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.18em;
   padding: 2px 9px;
