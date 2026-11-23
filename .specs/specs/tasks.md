@@ -12393,11 +12393,11 @@ La verificación acumulada vive en `api/bin/verify-f149.sh --phase=N`.
 - [x] TSK-F149-10: units de esquema, planta y KPIs + BLOCK 112A. → RF-571, RF-584
 
 ## Fase 2 — Plantilla y seed
-- [ ] TSK-F149-11: `api/config/map/viavalentia.v1.json` (geometría, coberturas, canales, mobiliario). → RF-573, RF-575
-- [ ] TSK-F149-12: `MapTemplate` + `MapTemplateValidator` (PHP). → RF-573
-- [ ] TSK-F149-13: `js/model/template.js` y test de paridad PHP/JS. → RF-573
-- [ ] TSK-F149-14: `bin/viavalentia-seed.php` (dry-run, apply, rollback por lote, prefijo). → RF-572, RF-574, RF-575
-- [ ] TSK-F149-15: units de validador y planificador + BLOCK 112B y ejecución real. → RF-572…575
+- [x] TSK-F149-11: `api/config/map/viavalentia.v1.json` (geometría, coberturas, canales, mobiliario). → RF-573, RF-575
+- [x] TSK-F149-12: `MapTemplate` + `MapTemplateValidator` (PHP). → RF-573
+- [x] TSK-F149-13: `js/model/template.js` y test de paridad PHP/JS. → RF-573
+- [x] TSK-F149-14: `bin/viavalentia-seed.php` (dry-run, apply, rollback por lote, prefijo). → RF-572, RF-574, RF-575
+- [x] TSK-F149-15: units de validador y planificador + BLOCK 112B y ejecución real. → RF-572…575
 
 ## Fase 3 — Estado agregado
 - [ ] TSK-F149-16: extraer `RoomLiveSnapshot` sin cambiar `/live`. → RF-576
