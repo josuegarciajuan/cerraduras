@@ -54,7 +54,7 @@ final class MapAssignmentService
             $layout = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($layout === false) {
                 $this->pdo->rollBack();
-                throw new NotFoundException('layout_not_found', ['code' => $layoutCode]);
+                throw new NotFoundException('layout_not_found', ['layout' => $layoutCode]);
             }
             $layoutId = (int) $layout['id'];
             if ((int) $layout['revision'] !== $revision) {
@@ -191,7 +191,7 @@ final class MapAssignmentService
         $stmt->execute([':c' => $layoutCode]);
         $layoutId = $stmt->fetchColumn();
         if ($layoutId === false) {
-            throw new NotFoundException('layout_not_found', ['code' => $layoutCode]);
+            throw new NotFoundException('layout_not_found', ['layout' => $layoutCode]);
         }
 
         $rooms = [];
@@ -252,7 +252,7 @@ final class MapAssignmentService
         $stmt->execute([':c' => $layoutCode]);
         $layoutId = $stmt->fetchColumn();
         if ($layoutId === false) {
-            throw new NotFoundException('layout_not_found', ['code' => $layoutCode]);
+            throw new NotFoundException('layout_not_found', ['layout' => $layoutCode]);
         }
 
         $stmt = $this->pdo->prepare(
