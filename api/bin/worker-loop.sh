@@ -16,6 +16,7 @@
 #   overstay-scan    php bin/overstay-scan.php   60s
 #   outbox-worker    php bin/outbox-worker.php   30s
 #   anomaly-scanner  php bin/anomaly-scanner.php  5s
+#   zigbee-transfers php bin/zigbee-transfer-worker.php 2s   (F150)
 #
 # F122: Tuya retirado. La presencia llega por push de Zigbee2MQTT.
 # Pulsar) y los sensores se refrescan bajo demanda desde la API.
@@ -31,6 +32,7 @@ case "$worker" in
   overstay-scan)   cmd=(php bin/overstay-scan.php);   tick=60 ;;
   outbox-worker)   cmd=(php bin/outbox-worker.php);   tick=30 ;;
   anomaly-scanner) cmd=(php bin/anomaly-scanner.php); tick=5 ;;
+  zigbee-transfers) cmd=(php bin/zigbee-transfer-worker.php); tick=2 ;;
   *)
     echo "[worker-loop] worker desconocido: '${worker}'" >&2
     exit 2
