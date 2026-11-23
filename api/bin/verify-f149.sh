@@ -258,6 +258,43 @@ phase3() {
     fi
   done
 
+  # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
+  local key pids code
+  if wait_map_slots_free 60; then
+    pids=""
+    for i in 1 2 3; do
+      curl -sN -m 10 -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream" > /dev/null 2>&1 &
+      pids="$pids $!"
+    done
+    # Espera a que los 3 streams estén realmente registrados en el semáforo.
+    local waited=0 slots=0
+    while [ "$waited" -lt 15 ]; do
+      slots=$(cd "$API" && php bin/map-sse-slots.php --count 2>/dev/null | tr -dc '0-9')
+      [ "${slots:-0}" -ge 3 ] && break
+      sleep 1
+      waited=$((waited + 1))
+    done
+    if [ "${slots:-0}" -ge 3 ]; then
+      code=$(curl -s -o /tmp/f149-gate-4th.body -m 5 -w '%{http_code}' -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream")
+      if [ "$code" = "503" ]; then
+        pass "el 4.º stream SSE se rechaza con 503"
+      else
+        fail "el límite de streams SSE no se aplicó (HTTP $code, slots=$slots)"
+        head -c 200 /tmp/f149-gate-4th.body | sed 's/^/        /' | tee -a "$LOG"
+      fi
+    else
+      fail "los 3 streams SSE de prueba no llegaron a abrirse (slots=${slots:-0})"
+    fi
+    for p in $pids; do kill "$p" 2>/dev/null; done
+    wait 2>/dev/null
+  else
+    fail "el semáforo SSE seguía ocupado por streams anteriores"
+    code=""
+  fi
+
+  # Los streams de prueba terminan solos (25 s) y liberan su slot.
+  wait_map_slots_free 40 || true
+
   # ── Comprobaciones HTTP y paridad con /live ────────────────────────
   local http_out
   if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=3 2>&1); then
@@ -266,39 +303,6 @@ phase3() {
     fail "estado agregado de la fase 3"
     printf '%s\n' "$http_out" | grep -E '^FAIL' | sed 's/^/        /' | tee -a "$LOG"
   fi
-
-  # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
-  local key pids code
-  wait_map_slots_free 45 || fail "el semáforo SSE seguía ocupado por streams anteriores"
-  key=$(awk '$1=="ADMIN-CLI"{print $2}' "$API/seeds/dev_api_keys.txt" 2>/dev/null)
-  pids=""
-  for i in 1 2 3; do
-    curl -sN -m 8 -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream" > /dev/null 2>&1 &
-    pids="$pids $!"
-  done
-  # Espera a que los 3 streams estén realmente registrados en el semáforo
-  # (el primer arranque del worker PHP puede tardar más de 2 s).
-  local waited=0 slots=0
-  while [ "$waited" -lt 10 ]; do
-    slots=$(ls "$API/run/map-sse/"slot-*.json 2>/dev/null | wc -l)
-    [ "$slots" -ge 3 ] && break
-    sleep 1
-    waited=$((waited + 1))
-  done
-  if [ "$slots" -lt 3 ]; then
-    fail "los streams SSE no llegaron a abrirse (slots=$slots)"
-  fi
-  code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "X-API-Key: $key" "$API_BASE/api/v1/map/event-stream")
-  for p in $pids; do kill "$p" 2>/dev/null; done
-  wait 2>/dev/null
-  if [ "$code" = "503" ]; then
-    pass "el 4.º stream SSE se rechaza con 503"
-  else
-    fail "el límite de streams SSE no se aplicó (HTTP $code)"
-  fi
-
-  # Los streams de prueba terminan solos (25 s) y liberan su slot.
-  wait_map_slots_free 40 || true
 
   # ── Rendimiento ────────────────────────────────────────────────────
   if out=$(cd "$API" && php bin/map-state-bench.php --n=20 2>&1); then
