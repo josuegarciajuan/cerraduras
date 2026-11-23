@@ -248,6 +248,7 @@ phase2() {
 }
 phase3() {
   title "FASE 3 — Estado agregado en vivo"
+  local key pids code
 
   for t in MapStreamGateTest MapRoomViewBuilderTest; do
     if out=$(cd "$API" && php "tests/Unit/${t}.php" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
@@ -259,7 +260,7 @@ phase3() {
   done
 
   # ── Semáforo de streams SSE (3 abiertos + 1 rechazado) ─────────────
-  local key pids code
+  key=$(awk '$1=="ADMIN-CLI"{print $2}' "$API/seeds/dev_api_keys.txt" 2>/dev/null)
   if wait_map_slots_free 60; then
     pids=""
     for i in 1 2 3; do
