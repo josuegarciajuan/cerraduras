@@ -97,7 +97,7 @@ try {
         exit(0);
     }
 
-    $started = $service->start((int) $pack['id'], $antenna->id, 'cli');
+    $started = $service->start((int) $pack['id'], $antenna->id, 'cli', true);
     $print($started);
     $transferId = (int) ($started['transfer']['id'] ?? 0);
     $wait = max(0, (int) $opts['wait']);
@@ -108,6 +108,13 @@ try {
     $deadline = time() + $wait;
     while (time() < $deadline) {
         sleep(3);
+        // F150: el CLI avanza el motor igual que el worker, para que `--wait`
+        // funcione aunque la unidad systemd no esté activa.
+        try {
+            $service->advanceById($transferId);
+        } catch (Throwable) {
+            // El lock lo puede tener el worker: se reintenta en el siguiente tick.
+        }
         $status = $service->status($transferId);
         print(json_encode([
             'transfer' => $status['transfer']['status'],
