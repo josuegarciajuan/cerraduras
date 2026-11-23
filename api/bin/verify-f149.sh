@@ -170,7 +170,64 @@ phase1() {
     fail "el formulario de sala no tiene el campo Planta"
   fi
 }
-phase2() { not_implemented "FASE 2 (plantilla y seed)"; }
+phase2() {
+  title "FASE 2 — Plantilla del plano y seed"
+
+  # ── Plantilla y validador ──────────────────────────────────────────
+  if out=$(cd "$API" && php bin/map-template-check.php 2>&1); then
+    pass "la plantilla del plano es válida"
+  else
+    fail "la plantilla del plano no valida"
+    printf '%s\n' "$out" | tail -10 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  for t in MapTemplateValidatorTest MapSeedPlannerTest; do
+    if out=$(cd "$API" && php "tests/Unit/${t}.php" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+      pass "unit ${t}"
+    else
+      fail "unit ${t}"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
+
+  if out=$(cd "$API" && node tests/Unit/map-template.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "paridad PHP⇄JS del validador"
+  else
+    fail "paridad PHP⇄JS del validador"
+    printf '%s\n' "$out" | tail -10 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Seed sintético (apply → idempotencia → rollback) y estado real ─
+  local http_out
+  if http_out=$(cd "$API" && php bin/f149-http-checks.php --phase=2 2>&1); then
+    pass "seed: dry-run, apply, idempotencia y rollback ($(printf '%s\n' "$http_out" | grep -c '^PASS') ok)"
+  else
+    fail "seed de la fase 2"
+    printf '%s\n' "$http_out" | grep -E '^FAIL' | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # ── Estado real del hotel ──────────────────────────────────────────
+  local n
+  n=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'")
+  expect_eq "60 habitaciones creadas con su planta" "60" "$n"
+
+  local layout
+  layout=$(mysql_q "SELECT id FROM map_layouts WHERE code='viavalentia'")
+  if [ -n "$layout" ]; then
+    pass "layout viavalentia existe (id $layout)"
+  else
+    fail "layout viavalentia no existe: falta aplicar el seed en producción"
+  fi
+
+  local links
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN
+      (SELECT id FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$')")
+  expect_eq "105 vínculos cámara→habitación" "105" "$links"
+
+  local manual
+  manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
+  expect_eq "los vínculos manuales previos se conservan" "4" "$manual"
+}
 phase3() { not_implemented "FASE 3 (estado agregado en vivo)"; }
 phase4() { not_implemented "FASE 4 (edición de asignaciones)"; }
 phase5() { not_implemented "FASE 5 (acceso: gate, /viavalentia y panel)"; }

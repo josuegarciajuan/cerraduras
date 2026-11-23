@@ -12035,6 +12035,27 @@ if [ "$F149A_RC" -ne 0 ] && ! printf '%s\n' "$F149A_OUT" | grep -q '^FAIL'; then
 fi
 
 # =============================================================================
+# BLOCK 112B — F149 fase 2: plantilla del plano y seed (dry-run, apply, rollback)
+# Trazabilidad: F149 (RF-572, RF-573, RF-574, RF-575)
+#
+# Crea 60 salas sintéticas (prefijo T149-), 75 asignaciones y 105 vínculos, y
+# los revierte al terminar. Comprueba además el estado real del hotel.
+# =============================================================================
+block "BLOCK 112B — F149: plantilla y seed"
+
+F149B_OUT=$(php bin/f149-http-checks.php --phase=2 2>&1)
+F149B_RC=$?
+while IFS= read -r line; do
+    case "$line" in
+        PASS\ *) pass "${line#PASS }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+    esac
+done < <(printf '%s\n' "$F149B_OUT" | grep -E '^(PASS|FAIL) ')
+if [ "$F149B_RC" -ne 0 ] && ! printf '%s\n' "$F149B_OUT" | grep -q '^FAIL'; then
+    fail "F149: comprobaciones de la fase 2" "el script terminó con código $F149B_RC"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""
