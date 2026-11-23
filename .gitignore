@@ -84,3 +84,9 @@ contrato_firmado.php
 *.tar
 *.tar.gz
 *.jsonl
+
+# F149 — Playwright (dependencias y artefactos locales)
+/tools/map3d-e2e/node_modules/
+/tools/map3d-e2e/test-results/
+/tools/map3d-e2e/playwright-report/
+/tools/map3d-e2e/.cache/
