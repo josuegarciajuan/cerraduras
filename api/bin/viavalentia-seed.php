@@ -83,42 +83,88 @@ if ($rollbackFile !== '') {
         $err('[viavalentia-seed] lote ilegible');
         exit(2);
     }
+
+    // El lote guarda los CÓDIGOS creados: si entre medias se recrearon salas,
+    // los ids antiguos no sirven y el rollback debe seguir siendo fiable.
+    $roomCodes = $batch['room_codes'] ?? [];
+    $links = $batch['links'] ?? [];
+
+    $roomIdByCode = [];
+    $fetch = $pdo->prepare('SELECT id FROM rooms WHERE code = :c');
+    foreach ($roomCodes as $code) {
+        $fetch->execute([':c' => (string) $code]);
+        $id = $fetch->fetchColumn();
+        if ($id !== false && $id !== null) {
+            $roomIdByCode[(string) $code] = (int) $id;
+        }
+    }
+
+    // Nunca se revierte una sala con actividad real.
     $blocked = [];
-    $pdo->beginTransaction();
-    foreach (($batch['room_ids'] ?? []) as $roomId) {
-        $stmt = $pdo->prepare(
-            'SELECT (SELECT COUNT(*) FROM stays WHERE room_id = :a)
-                  + (SELECT COUNT(*) FROM room_occupations WHERE room_id = :b)
-                  + (SELECT COUNT(*) FROM qr_credentials WHERE room_id = :c)
-                  + (SELECT COUNT(*) FROM access_events WHERE room_id = :d)'
-        );
-        $stmt->execute([':a' => (int) $roomId, ':b' => (int) $roomId, ':c' => (int) $roomId, ':d' => (int) $roomId]);
-        if ((int) $stmt->fetchColumn() > 0) {
-            $blocked[] = (int) $roomId;
-            continue;
+    $activity = $pdo->prepare(
+        'SELECT (SELECT COUNT(*) FROM stays WHERE room_id = :a)
+              + (SELECT COUNT(*) FROM room_occupations WHERE room_id = :b)
+              + (SELECT COUNT(*) FROM qr_credentials WHERE room_id = :c)
+              + (SELECT COUNT(*) FROM access_events WHERE room_id = :d)'
+    );
+    foreach ($roomIdByCode as $code => $roomId) {
+        $activity->execute([':a' => $roomId, ':b' => $roomId, ':c' => $roomId, ':d' => $roomId]);
+        if ((int) $activity->fetchColumn() > 0) {
+            $blocked[] = $code;
         }
     }
     if ($blocked !== []) {
-        $pdo->rollBack();
         $err('[viavalentia-seed] rollback bloqueado: las salas ' . implode(', ', $blocked) . ' ya tienen actividad.');
         exit(3);
     }
-    if (!empty($batch['assignment_ids'])) {
-        $pdo->exec('DELETE FROM map_slot_assignments WHERE id IN (' . implode(',', array_map('intval', $batch['assignment_ids'])) . ')');
+
+    $pdo->beginTransaction();
+    try {
+        if (!empty($batch['assignment_ids'])) {
+            $pdo->exec('DELETE FROM map_slot_assignments WHERE id IN (' . implode(',', array_map('intval', $batch['assignment_ids'])) . ')');
+        }
+        // Asignaciones que apunten a las salas del lote (por si cambiaron los ids).
+        if ($roomIdByCode !== []) {
+            $pdo->exec('DELETE FROM map_slot_assignments WHERE room_id IN (' . implode(',', array_values($roomIdByCode)) . ')');
+        }
+
+        $delLink = $pdo->prepare('DELETE FROM hotel_camera_rooms WHERE camera_id = :c AND room_id = :r');
+        $camId = $pdo->prepare('SELECT id FROM hotel_cameras WHERE code = :c');
+        foreach ($links as $pair) {
+            $camId->execute([':c' => (string) ($pair['camera_code'] ?? '')]);
+            $cameraId = $camId->fetchColumn();
+            $roomId = $roomIdByCode[(string) ($pair['room_code'] ?? '')] ?? null;
+            if ($cameraId === false || $cameraId === null || $roomId === null) {
+                continue;
+            }
+            $delLink->execute([':c' => (int) $cameraId, ':r' => $roomId]);
+        }
+
+        if ($roomIdByCode !== []) {
+            $pdo->exec('DELETE FROM rooms WHERE id IN (' . implode(',', array_values($roomIdByCode)) . ')');
+        }
+        if (!empty($batch['created_layout'])) {
+            $pdo->prepare('DELETE FROM map_layouts WHERE code = :c')->execute([':c' => (string) $batch['layout_code']]);
+        }
+        $pdo->commit();
+    } catch (\Throwable $e) {
+        $pdo->rollBack();
+        $err('[viavalentia-seed] ERROR en el rollback: ' . $e->getMessage());
+        exit(4);
     }
-    // hotel_camera_rooms no tiene id propio: se revierte por pares (cámara, sala).
-    $delLink = $pdo->prepare('DELETE FROM hotel_camera_rooms WHERE camera_id = :c AND room_id = :r');
-    foreach (($batch['links'] ?? []) as $pair) {
-        $delLink->execute([':c' => (int) $pair['camera_id'], ':r' => (int) $pair['room_id']]);
+
+    $left = 0;
+    foreach (array_keys($roomIdByCode) as $code) {
+        $fetch->execute([':c' => (string) $code]);
+        if ($fetch->fetchColumn() !== false) {
+            $left++;
+        }
     }
-    if (!empty($batch['room_ids'])) {
-        $pdo->exec("DELETE FROM rooms WHERE id IN (" . implode(',', array_map('intval', $batch['room_ids'])) . ")");
+    $out(sprintf('[viavalentia-seed] rollback aplicado: %s (%d salas del lote, %d vínculos)', $rollbackFile, count($roomIdByCode), count($links)));
+    if ($left > 0) {
+        $err('[viavalentia-seed] aviso: quedan ' . $left . ' salas del lote sin borrar');
+        exit(5);
     }
-    if (!empty($batch['created_layout'])) {
-        $pdo->prepare('DELETE FROM map_layouts WHERE code = :c')->execute([':c' => (string) $batch['layout_code']]);
-    }
-    $pdo->commit();
-    $out('[viavalentia-seed] rollback aplicado: ' . $rollbackFile);
     exit(0);
 }
 
@@ -225,6 +271,7 @@ $batch = [
     'template_sha256' => $template->sha256(),
     'created_layout' => false,
     'room_ids' => [],
+    'room_codes' => [],
     'assignment_ids' => [],
     'links' => [],
 ];
@@ -272,6 +319,7 @@ try {
         $id = (int) $pdo->lastInsertId();
         $existingRooms[$room['code']] = $id;
         $batch['room_ids'][] = $id;
+        $batch['room_codes'][] = $room['code'];
     }
 
     // Asignaciones de sala.
@@ -349,7 +397,12 @@ try {
             continue;
         }
         $insertLink->execute([':c' => $cameraId, ':r' => $roomId, ':v' => $link['coverage']]);
-        $batch['links'][] = ['camera_id' => $cameraId, 'room_id' => $roomId];
+        $batch['links'][] = [
+            'camera_id' => $cameraId,
+            'room_id' => $roomId,
+            'camera_code' => $link['camera_code'],
+            'room_code' => $link['room_code'],
+        ];
         $linksCreated++;
     }
 
@@ -378,7 +431,8 @@ $runDir = __DIR__ . '/../run';
 if (!is_dir($runDir)) {
     @mkdir($runDir, 0775, true);
 }
-$batchFile = $runDir . '/viavalentia-seed-' . gmdate('Ymd\THis\Z') . '.json';
+// Nombre único por ejecución: dos apply en el mismo segundo no deben pisarse.
+$batchFile = $runDir . '/viavalentia-seed-' . gmdate('Ymd\THis\Z') . '-' . bin2hex(random_bytes(3)) . '.json';
 file_put_contents($batchFile, json_encode($batch, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
 $out('[viavalentia-seed] lote guardado en ' . $batchFile);
 $out('[viavalentia-seed] hecho. Nada borrado, nada renombrado.');
