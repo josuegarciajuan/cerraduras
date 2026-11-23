@@ -631,6 +631,25 @@ cat api/run/zigbee-bridge-status-dev.json       # bridge/state real de Z2M dev
 cat api/run/zigbee-bridge-events-dev.jsonl      # uniones y entrevistas
 ```
 
+### Conectividad de antenas (F150.1)
+
+Cada ingesta escribe su fichero de estado **cada 15 s** aunque no llegue ningún
+mensaje (`ZIGBEE_INGRESS_HEARTBEAT_SECONDS`). Ese volcado es `heartbeat_at`.
+
+- **Antena vacía**: sin dispositivos no hay tráfico, pero el latido mantiene el
+  estado fresco. Sigue `ONLINE`. Es el caso de `oficina-2`.
+- **Proceso colgado**: el latido deja de avanzar; a los 45 s
+  (`ZIGBEE_ANTENNA_HEARTBEAT_STALE_SECONDS`, 3 latidos) pasa a `ingress_stale`.
+- **Broker caído**: `connected:false` → `broker_unreachable`.
+- **Z2M apagado**: `bridge/state = offline` → `z2m_offline`.
+- **Ingestas antiguas sin latido**: se usa el umbral anterior de 180 s
+  (`ZIGBEE_ANTENNA_STALE_SECONDS`) para no marcar todo como caído a medio
+  despliegue.
+
+`traffic_age_seconds` es solo informativo: indica cuánto hace del último mensaje
+real y **no** decide la salud. Un radar dormido o una antena sin dispositivos
+pueden acumular horas sin tráfico estando perfectamente sanos.
+
 - **Antena OFFLINE aunque Z2M esté vivo**: revisar `cerraduras-zigbee-ingress*`
   y `bridge/state`. `bridge/info` es retenido y no demuestra que Z2M esté up.
 - **`antenna_offline` al iniciar**: el servidor revalida la conectividad; no se

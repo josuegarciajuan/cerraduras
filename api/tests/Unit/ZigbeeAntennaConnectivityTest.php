@@ -32,7 +32,8 @@ function check(string $label, bool $ok, string $detail = ''): void
 $now = 1764000000; // 2026-11-24T14:40:00Z (fijo)
 $iso = static fn (int $offset): string => gmdate('Y-m-d\TH:i:s\Z', $now + $offset);
 
-$policy = new ZigbeeAntennaConnectivity(180);
+// 45 s de latido (3 latidos de 15 s) y 180 s para ingestas sin latido.
+$policy = new ZigbeeAntennaConnectivity(45, 180);
 
 $ingressOk = ['connected' => true, 'updated_at' => $iso(0), 'last_received_at' => $iso(-2)];
 $bridgeOk = [
@@ -59,7 +60,8 @@ check('antena conectada', $ok['online'] === true && $ok['state'] === 'online');
 check('motivo ok', $ok['reason'] === 'ok');
 check('ventana de emparejamiento visible', $ok['permit_join'] === true);
 check('coordinador coincide', $ok['coordinator_matches'] === true);
-check('edad calculada', $ok['age_seconds'] === 2, (string) $ok['age_seconds']);
+check('edad del latido', $ok['age_seconds'] === 0, (string) $ok['age_seconds']);
+check('edad del tráfico informativo', $ok['traffic_age_seconds'] === 2, (string) $ok['traffic_age_seconds']);
 check('canal y versión', (int) $ok['channel'] === 20 && $ok['z2m_version'] === '2.4.0');
 
 $disabled = $policy->evaluate(['enabled' => false] + $base, $now);
@@ -73,10 +75,36 @@ $noStatus = $policy->evaluate(['ingress' => null] + $base, $now);
 check('sin estado de ingesta', $noStatus['state'] === 'ingress_stale');
 check('motivo ingress_missing', $noStatus['reason'] === 'ingress_missing');
 
-$stale = $policy->evaluate(['ingress' => ['connected' => true, 'updated_at' => $iso(-600)]] + $base, $now);
-check('estado atrasado', $stale['state'] === 'ingress_stale' && $stale['reason'] === 'ingress_stale');
+// F150.1 — el latido manda; el tráfico solo informa.
+$quiet = $policy->evaluate([
+    'ingress' => [
+        'connected' => true,
+        'updated_at' => $iso(-10),
+        'heartbeat_at' => $iso(-10),
+        'last_received_at' => $iso(-3600),
+    ],
+    'bridge' => ['state_at' => $iso(-3600), 'updated_at' => $iso(-3600)] + $bridgeOk,
+] + $base, $now);
+check('antena vacía sin tráfico sigue ONLINE', $quiet['online'] === true && $quiet['state'] === 'online');
+check('latido fresco', $quiet['heartbeat_age_seconds'] === 10, (string) $quiet['heartbeat_age_seconds']);
+check('tráfico viejo solo informativo', $quiet['traffic_age_seconds'] === 3600, (string) $quiet['traffic_age_seconds']);
 
-$noBroker = $policy->evaluate(['ingress' => ['connected' => false, 'updated_at' => $iso(0)]] + $base, $now);
+$hung = $policy->evaluate(['ingress' => [
+    'connected' => true,
+    'updated_at' => $iso(-120),
+    'heartbeat_at' => $iso(-120),
+    'last_received_at' => $iso(-120),
+]] + $base, $now);
+check('latido caducado → ingesta atrasada', $hung['state'] === 'ingress_stale' && $hung['reason'] === 'ingress_stale');
+
+$legacyFresh = $policy->evaluate(['ingress' => ['connected' => true, 'updated_at' => $iso(-100)]] + $base, $now);
+check('sin latido (ingesta antigua) usa el umbral de 180 s', $legacyFresh['online'] === true);
+check('heartbeat_at null en modo compatible', $legacyFresh['heartbeat_at'] === null);
+
+$stale = $policy->evaluate(['ingress' => ['connected' => true, 'updated_at' => $iso(-600)]] + $base, $now);
+check('sin latido y muy atrasado → ingesta atrasada', $stale['state'] === 'ingress_stale' && $stale['reason'] === 'ingress_stale');
+
+$noBroker = $policy->evaluate(['ingress' => ['connected' => false, 'updated_at' => $iso(0), 'heartbeat_at' => $iso(0)]] + $base, $now);
 check('sin broker', $noBroker['state'] === 'disconnected');
 check('motivo broker_unreachable', $noBroker['reason'] === 'broker_unreachable');
 

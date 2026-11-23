@@ -89,6 +89,9 @@ function main() {
   const maxFiles = envInt('ZIGBEE_SPOOL_MAX_FILES', 10000);
   const maxBytes = envInt('ZIGBEE_SPOOL_MAX_BYTES', 268435456);
   const maxAgeSeconds = envInt('ZIGBEE_SPOOL_MAX_AGE_SECONDS', 86400);
+  // F150.1: latido local del estado. Sin tráfico (antena vacía) el fichero se
+  // seguía considerando atrasado y la antena aparecía caída.
+  const heartbeatMs = Math.min(60, Math.max(5, envInt('ZIGBEE_INGRESS_HEARTBEAT_SECONDS', 15))) * 1000;
   const minFreeBytes = envInt('ZIGBEE_SPOOL_MIN_FREE_BYTES', 67108864);
   const deniedTopics = (process.env.ZIGBEE_INGRESS_DENY_TOPICS || 'bridge/logging,bridge/health')
     .split(',')
@@ -210,26 +213,26 @@ function main() {
       }
       // F108/RF-239: reconciliación completa solo al (re)conectar.
       try { ingress.reconcile(); } catch (err) { log(`reconcile failed: ${err.message}`); }
-      ingress.stats();
+      ingress.flush();
     });
   });
 
   client.on('reconnect', () => {
     connected = false;
     lastEvent = 'reconnecting';
-    ingress.stats();
+    ingress.flush();
   });
 
   client.on('offline', () => {
     connected = false;
     lastEvent = 'offline';
-    ingress.stats();
+    ingress.flush();
   });
 
   client.on('close', () => {
     connected = false;
     lastEvent = 'closed';
-    ingress.stats();
+    ingress.flush();
   });
 
   client.on('error', (err) => {
@@ -237,7 +240,7 @@ function main() {
     lastError = 'mqtt_error';
     lastEvent = 'error';
     log(`mqtt error: ${err.message}`);
-    ingress.stats();
+    ingress.flush();
   });
 
   // QoS 0 has no ACK; QoS 1/2 are handled by customHandleAcks above. This
@@ -253,7 +256,8 @@ function main() {
     log(`${signal} received; closing MQTT client`);
     lastEvent = 'shutdown';
     connected = false;
-    try { ingress.stats(); } catch (_) { /* ignore */ }
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    try { ingress.flush(); } catch (_) { /* ignore */ }
     if (client && typeof client.end === 'function') {
       client.end(false, {}, () => process.exit(0));
       setTimeout(() => process.exit(0), 5000).unref();
@@ -265,8 +269,18 @@ function main() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
+  // Latido del estado: mantiene `updated_at` fresco sin MQTT ni sondeos.
+  const heartbeatTimer = setInterval(() => {
+    try {
+      ingress.flush();
+    } catch (err) {
+      log(`heartbeat failed: ${err.message}`);
+    }
+  }, heartbeatMs);
+  if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
+
   // Initial status file before the first message.
-  ingress.stats();
+  ingress.flush();
 }
 
 if (require.main === module) {

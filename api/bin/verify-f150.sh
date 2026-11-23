@@ -75,6 +75,7 @@ check "contrato del motor" php tests/Unit/ZigbeeTransferEngineContractTest.php
 check "UI del cambio de antena" php tests/Unit/PanelAntennaTransferUiTest.php
 check "planificador F147 intacto" php tests/Unit/ZigbeePackTransferPlannerTest.php
 check "captura de bridge (Node)" node tests/Unit/bridge-watch.test.js
+check "latido de la ingesta (Node)" node tests/Unit/ingress-heartbeat.test.js
 
 log ""
 log "=== F150 · migración ==="
@@ -113,8 +114,22 @@ if [ "$HTTP" -eq 1 ]; then
           $d = json_decode(stream_get_contents(STDIN), true);
           foreach (($d["items"] ?? []) as $i) {
             $c = $i["connectivity"] ?? [];
-            fwrite(STDOUT, "        " . str_pad((string) ($i["code"] ?? "?"), 12) . ($c["online"] ? "ONLINE  " : "OFFLINE ") . ($c["state"] ?? "") . " · " . ($c["detail"] ?? "") . "\n");
+            $hb = $c["heartbeat_age_seconds"] ?? null;
+            $tr = $c["traffic_age_seconds"] ?? null;
+            fwrite(STDOUT, "        " . str_pad((string) ($i["code"] ?? "?"), 12) . ($c["online"] ? "ONLINE  " : "OFFLINE ") . str_pad((string) ($c["state"] ?? ""), 16) . " latido=" . ($hb === null ? "-" : $hb . "s") . " trafico=" . ($tr === null ? "-" : $tr . "s") . " · " . ($c["detail"] ?? "") . "\n");
           }'
+        OFFLINE_COUNT=$(printf '%s' "$BODY" | php -r '
+          $d = json_decode(stream_get_contents(STDIN), true);
+          $n = 0;
+          foreach (($d["items"] ?? []) as $i) {
+            if (($i["enabled"] ?? true) && !(($i["connectivity"]["online"] ?? false))) { $n++; }
+          }
+          echo $n;')
+        if [ "${OFFLINE_COUNT:-1}" = "0" ]; then
+          pass "todas las antenas habilitadas están ONLINE"
+        else
+          fail "$OFFLINE_COUNT antena(s) habilitada(s) sin conexión"
+        fi
       else
         fail "conectividad de antenas no responde como se espera"
       fi
