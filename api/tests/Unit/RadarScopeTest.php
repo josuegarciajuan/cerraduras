@@ -86,6 +86,22 @@ $presenceNoMotion = RadarScope::build($settings, [], [
 ], ['state' => 'PRESENT', 'age_seconds' => 1, 'stale' => false], $options);
 check('diagnóstico presence_without_motion', hasCode($presenceNoMotion['diagnosis'], 'presence_without_motion'));
 
+// F125.1.7: un eco caducado no se anuncia como «no llegan ecos»; se da su edad.
+$presenceOldEcho = RadarScope::build($settings, [
+    ['received_at' => '2026-11-11T09:59:48Z', 'distance_m' => 1.03],
+], [
+    ['received_at' => '2026-11-11T10:00:00Z', 'value' => 'PRESENT', 'marker' => 'a'],
+], ['state' => 'PRESENT', 'age_seconds' => 1, 'stale' => false], $options);
+$oldEchoMessage = '';
+foreach ($presenceOldEcho['diagnosis'] as $item) {
+    if (($item['code'] ?? '') === 'presence_without_motion') {
+        $oldEchoMessage = (string) ($item['message'] ?? '');
+    }
+}
+check('F125.1.7 presencia con eco antiguo informa de su edad',
+    $oldEchoMessage !== '' && str_contains($oldEchoMessage, 'último eco es de hace')
+    && !str_contains($oldEchoMessage, 'no llegan ecos'));
+
 // Fusión que puede descartar el PRESENT.
 $fusion = RadarScope::build($settings, $distances, $presence, $raw, [
     'now' => '2026-11-11T10:00:13Z',

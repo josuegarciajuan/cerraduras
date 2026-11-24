@@ -293,8 +293,17 @@ final class RadarScope
                 . ' o una detección marginal. Revisa sensibilidad, orientación, alcance y zona calibrada.');
         }
         if ($latest === 'PRESENT' && !($stats['motion_recent'] ?? false)) {
+            $lastAge = isset($stats['last_age_s']) && is_numeric($stats['last_age_s'])
+                ? (float) $stats['last_age_s'] : null;
+            // F125.1.7: no se puede decir «no llegan ecos» si la evidencia DP9
+            // existe; se informa de su edad real y de la ventana de movimiento.
+            $detail = $lastAge !== null
+                ? 'Hay presencia confirmada y el último eco es de hace '
+                    . number_format($lastAge, 0, ',', '') . ' s (la ventana de movimiento es de '
+                    . self::MOTION_WINDOW_SECONDS . ' s).'
+                : 'Hay presencia confirmada pero no llegan ecos de distancia.';
             $out[] = self::item('presence_without_motion', 'warn',
-                'Hay presencia confirmada pero no llegan ecos de distancia recientes. La detección puede ser marginal o el radar estar reteniendo el estado.');
+                $detail . ' La detección puede ser marginal o el radar estar reteniendo el estado.');
         }
         $maximum = self::num($settings['maximum_range'] ?? null);
         $minimum = self::num($settings['minimum_range'] ?? null);
