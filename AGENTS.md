@@ -2425,7 +2425,7 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   «Info» resalta la ficha abierta en vez de recargarla.
 - **Ascensor:** cabina, display y botonera rotulan 2/3/4; no queda «PB».
 - **Tamaño:** `VVRigPolicy.fitDistance(dims, aspect)` encuadra según el visor
-  (`fitPadding` 0,82, zoom mínimo 12); en escritorio cabecera 78 px y panel 312 px; en
+  (`fitPadding` 0,88, zoom mínimo 12); en escritorio cabecera 78 px y panel 312 px; en
   móvil escena a sangre y cabecera 60/54 px (≥ 88 % de alto).
 - **Sin migración, sin endpoints, sin Tuya y sin polling.** Verificación: fase 20 de
   `verify-f149.sh`, `tools/spec-trace-check.sh F149.2`, units `interaction`/`rig-policy`

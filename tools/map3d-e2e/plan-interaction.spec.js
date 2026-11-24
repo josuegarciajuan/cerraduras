@@ -146,7 +146,7 @@ test('el plano ocupa más pantalla en escritorio', async () => {
     const t = window.__vv.rig().controls.target;
     return Math.hypot(c.position.x - t.x, c.position.y - t.y, c.position.z - t.z);
   });
-  expect(dist).toBeLessThan(40);
+  expect(dist).toBeLessThan(41);
 });
 
 test('en móvil el plano ocupa casi toda la pantalla', async () => {

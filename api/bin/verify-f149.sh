@@ -1090,12 +1090,12 @@ phase20() {
   # Habitaciones que resaltan y se pueden pulsar (volumen + número).
   grep_pass "el volumen de la habitación tiene arista propia" 'EdgesGeometry' "$VV_JS/scene/room-lantern.js"
   grep_pass "el volumen es seleccionable" 'shell.userData.pick' "$VV_JS/scene/room-lantern.js"
-  grep_pass "el número de habitación declara su código" 'data-vv-room' "$VV_JS/scene/building.js"
+  grep_pass "el número de habitación declara su código" 'dataset\.vvRoom' "$VV_JS/scene/building.js"
 
   # Cámaras: cono hacia donde mira, visible y clicable (cono y etiqueta).
   grep_pass "el cono apunta en la dirección de la cámara" 'dir\.clone\(\)\.negate\(\)' "$VV_JS/scene/camera-dome.js"
   grep_pass "el cono es clicable" 'cone.userData.pick' "$VV_JS/scene/camera-dome.js"
-  grep_pass "la etiqueta CH es clicable" 'data-vv-camera' "$VV_JS/scene/camera-dome.js"
+  grep_pass "la etiqueta CH es clicable" 'dataset\.vvCamera' "$VV_JS/scene/camera-dome.js"
 
   # Un clic en la sala abre ficha + menú, también en huecos sin asignar.
   grep_pass "la interacción abre ficha y menú juntos" 'openRoom' "$VV_JS/ui/interaction.js"
