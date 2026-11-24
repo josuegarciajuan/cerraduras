@@ -307,3 +307,29 @@ php api/tests/Unit/ViaValentiaGateTokenTest.php
 node api/tests/Unit/viavalentia-gate-roles.test.js
 bash api/bin/verify-f149.sh --phase=5
 ```
+
+## F149.6 — Listado numérico y vuelta a la vista normal
+
+Ajustes de uso del panel «Explorar habitaciones» y de la maqueta:
+
+- **Listado en orden numérico**: el panel ordena los huecos de la planta de la
+  01 a la 20 (`201`…`220`), con la etiqueta de la sala asignada al lado
+  (`303 HOTEL1`). El orden del perímetro (`VVNav.keyboardOrder`) se conserva solo
+  para las flechas ←/→ del teclado, que siguen el recorrido físico.
+- **Clic en vacío**: pulsar cualquier punto de la maqueta donde no haya
+  habitación, puerta, cámara ni ascensor cierra la ficha y el menú, limpia la
+  selección y devuelve la cámara a la vista general **de la planta actual**.
+  Girar la maqueta (arrastrar) no dispara el reseteo.
+- **Esc**: cierra primero el emergente de cámara, los diálogos y la ficha; sin
+  nada abierto, también vuelve a la vista normal de la planta.
+
+Comprobación:
+
+```bash
+node api/tests/Unit/nav.test.js
+bash api/bin/verify-f149.sh --only=22   # greps + units + Playwright explore-reset
+```
+
+`resetView()` vive en `js/main.js` y es la misma ruta que usan el clic en vacío
+(`onMiss` de `js/scene/picking.js`) y `Esc`, así que ambos comportamientos no
+pueden divergir. Sin migración, sin endpoints, sin Tuya y sin pollers.

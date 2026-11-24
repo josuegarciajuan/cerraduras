@@ -41,7 +41,7 @@
   }
 
   /**
-   * F149.5: orden numérico del listado de «Explorar habitaciones».
+   * F149.6: orden numérico del listado de «Explorar habitaciones».
    * Prueba numérica antes que alfabética (`202` < `210`) y tolera códigos
    * con sufijo (`201-A`), que se comparan por la parte numérica inicial.
    * @param {Array<string>} codes

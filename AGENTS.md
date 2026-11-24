@@ -2564,3 +2564,23 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `MapSessionServiceTest`, `ViaValentiaGateTokenTest`,
   `node tests/Unit/viavalentia-gate-roles.test.js`, BLOCK 112E2 y fase 5 de
   `verify-f149.sh` (viewer → 403 al escribir; editor → pasa).
+
+### F149.6 — Listado numérico en «Explorar habitaciones» y vuelta a la vista normal
+
+- **Motivo**: el listado del panel usaba `VVNav.keyboardOrder` (recorrido del
+  perímetro desde el ascensor) y salía 201, 202…, 219, 218; además, al pulsar
+  una habitación la cámara se acercaba y no había forma de volver a la vista
+  general salvo cambiar de planta.
+- **Listado**: `VVNav.sortByNumber()` (`js/model/nav.js`, puro) ordena los
+  códigos de hueco numéricamente; `renderRoomsList()` lo usa para el `<ul>`, el
+  `datalist` del buscador y la lista accesible. `keyboardOrder` no cambia: las
+  flechas ←/→ siguen el recorrido físico.
+- **Vista normal**: `resetView()` en `js/main.js` limpia la selección, cierra
+  ficha y menú y encuadra la planta actual con `rig.overview()`. Lo invocan el
+  nuevo callback `onMiss` de `js/scene/picking.js` (clic en vacío, nunca tras
+  arrastrar) y `Esc` cuando no hay nada más abierto; `window.__vv.resetView()`
+  permite comprobarlo.
+- **Sin migración, sin endpoints, sin Tuya y sin pollers.**
+- **Verificación**: `node api/tests/Unit/nav.test.js` (5 casos nuevos),
+  comprobaciones estáticas en BLOCK 112I del runner, fase 22 de
+  `verify-f149.sh` y Playwright `explore-reset.spec.js`.

@@ -92,7 +92,7 @@ test('el listado de Explorar va en orden numérico desde la 01', async () => {
   const sorted = numbers.slice().sort((a, b) => a - b);
   expect(numbers).toEqual(sorted);
   expect(numbers[0]).toBe(201);
-  await page.screenshot({ path: `${SHOTS}/f1495-explore-order.png` });
+  await page.screenshot({ path: `${SHOTS}/f1496-explore-order.png` });
   await closeExplore();
 });
 
@@ -115,7 +115,7 @@ test('clic en una sala enfoca y un clic en vacío vuelve a la vista normal', asy
   await page.waitForTimeout(1200);
   const back = await cameraSnapshot();
   expect(near(back, base, 1.2)).toBe(true);
-  await page.screenshot({ path: `${SHOTS}/f1495-back-to-overview.png` });
+  await page.screenshot({ path: `${SHOTS}/f1496-back-to-overview.png` });
 });
 
 test('Esc también devuelve a la vista normal', async () => {

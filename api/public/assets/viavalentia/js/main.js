@@ -384,7 +384,7 @@ async function selectRoom(code, openSheet) {
 }
 
 /**
- * F149.5: vuelve a la vista normal de la planta actual. Cierra el menú en arco
+ * F149.6: vuelve a la vista normal de la planta actual. Cierra el menú en arco
  * y la ficha, limpia la selección y encuadra la planta completa. Lo dispara un
  * clic en vacío sobre la maqueta o `Esc` cuando no hay nada más abierto.
  */
@@ -420,10 +420,14 @@ function wireKeyboard() {
     if (ev.key === 'Escape') {
       if (state.cameraPopup && state.cameraPopup.isOpen()) { state.cameraPopup.hide(); return; }
       if (state.modal && state.modal.isOpen()) { state.modal.hide(); return; }
-      // F149.5: con ficha o menú abiertos, `Esc` cierra y vuelve a la vista
+      // F149.6: con ficha o menú abiertos, `Esc` cierra y vuelve a la vista
       // normal de la planta. Sin nada abierto, también vuelve a la vista normal.
       if (state.sheet && state.sheet.el.classList.contains('vv-sheet--open')) { resetView(); return; }
-      if (state.explore && state.explore.isOpen() && !typing) { state.explore.close(); return; }
+      // El buscador del panel tiene el foco (`typing`): `Esc` también cierra el
+      // panel si el foco está dentro de él.
+      const inExplore = state.explore && state.explore.isOpen()
+        && state.explore.el && state.explore.el.contains(ev.target);
+      if (state.explore && state.explore.isOpen() && (!typing || inExplore)) { state.explore.close(); return; }
       resetView();
       return;
     }
@@ -695,7 +699,7 @@ function build(floors, layout) {
       }
       if (hit.kind === 'room') openRoomFromCode(hit.code, event);
     },
-    // F149.5: clic en cualquier punto fuera de una habitación (o del ascensor
+    // F149.6: clic en cualquier punto fuera de una habitación (o del ascensor
     // o de una cámara) devuelve la maqueta a la vista normal.
     onMiss: () => resetView(),
   });
@@ -878,7 +882,7 @@ function build(floors, layout) {
     openSheet: (code) => state.interaction && state.interaction.openSheet(roomCodeFor(code), roomIdFor(code)),
     // F149.2: misma ruta que un clic real (ficha + menú), sin coordenadas.
     openRoom: (code) => openRoomFromCode(code, null),
-    // F149.5: vista normal (misma ruta que un clic en vacío o `Esc`).
+    // F149.6: vista normal (misma ruta que un clic en vacío o `Esc`).
     resetView: () => resetView(),
     openCamera: (slot) => openCameraAt(slot),
     select: (code) => {
