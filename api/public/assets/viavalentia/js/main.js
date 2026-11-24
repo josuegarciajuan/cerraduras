@@ -379,6 +379,24 @@ async function selectRoom(code, openSheet) {
   }
 }
 
+/**
+ * F149.5: vuelve a la vista normal de la planta actual. Cierra el menú en arco
+ * y la ficha, limpia la selección y encuadra la planta completa. Lo dispara un
+ * clic en vacío sobre la maqueta o `Esc` cuando no hay nada más abierto.
+ */
+function resetView() {
+  state.selected = null;
+  if (state.interaction) state.interaction.closeMenu();
+  if (state.sheet && typeof state.sheet.isOpen === 'function' && state.sheet.isOpen()) {
+    state.sheet.close();
+  }
+  const plan = state.floors.find((f) => f.floor === state.floor);
+  if (plan && state.rig) {
+    state.rig.overview(plan.dimensions, state.viewport ? state.viewport.aspect() : undefined);
+  }
+  state.viewport && state.viewport.requestRender();
+}
+
 /** Teclado: búsqueda, recorrido, menú y cierre. Sin atajos de planta. */
 function wireKeyboard() {
   document.addEventListener('keydown', (ev) => {
@@ -398,9 +416,11 @@ function wireKeyboard() {
     if (ev.key === 'Escape') {
       if (state.cameraPopup && state.cameraPopup.isOpen()) { state.cameraPopup.hide(); return; }
       if (state.modal && state.modal.isOpen()) { state.modal.hide(); return; }
-      if (state.sheet && state.sheet.el.classList.contains('vv-sheet--open')) { state.sheet.close(); return; }
-      if (state.interaction) { state.interaction.closeMenu(); }
+      // F149.5: con ficha o menú abiertos, `Esc` cierra y vuelve a la vista
+      // normal de la planta. Sin nada abierto, también vuelve a la vista normal.
+      if (state.sheet && state.sheet.el.classList.contains('vv-sheet--open')) { resetView(); return; }
       if (state.explore && state.explore.isOpen() && !typing) { state.explore.close(); return; }
+      resetView();
       return;
     }
     if (typing) return;
@@ -671,6 +691,9 @@ function build(floors, layout) {
       }
       if (hit.kind === 'room') openRoomFromCode(hit.code, event);
     },
+    // F149.5: clic en cualquier punto fuera de una habitación (o del ascensor
+    // o de una cámara) devuelve la maqueta a la vista normal.
+    onMiss: () => resetView(),
   });
 
   /**
@@ -823,6 +846,8 @@ function build(floors, layout) {
     openSheet: (code) => state.interaction && state.interaction.openSheet(roomCodeFor(code), roomIdFor(code)),
     // F149.2: misma ruta que un clic real (ficha + menú), sin coordenadas.
     openRoom: (code) => openRoomFromCode(code, null),
+    // F149.5: vista normal (misma ruta que un clic en vacío o `Esc`).
+    resetView: () => resetView(),
     openCamera: (slot) => openCameraAt(slot),
     select: (code) => {
       const position = positionFor(code);
