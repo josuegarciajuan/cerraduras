@@ -15391,6 +15391,27 @@ repetía igual en las tres plantas.
   incorpora la fase 21 y la trazabilidad RF ⇄ TSK de F149.3 pasa. Sin Tuya, sin polling
   nuevo, sin endpoints nuevos y sin migración.
 
+# Fase 149.6 — Listado numérico y vuelta a la vista normal
+
+Petición del operador sobre `https://cerraduras.duckdns.org/viavalentia`. Solo
+cliente: no hay datos, endpoints ni migraciones nuevos.
+
+- **RF-634. Listado en orden numérico.** El panel «Explorar habitaciones» ordena los
+  huecos de la planta activa de menor a mayor (`201`…`220`), empezando por la `01`, con
+  la etiqueta de la sala asignada al lado (`303 HOTEL1`). El buscador y el árbol
+  accesible usan el mismo orden. El recorrido de las flechas ←/→ por el perímetro no
+  cambia.
+- **RF-635. Clic en vacío vuelve a la vista normal.** Un clic sobre cualquier punto de
+  la maqueta donde no haya habitación, puerta, cámara ni ascensor cierra la ficha y el
+  menú, limpia la selección y devuelve la cámara a la vista general **de la planta
+  actual**. Arrastrar para girar la maqueta no dispara el reseteo.
+- **RF-636. `Esc` también vuelve a la vista normal.** Con la ficha o el menú abiertos,
+  `Esc` los cierra y devuelve la vista general; sin nada abierto, también la devuelve.
+  Los diálogos y el emergente de cámara mantienen su cierre por capas.
+- **RF-637. Sin regresiones y verificación.** El clic en rótulo, volumen, puerta, cámara
+  y ascensor, la demo 320, el editor, el panel embebido y la accesibilidad se mantienen.
+  `api/bin/verify-f149.sh` incorpora la fase 22 y la trazabilidad RF ⇄ TSK de F149.6 pasa.
+
 # Fase 151 — Pinout definitivo de la base R35D-B
 
 - **RF-617. Dirección del lector en GPIO16.** El firmware configura la dirección

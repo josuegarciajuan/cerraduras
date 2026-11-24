@@ -11,6 +11,7 @@ export function createPicking(camera, domElement, scene, options) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const onClick = opts.onClick || (() => {});
+  const onMiss = opts.onMiss || (() => {});
   const onHover = opts.onHover || (() => {});
   let enabled = true;
   let hovering = null;
@@ -128,6 +129,8 @@ export function createPicking(camera, domElement, scene, options) {
     if (moved > 6 || elapsed > 700) return; // arrastre/orbitación, no clic
     const hit = pick(event);
     if (hit) onClick(hit, event);
+    // F149.5: clic en vacío = volver a la vista general.
+    else onMiss(event);
   }
 
   function onPointerMove(event) {

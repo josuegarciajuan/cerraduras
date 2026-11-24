@@ -99,9 +99,17 @@ check(N.parseDeepLink('?room=../../etc').room === null, 'rechaza códigos con ca
 check(N.parseDeepLink('').room === null && N.parseDeepLink('').floor === null, 'sin parámetros');
 check(N.parseDeepLink('?floor=7').floor === null, 'planta fuera de rango se ignora');
 
+// ── F149.5: orden numérico del listado de Explorar ───────────────────
+const numeric = N.sortByNumber(['210', '209', '201', '220', '202']);
+check(numeric.join(',') === '201,202,209,210,220', 'lista de 01 a 20 en orden numérico', numeric.join(','));
+check(N.sortByNumber(['303', 'HOTEL1', '301'])[0] === '301', 'los códigos no numéricos van al final');
+check(N.sortByNumber([]).length === 0, 'lista vacía sin error');
+const shuffled = ['218', '203', '211', '201', '220'];
+check(N.sortByNumber(shuffled).join(',') === '201,203,211,218,220', 'ordena aunque lleguen desordenadas');
+check(shuffled.join(',') === '218,203,211,201,220', 'no muta el array de entrada');
+
 // ── Plantas ──────────────────────────────────────────────────────────
-check(N.FLOORS.join(',') === '2,3,4', 'plantas 2, 3 y 4');
-check(N.nextFloor(2, 1) === 3 && N.nextFloor(3, 1) === 4, 'siguiente planta');
+check(N.FLOORS.join(',') === '2,3,4', 'plantas 2, 3 y 4');check(N.nextFloor(2, 1) === 3 && N.nextFloor(3, 1) === 4, 'siguiente planta');
 check(N.nextFloor(4, 1) === 2, 'cíclico al subir desde 4');
 check(N.nextFloor(2, -1) === 4, 'cíclico al bajar desde 2');
 

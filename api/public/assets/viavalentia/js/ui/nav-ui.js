@@ -71,7 +71,11 @@ export function createNavUi(deps) {
 
   function renderRoomsList() {
     const rooms = getRooms();
-    const order = nav.keyboardOrder(rooms);
+    // F149.5: el listado visible va en orden numérico (01 → 20). El recorrido
+    // del perímetro (`keyboardOrder`) se reserva para las flechas del teclado.
+    const order = nav.sortByNumber
+      ? nav.sortByNumber(rooms.map((r) => r.code))
+      : rooms.map((r) => r.code);
     const byCode = {};
     rooms.forEach((r) => { byCode[r.code] = r; });
     if (floorLabel) floorLabel.textContent = 'P' + currentFloor();
