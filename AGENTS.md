@@ -261,6 +261,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F125.1.3 Indicador visual de detección** | **BLOCK 97 + `radar-scope.test.js`** | **Implementado (código); validación visual pendiente** |
 | **F125.1.4/1.5 Frescura real y Radar Studio en vivo** | **BLOCK 99 + `RadarFreshnessTest` + `/radar/live`/SSE** | **Implementado (código); validación en vivo pendiente** |
 | **F125.1.6 Distancia actual en el banner** | **BLOCK 99 + `RadarLiveDistanceTest`/`radar-scope.test.js`** | **Implementado (código); validación en vivo pendiente** |
+| **F125.1.7 Evidencia DP9 realmente fresca** | **BLOCK 99 + `RadarLiveDistanceTest`/`RadarDistanceReportRepositoryTest`/`radar-scope.test.js`** | **Implementado: `/radar/live` y `/radar/scope` comparten evidencia DP9 con su propia hora; eco cacheado ya no se presenta como actual** |
 | **F125.3 Apply/reapply sin bloqueos ni bucles** | **BLOCK 93B + `RadarApplyInvalidReportTest`/`RadarCalibrationConvergenceTest`** | **Implementado (código); pendiente validación en vivo de room 201** |
 | **F125.4 Spool sin atraso, confirmación directa y panel estable** | **BLOCK 101 + `RadarDirectConfirmationTest`/`RadarStatusStabilityTest`/`RadarConvergenceStabilityTest`** | **Implementado (código); spool drenado y validación en vivo en curso** |
 | **F126 Control remoto de habitaciones** | **BLOCK 94 + `RoomControlTest`** | **Implementado: estado, luz, apertura, reset, almacén y OTA; prueba física pendiente** |
@@ -1672,6 +1673,35 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: `RadarLiveDistanceTest` (18),
   `RadarDistanceReportRepositoryTest` (11), `radar-scope.test.js` y BLOCK 99.
   Regresión: **1374 passed, 0 failed, 15 skipped**.
+
+### F125.1.7 — Evidencia DP9 realmente fresca en Radar Studio (RF-651…RF-658)
+
+- **Motivo (HOTEL1, 2026-11-24)**: con el radar en `ABSENT` y distancia `0`, el
+  banner decía «El radar ve ecos a 0,94 m». Zigbee2MQTT republica el estado
+  completo: `target_distance` seguía viajando con el **mismo marcador DP9**
+  mientras el DP1 cambiaba. F125.1.6 le asignaba la edad del DP1, así que el eco
+  viejo nunca caducaba.
+- **Regla**: la distancia sale **solo** de `radar_distance_reports` (fila con
+  `UNIQUE(device_id, marker)` y `received_at` propio). Filtros: `device_id`
+  actual, `config_key` vigente y `distance_m > 0`. La edad del DP1 ya no
+  interviene.
+- **Contrato**: bloque aditivo `distance_evidence` (`distance_m`, `age_seconds`,
+  `at`, `source`, `marker`, `device_id`, `config_key`, `same_device`,
+  `same_config`, `fresh`, `max_age_seconds`) en `/radar/live` y dentro de
+  `scope` en `/radar/scope`. `settings.target_distance` queda como telemetría y
+  nunca es evidencia.
+- **Coherencia**: `/radar/scope` usa `PresenceView` (misma proyección que
+  `/radar/live`) para `raw.state`, `age_seconds` y `stale`; `authenticPresence()`
+  también. Una sala estable en `ABSENT` ya no aparece «sin datos» mientras el
+  radar publica.
+- **UI**: `freshDistance()` exige edad; el estado `MOTION` se rotula **ECO
+  RECIENTE SIN PRESENCIA** con «Último eco a X m hace N s». El alcance se
+  normaliza a la rejilla del modelo (`far_step_m`) y tras aplicar se muestra
+  «Solicitado 1,35 m → aplica 1,40 m».
+- **Sin migración, sin Tuya y sin pollers nuevos.**
+- **Verificación**: `RadarLiveDistanceTest` (31),
+  `RadarDistanceReportRepositoryTest` (19), `radar-scope.test.js` (115) y
+  BLOCK 99 ampliado (contenido del bloque y coherencia `/live` ↔ `/scope`).
 
 ### F126 — Control remoto de habitaciones (RF-360…RF-372)
 

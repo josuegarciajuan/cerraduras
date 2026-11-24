@@ -138,6 +138,24 @@ sensibilidad, `detection_delay`, `fading_time`.
 
 `target_distance` es diagnóstico: `0` no significa ausencia.
 
+### DP1 frente a DP9 (F125.1.7)
+
+- **DP1 (`presence`)** es la señal de presencia del radar. Es la única que puede
+  confirmar detección.
+- **DP9 (`target_distance`)** es la distancia de un eco. Un eco **no** confirma
+  presencia.
+- Zigbee2MQTT republica el estado completo al cambiar cualquier atributo. El
+  `target_distance` puede repetirse decenas de veces con el **mismo marcador**
+  después de la última medición real. Ese valor es caché, no evidencia.
+- Radar Studio solo considera «eco actual» la última fila DP9 con marcador
+  nuevo, del radar de la sala y de la configuración vigente, dentro de
+  `stale_seconds` (30 s). Pasado ese tiempo dice «sin eco reciente».
+- «ECO RECIENTE SIN PRESENCIA» significa que hubo una medición DP9 real y el
+  DP1 sigue en `ABSENT`: puede ser un reflejo, un valor residual o una
+  detección marginal. No es una presencia y no enciende ni ocupa.
+- El alcance se aplica en pasos del modelo (WZ-M100: 0,10 m). Pedir 1,35 m
+  termina en 1,40 m; el panel muestra «solicitado → aplicado».
+
 ### Calibración desde `/dashboard`
 
 El modal abre el sensor de la sala actual. Con Zigbee muestra:
