@@ -4,7 +4,7 @@ Plano 3D en vivo del hotel. Se sirve en dos contextos:
 
 | Contexto | URL | Autenticación |
 |---|---|---|
-| Independiente | `https://cerraduras.duckdns.org/viavalentia` | Gate de patrón (patrón de yanoloves) → cookie `vv_session` → PHP emite `map_session` |
+| Independiente | `https://cerraduras.duckdns.org/viavalentia` | Gate de patrón: uno de solo lectura y otro de edición (F149.5) → cookie `vv_session` → PHP emite `map_session` con el rol |
 | Embebido en el panel | `/panel#ro` (iframe a `/panel/map-frame`) | Sesión CRM del panel. **No** aparece el patrón |
 
 ## Piezas
@@ -39,13 +39,15 @@ sudo bash /root/cerraduras/ops/viavalentia-gate/install.sh
 
 | Qué | Dónde | Cómo se genera |
 |---|---|---|
-| Patrón | `PATTERN_HASH` en `/root/viavalentia-gate/.env` | copiado de `panel-gate-elfico` |
+| Patrón de solo lectura | `PATTERN_HASH_VIEWER` (o `PATTERN_HASH`) en `/root/viavalentia-gate/.env` | `bin/set-pattern.js --role=viewer` |
+| Patrón de edición | `PATTERN_HASH_EDITOR` en el mismo `.env` | `bin/set-pattern.js --role=editor` |
 | Firma de la cookie del gate | `GATE_SECRET` en el mismo `.env` | `head -c 32 /dev/urandom \| xxd -p -c 64` |
 | Token gate ↔ PHP | `/etc/cerraduras/viavalentia-gate.secret` (0600) | idem |
 | Firma de `map_session` | `MAP_SESSION_SECRET` en `api/.env` | idem |
 
-Cambiar el patrón: editar `PATTERN_HASH` en `/root/panel-gate-elfico/.env` y
-copiarlo al `.env` del gate de Vía Valentia (se relee en cada intento). Para
+Cambiar un patrón: usar `bin/set-pattern.js` (ver F149.5) sobre el `.env` del
+gate de Vía Valentia (se relee en cada intento, sin reiniciar). El patrón de
+solo lectura también puede copiarse desde `/root/panel-gate-elfico/.env`. Para
 revocar sesiones del plano: borrar `api/run/map-sessions-revoked.json` no hace
 falta; basta con cambiar `MAP_SESSION_SECRET` y reiniciar la API.
 
@@ -262,28 +264,46 @@ bash api/bin/verify-f149.sh --phase=20   # unit + Playwright plan-interaction
 Para deshacer la asignación, en el editor se libera el hueco o se asigna de
 nuevo la sala que corresponda; no hay migración ni cambio de contrato.
 
-## F149.6 — Listado numérico y vuelta a la vista normal
+## F149.5 — Dos patrones: solo lectura y edición
 
-Ajustes de uso del panel «Explorar habitaciones» y de la maqueta:
+`/viavalentia` admite dos patrones distintos. El gate decide el rol al verificar
+el patrón y lo transmite a PHP; **el navegador no puede elegirlo**.
 
-- **Listado en orden numérico**: el panel ordena los huecos de la planta de la
-  01 a la 20 (`201`…`220`), con la etiqueta de la sala asignada al lado
-  (`303 HOTEL1`). El orden del perímetro (`VVNav.keyboardOrder`) se conserva solo
-  para las flechas ←/→ del teclado, que siguen el recorrido físico.
-- **Clic en vacío**: pulsar cualquier punto de la maqueta donde no haya
-  habitación, puerta, cámara ni ascensor cierra la ficha y el menú, limpia la
-  selección y devuelve la cámara a la vista general **de la planta actual**.
-  Girar la maqueta (arrastrar) no dispara el reseteo.
-- **Esc**: cierra primero el emergente de cámara, los diálogos y la ficha; sin
-  nada abierto, también vuelve a la vista normal de la planta.
+| Patrón | Rol | Puede editar |
+|---|---|---|
+| solo lectura | `viewer` | No: ve el plano y sus controles, sin «✎ Editar plano» |
+| edición | `editor` | Sí: botón «✎ Editar plano» y `PUT/POST` del plano |
 
-Comprobación:
+- **Gate**: `PATTERN_HASH_VIEWER` (o el antiguo `PATTERN_HASH`) y
+  `PATTERN_HASH_EDITOR`. Solo se guardan hashes scrypt; nunca el patrón.
+  El proxy añade `X-VV-Gate-Role` desde la cookie verificada y borra la
+  cabecera que envíe el cliente.
+- **PHP**: `map_session` lleva el claim `role`. `map:write` solo se concede a
+  `editor`; un `viewer` recibe `403 auth_insufficient_scope` aunque manipule la
+  interfaz. Las sesiones antiguas sin `role` se tratan como `viewer`.
+- **Página**: recibe `vv-role` y `vv-can-edit`; `main.js` no crea el editor sin
+  esa capacidad, y la API lo respalda.
+- **Cambio de rol**: al entrar con otro patrón se reemite `map_session` y se
+  invalida la anterior, así no se conservan permisos de la sesión previa.
+- **Cerrar sesión**: botón **Salir** en la cabecera (solo en `/viavalentia`).
+  Llama a `POST /__gate/logout`, revoca la `vv_session` y borra `map_session`;
+  vuelve a la pantalla del patrón.
+- **`/panel#ro`**: sigue usando la sesión CRM, sin patrón. El editor se muestra
+  a `admin` y `operator` (los mismos roles con `map:write`); el resto, no.
+
+Fijar o cambiar los patrones (sin dejarlos en el historial del shell):
 
 ```bash
-node api/tests/Unit/nav.test.js
-bash api/bin/verify-f149.sh --only=22   # greps + units + Playwright explore-reset
+printf '%s' 'patrón-n-n-n' | node /root/viavalentia-gate/bin/set-pattern.js --role=viewer --stdin
+printf '%s' 'patrón-n-n-n' | node /root/viavalentia-gate/bin/set-pattern.js --role=editor --stdin
+systemctl restart viavalentia-gate    # opcional: los hashes se releen solos
 ```
 
-`resetView()` vive en `js/main.js` y es la misma ruta que usan el clic en vacío
-(`onMiss` de `js/scene/picking.js`) y `Esc`, así que ambos comportamientos no
-pueden divergir. Sin migración, sin endpoints, sin Tuya y sin pollers.
+Comprobaciones:
+
+```bash
+php api/tests/Unit/MapSessionServiceTest.php
+php api/tests/Unit/ViaValentiaGateTokenTest.php
+node api/tests/Unit/viavalentia-gate-roles.test.js
+bash api/bin/verify-f149.sh --phase=5
+```

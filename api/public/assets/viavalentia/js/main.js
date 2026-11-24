@@ -44,6 +44,10 @@ const VVRoomMap = window.VVRoomMap;
 
 const mode = document.querySelector('meta[name="vv-mode"]')?.content || 'standalone';
 const csrf = document.querySelector('meta[name="vv-csrf"]')?.content || '';
+const role = document.querySelector('meta[name="vv-role"]')?.content || 'viewer';
+// F149.5: el servidor decide si esta sesión puede editar. Sin `canEdit` no se
+// crea el editor ni su botón (y la API rechazaría la escritura con 403).
+const canEdit = document.querySelector('meta[name="vv-can-edit"]')?.content === 'true';
 const statusEl = document.getElementById('vv-status');
 const demoBadge = document.getElementById('vv-demo-badge');
 const appEl = document.querySelector('.vv-app');
@@ -775,7 +779,7 @@ function build(floors, layout) {
   });
 
   // ── Editor de posiciones (fase 10) ───────────────────────────────
-  if (VVDrafts) {
+  if (VVDrafts && canEdit) {
     state.editor = createEditor({
       root: uiRoot,
       api,
@@ -796,6 +800,32 @@ function build(floors, layout) {
     (headerActions || uiRoot).appendChild(editBtn);
   }
 
+  // ── Cerrar sesión (solo acceso independiente) ────────────────────
+  // El embebido en `/panel` vive dentro de la sesión CRM: allí no se ofrece.
+  if (mode !== 'embed') {
+    const logoutBtn = document.createElement('button');
+    logoutBtn.className = 'vv-btn vv-btn--ghost vv-logoutbtn';
+    logoutBtn.type = 'button';
+    logoutBtn.textContent = 'Salir';
+    logoutBtn.title = 'Cerrar la sesión de este panel';
+    logoutBtn.setAttribute('aria-label', 'Cerrar sesión del panel del plano');
+    logoutBtn.addEventListener('click', async () => {
+      logoutBtn.disabled = true;
+      try {
+        await fetch('/__gate/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+      } catch (_) {
+        /* aunque falle, se vuelve a la pantalla del patrón */
+      }
+      location.replace('/viavalentia');
+    });
+    const headerActions = document.querySelector('.vv-header__actions');
+    (headerActions || uiRoot).appendChild(logoutBtn);
+  }
+
   applyFilter('');
   wireKeyboard();
   wireDeepLink();
@@ -805,6 +835,8 @@ function build(floors, layout) {
 
   window.__vv = {
     mode,
+    role,
+    canEdit,
     nav: VVNav,
     get floor() { return state.floor; },
     get selected() { return state.selected; },

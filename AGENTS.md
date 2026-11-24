@@ -2537,22 +2537,30 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `verify-f149.sh` y `f149-http-checks.php` adaptados a huecos. Sin Tuya, sin
   pollers y sin cambios en cerradura/QR/ocupación/luz.
 
-### F149.6 — Listado numérico en «Explorar habitaciones» y vuelta a la vista normal
+### F149.5 — Dos patrones de acceso al plano (solo lectura y edición)
 
-- **Motivo**: el listado del panel usaba `VVNav.keyboardOrder` (recorrido del
-  perímetro desde el ascensor) y salía 201, 202…, 219, 218; además, al pulsar
-  una habitación la cámara se acercaba y no había forma de volver a la vista
-  general salvo cambiar de planta.
-- **Listado**: `VVNav.sortByNumber()` (`js/model/nav.js`, puro) ordena los
-  códigos de hueco numéricamente; `renderRoomsList()` lo usa para el `<ul>`, el
-  `datalist` del buscador y la lista accesible. `keyboardOrder` no cambia: las
-  flechas ←/→ siguen el recorrido físico.
-- **Vista normal**: `resetView()` en `js/main.js` limpia la selección, cierra
-  ficha y menú y encuadra la planta actual con `rig.overview()`. Lo invocan el
-  nuevo callback `onMiss` de `js/scene/picking.js` (clic en vacío, nunca tras
-  arrastrar) y `Esc` cuando no hay nada más abierto; `window.__vv.resetView()`
-  permite comprobarlo.
-- **Sin migración, sin endpoints, sin Tuya y sin pollers.**
-- **Verificación**: `node api/tests/Unit/nav.test.js` (5 casos nuevos),
-  comprobaciones estáticas en BLOCK 112I del runner, fase 22 de
-  `verify-f149.sh` y Playwright `explore-reset.spec.js`.
+- **Motivo**: `/viavalentia` tenía un único patrón y, tras entrar, el plano
+  siempre permitía publicar posiciones. Se separa el acceso en dos roles sin
+  tocar `/panel#ro`, que sigue usando la sesión CRM.
+- **Gate** (`ops/viavalentia-gate`): `PATTERN_HASH_VIEWER` (o el antiguo
+  `PATTERN_HASH`) y `PATTERN_HASH_EDITOR`. El rol se resuelve con
+  `lib/roles.js` (`viewer`/`editor`); si ambos hashes coinciden gana `viewer`.
+  El proxy envía `X-VV-Gate-Role` derivado de la cookie verificada y **borra**
+  la cabecera de cualquier cliente. `bin/set-pattern.js --role=… --stdin` fija
+  los hashes sin dejar el patrón en el historial.
+- **Sesión**: `map_session` lleva el claim `role`; `issue()` acepta el rol y
+  `validate()` normaliza a `viewer` (las sesiones antiguas sin claim no editan).
+  `AuthApiKeyMiddleware` añade `map:write` solo a `editor`.
+- **Página**: `ViaValentiaPageController` lee `X-VV-Gate-Role`, reemite la
+  sesión si cambia de rol y publica `vv-role`/`vv-can-edit`. `main.js` no crea
+  el editor sin `canEdit`; la API responde `403 auth_insufficient_scope` a un
+  `viewer` aunque manipule el DOM.
+- **Cerrar sesión**: botón **Salir** solo en `/viavalentia` → `POST
+  /__gate/logout`, que revoca la `vv_session` y borra `map_session`; vuelve a la
+  pantalla del patrón.
+- **Embebido**: `/panel/map-frame` mantiene el editor para `admin` y
+  `operator` (mismos roles que reciben `map:write`); el resto no lo ve.
+- **Sin migración, sin Tuya, sin pollers y sin cambios de contrato existente.**
+- **Verificación**: `MapSessionServiceTest`, `ViaValentiaGateTokenTest`,
+  `node tests/Unit/viavalentia-gate-roles.test.js`, BLOCK 112E2 y fase 5 de
+  `verify-f149.sh` (viewer → 403 al escribir; editor → pasa).

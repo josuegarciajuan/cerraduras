@@ -131,20 +131,27 @@ final class AuthApiKeyMiddleware implements Middleware
         }
         $request->withAttr('map_session', $claims);
 
+        // F149.5: `map:write` solo para la sesión abierta con el patrón de
+        // edición. Sin ese scope, ocultar el botón en el cliente es defensa en
+        // profundidad: la API rechaza cualquier escritura con 403.
+        $scopes = [
+            'map:read',
+            'rooms:read',
+            'switches:write',
+            'locks:open',
+            // La ficha del plano muestra la cronología de la sala; el gate de
+            // patrón ya protege esta sesión de solo lectura.
+            'audit:read',
+        ];
+        if (\App\Domain\HotelMap\MapSessionService::canEdit($claims)) {
+            $scopes[] = 'map:write';
+        }
+
         return new ApiClient(
             0,
             'MAP-VIEW',
             'MAP',
-            [
-                'map:read',
-                'map:write',
-                'rooms:read',
-                'switches:write',
-                'locks:open',
-                // La ficha del plano muestra la cronología de la sala; el
-                // gate de patrón ya protege esta sesión de solo lectura.
-                'audit:read',
-            ],
+            $scopes,
             null,
             true
         );
