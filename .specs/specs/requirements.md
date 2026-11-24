@@ -2888,7 +2888,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.1**: Elimina el host USB y sus callbacks. No incluye ni inicializa la
   librería del host USB.
 - **RF-128.2**: Lee el R35D-B por UART1 a **9600 8N1**, RX=GPIO18, TX=GPIO17,
-  DIR=GPIO7 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
+  DIR=GPIO16 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
   `Serial1` en `setup()`, después de `initVariant()`, y amplía el buffer RX para
   un JWT de ~200 bytes.
 - **RF-128.3**: La cerradura usa GPIO15 **activo-alto** y la secuencia validada
@@ -2899,7 +2899,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.5**: LEDs externos rojo GPIO1 y verde GPIO2. Por defecto rojo ON,
   verde OFF; al abrir, verde ON y rojo OFF durante 3 s y después vuelve al estado
   cerrado. El LED verde integrado (GPIO15) no se usa como indicador.
-- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO9
+- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO21
   (`INPUT_PULLUP`, LOW = pulsado). Mantenerlo al arrancar borra solo las
   credenciales WiFi y reabre el portal, como GPIO4 en el prototipo.
 - **RF-128.7**: Los códigos de diagnóstico de arranque (1 normal, 2 cuelgue SW,
@@ -2933,7 +2933,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
   del token local y ausencia de polling Tuya.
 - **RF-131.3**: Regresión completa `bash api/bin/run-tests.sh` con 0 failures.
 - **RF-131.4**: Validación física en la placa nueva: QR válido abre, QR inválido
-  no abre, LEDs correctos, identify GPIO9, heartbeat/command-queue, WiFi/TLS.
+  no abre, LEDs correctos, identify GPIO21, heartbeat/command-queue, WiFi/TLS.
 
 
 # Fase 93: Calibración, filtrado y veracidad de sensores (puerta y presencia)
@@ -3183,7 +3183,7 @@ Sin Tuya cloud, sin cuota y sin pollers. Un único flujo, sin modo experto.
 ## RF-173: Verificación física del lector RFID del R35D-B
 
 - **RF-173.1**: el diagnóstico debe leer el R35D-B por UART1 9600 8N1
-  (RX=18, TX=17, DIR=7 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
+  (RX=18, TX=17, DIR=16 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
 - **RF-173.2**: debe volcar cada trama cruda (longitud, terminador, HEX y ASCII)
   y emitir una señal `ALIVE` periódica para distinguir silencio de un monitor
   desconectado.
@@ -5890,7 +5890,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.1**: Elimina el host USB y sus callbacks. No incluye ni inicializa la
   librería del host USB.
 - **RF-128.2**: Lee el R35D-B por UART1 a **9600 8N1**, RX=GPIO18, TX=GPIO17,
-  DIR=GPIO7 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
+  DIR=GPIO16 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
   `Serial1` en `setup()`, después de `initVariant()`, y amplía el buffer RX para
   un JWT de ~200 bytes.
 - **RF-128.3**: La cerradura usa GPIO15 **activo-alto** y la secuencia validada
@@ -5901,7 +5901,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.5**: LEDs externos rojo GPIO1 y verde GPIO2. Por defecto rojo ON,
   verde OFF; al abrir, verde ON y rojo OFF durante 3 s y después vuelve al estado
   cerrado. El LED verde integrado (GPIO15) no se usa como indicador.
-- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO9
+- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO21
   (`INPUT_PULLUP`, LOW = pulsado). Mantenerlo al arrancar borra solo las
   credenciales WiFi y reabre el portal, como GPIO4 en el prototipo.
 - **RF-128.7**: Los códigos de diagnóstico de arranque (1 normal, 2 cuelgue SW,
@@ -5935,7 +5935,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
   del token local y ausencia de polling Tuya.
 - **RF-131.3**: Regresión completa `bash api/bin/run-tests.sh` con 0 failures.
 - **RF-131.4**: Validación física en la placa nueva: QR válido abre, QR inválido
-  no abre, LEDs correctos, identify GPIO9, heartbeat/command-queue, WiFi/TLS.
+  no abre, LEDs correctos, identify GPIO21, heartbeat/command-queue, WiFi/TLS.
 
 
 # Fase 93: Calibración, filtrado y veracidad de sensores (puerta y presencia)
@@ -6181,7 +6181,7 @@ Sin Tuya cloud, sin cuota y sin pollers. Un único flujo, sin modo experto.
 ## RF-173: Verificación física del lector RFID del R35D-B
 
 - **RF-173.1**: el diagnóstico debe leer el R35D-B por UART1 9600 8N1
-  (RX=18, TX=17, DIR=7 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
+  (RX=18, TX=17, DIR=16 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
 - **RF-173.2**: debe volcar cada trama cruda (longitud, terminador, HEX y ASCII)
   y emitir una señal `ALIVE` periódica para distinguir silencio de un monitor
   desconectado.
@@ -9044,7 +9044,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.1**: Elimina el host USB y sus callbacks. No incluye ni inicializa la
   librería del host USB.
 - **RF-128.2**: Lee el R35D-B por UART1 a **9600 8N1**, RX=GPIO18, TX=GPIO17,
-  DIR=GPIO7 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
+  DIR=GPIO16 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
   `Serial1` en `setup()`, después de `initVariant()`, y amplía el buffer RX para
   un JWT de ~200 bytes.
 - **RF-128.3**: La cerradura usa GPIO15 **activo-alto** y la secuencia validada
@@ -9055,7 +9055,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.5**: LEDs externos rojo GPIO1 y verde GPIO2. Por defecto rojo ON,
   verde OFF; al abrir, verde ON y rojo OFF durante 3 s y después vuelve al estado
   cerrado. El LED verde integrado (GPIO15) no se usa como indicador.
-- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO9
+- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO21
   (`INPUT_PULLUP`, LOW = pulsado). Mantenerlo al arrancar borra solo las
   credenciales WiFi y reabre el portal, como GPIO4 en el prototipo.
 - **RF-128.7**: Los códigos de diagnóstico de arranque (1 normal, 2 cuelgue SW,
@@ -9089,7 +9089,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
   del token local y ausencia de polling Tuya.
 - **RF-131.3**: Regresión completa `bash api/bin/run-tests.sh` con 0 failures.
 - **RF-131.4**: Validación física en la placa nueva: QR válido abre, QR inválido
-  no abre, LEDs correctos, identify GPIO9, heartbeat/command-queue, WiFi/TLS.
+  no abre, LEDs correctos, identify GPIO21, heartbeat/command-queue, WiFi/TLS.
 
 
 # Fase 93: Calibración, filtrado y veracidad de sensores (puerta y presencia)
@@ -9335,7 +9335,7 @@ Sin Tuya cloud, sin cuota y sin pollers. Un único flujo, sin modo experto.
 ## RF-173: Verificación física del lector RFID del R35D-B
 
 - **RF-173.1**: el diagnóstico debe leer el R35D-B por UART1 9600 8N1
-  (RX=18, TX=17, DIR=7 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
+  (RX=18, TX=17, DIR=16 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
 - **RF-173.2**: debe volcar cada trama cruda (longitud, terminador, HEX y ASCII)
   y emitir una señal `ALIVE` periódica para distinguir silencio de un monitor
   desconectado.
@@ -12042,7 +12042,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.1**: Elimina el host USB y sus callbacks. No incluye ni inicializa la
   librería del host USB.
 - **RF-128.2**: Lee el R35D-B por UART1 a **9600 8N1**, RX=GPIO18, TX=GPIO17,
-  DIR=GPIO7 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
+  DIR=GPIO16 (LOW=lectura, HIGH=escritura), texto ASCII plano + CRLF. Inicializa
   `Serial1` en `setup()`, después de `initVariant()`, y amplía el buffer RX para
   un JWT de ~200 bytes.
 - **RF-128.3**: La cerradura usa GPIO15 **activo-alto** y la secuencia validada
@@ -12053,7 +12053,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
 - **RF-128.5**: LEDs externos rojo GPIO1 y verde GPIO2. Por defecto rojo ON,
   verde OFF; al abrir, verde ON y rojo OFF durante 3 s y después vuelve al estado
   cerrado. El LED verde integrado (GPIO15) no se usa como indicador.
-- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO9
+- **RF-128.6**: El pulsador de identify y el reset de provisioning pasan a GPIO21
   (`INPUT_PULLUP`, LOW = pulsado). Mantenerlo al arrancar borra solo las
   credenciales WiFi y reabre el portal, como GPIO4 en el prototipo.
 - **RF-128.7**: Los códigos de diagnóstico de arranque (1 normal, 2 cuelgue SW,
@@ -12087,7 +12087,7 @@ definitivo partiendo del productivo y cambiando **solo** el hardware.
   del token local y ausencia de polling Tuya.
 - **RF-131.3**: Regresión completa `bash api/bin/run-tests.sh` con 0 failures.
 - **RF-131.4**: Validación física en la placa nueva: QR válido abre, QR inválido
-  no abre, LEDs correctos, identify GPIO9, heartbeat/command-queue, WiFi/TLS.
+  no abre, LEDs correctos, identify GPIO21, heartbeat/command-queue, WiFi/TLS.
 
 
 # Fase 93: Calibración, filtrado y veracidad de sensores (puerta y presencia)
@@ -12333,7 +12333,7 @@ Sin Tuya cloud, sin cuota y sin pollers. Un único flujo, sin modo experto.
 ## RF-173: Verificación física del lector RFID del R35D-B
 
 - **RF-173.1**: el diagnóstico debe leer el R35D-B por UART1 9600 8N1
-  (RX=18, TX=17, DIR=7 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
+  (RX=18, TX=17, DIR=16 en LOW), sin WiFi, sin API, sin NVS y con GPIO15 en LOW.
 - **RF-173.2**: debe volcar cada trama cruda (longitud, terminador, HEX y ASCII)
   y emitir una señal `ALIVE` periódica para distinguir silencio de un monitor
   desconectado.
@@ -15364,3 +15364,19 @@ cambios de datos ni de API: todo es presentación e interacción del cliente.
   sin endpoints ni migraciones.
 - **RF-611. Verificación acumulativa.** `api/bin/verify-f149.sh` incorpora la fase 20
   (estática, units y E2E F149.2) y la trazabilidad RF ⇄ TSK de F149.2 pasa.
+
+# Fase 151 — Pinout definitivo de la base R35D-B
+
+- **RF-612. Dirección del lector en GPIO16.** El firmware configura la dirección
+  del R35D-B en GPIO16, LOW = lectura y HIGH = escritura, y la deja en LOW como
+  salida desde el inicio de `setup()`, antes de Serial y WiFi.
+- **RF-613. Pulsador en GPIO21.** El pulsador de identify y reset de
+  provisioning pasa a GPIO21 con `INPUT_PULLUP` (LOW = pulsado). La polaridad
+  se confirma en banco antes del despliegue.
+- **RF-614. Pines sin cambios.** LED rojo GPIO1, LED verde GPIO2, UART1 RX
+  GPIO18 / TX GPIO17 y cerradura GPIO15 activo-alto conservan su comportamiento.
+- **RF-615. Nueva versión sin flasheo.** `CERRADURA` declara `2.9-ota` e `IMAN`
+  `2.7-ota`. No se flashea ningún ESP ni se publica release OTA en este cambio.
+- **RF-616. Sincronización y verificación.** Las variantes, sus copias canónicas,
+  el mapa de pines y las pruebas estáticas quedan alineados; la compilación con
+  `esp32:esp32:esp32s3usbotg` es obligatoria antes de publicar.

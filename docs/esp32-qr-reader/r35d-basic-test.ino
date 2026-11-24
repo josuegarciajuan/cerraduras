@@ -4,7 +4,7 @@
  * Hardware:
  *   - ESP32-S3-USB-OTG (placa completa, puerto COM/CH343).
  *   - Lector R35D-B por RS-485: UART1 RX=GPIO18, TX=GPIO17,
- *     dirección GPIO7 (LOW=lectura, HIGH=escritura), 9600 8N1.
+ *     dirección GPIO16 (LOW=lectura, HIGH=escritura), 9600 8N1.
  *   - Relé/cerradura: GPIO15, activo-alto.
  *   - LEDs externos: GPIO1 rojo, GPIO2 verde.
  *
@@ -30,7 +30,7 @@ static const uint32_t R35D_BAUD = 9600;
 static const uint32_t R35D_CONFIG = SERIAL_8N1;
 static const int PIN_RX = 18;
 static const int PIN_TX = 17;
-static const int PIN_DIR = 7;
+static const int PIN_DIR = 16;
 static const int PIN_LOCK = 15;
 static const int PIN_LED_RED = 1;
 static const int PIN_LED_GREEN = 2;

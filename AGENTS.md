@@ -283,13 +283,14 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F143 Ocupaciones físicas por habitación** | **`RoomOccupationStatusTest`/`OccupationParticipantResolverTest`/`RoomOccupationContractTest` + BLOCK 110** | **Implementado: modelo de episodios físicos, participantes múltiples, correlación exacta de vídeos, drawer por habitación con expansión inline y filtros; migración 0159 aplicada** |
 | **F142.2 Barrera de alcance en STANDARD** | **`RadarOperationalRangeDecisionTest`/`StandardOccupancyEngineTest` + units radar F142.1** | **Implementado: la barrera F130 se aplica también en habitaciones `STANDARD`; `PRESENT` fuera de alcance ⇒ `ABSENT` operativo y Radar Studio lo publica; sala 201 con consistencia en `enforce`; prueba física pendiente** |
 | **F142.1 Huella canónica y consistencia DP1/DP9** | **`RadarConfigurationFingerprintTest`/`RadarStateMigrationTest`/`RadarDistanceConsistencyPolicyTest`/`RadarDistanceConsistencyControlTest`/`RadarDistanceConsistencyContractTest` + bloque F142.1** | **Implementado y desplegado en `shadow`: huella SHA-256 única, snapshot v3 con migración SHA-1, `settings` antes de `distance`, política `off/shadow/enforce` acotada a allowlist; contradicción ⇒ `UNKNOWN`, nunca `ABSENT`; regresión 1796/6/15 (6 fallos ambientales por timing de workers) y prueba física pendientes** |
-| **F144 Pack grabado en firmware** | **`FirmwarePackDeclarationTest` + `EspVariantTest`/`FirmwareOtaTest`** | **Implementado: `INSTALLATION_PACK` obligatorio, AP `Cerraduras-<PACK>-<chip>`, anuncio/heartbeat con pack, claim protegido; `CERRADURA 2.8-ota`; prueba física del ESP de HOTEL1 pendiente** |
+| **F144 Pack grabado en firmware** | **`FirmwarePackDeclarationTest` + `EspVariantTest`/`FirmwareOtaTest`** | **Implementado: `INSTALLATION_PACK` obligatorio, AP `Cerraduras-<PACK>-<chip>`, anuncio/heartbeat con pack, claim protegido; `CERRADURA 2.9-ota`; prueba física del ESP de HOTEL1 pendiente** |
 | **F142.3 Autoridad de la DP9 sobre el buffer DP1** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: el WZ-M100 declara `authority: absent`; contradicción sostenida con mediana de ecos fuera ⇒ presencia = `ABSENT` operativo; el resto de modelos conserva `UNKNOWN`; banner «DETECTA FUERA DE ZONA»; sin migración ni Tuya** |
 | **F142.4 Veredicto único de zona calibrada** | **`RadarDp9AuthorityTest` + `radar-scope.test.js` + bloque F142.3** | **Implementado: 3 DP9 frescas deciden por mediana estricta; distancia visible exterior nunca muestra «TE DETECTA»; croquis y banner comparten veredicto; gracia interior y caducidad protegidas; sin migración ni Tuya** |
 | **F145 Sensores por pack HOTEL1/2/3 (puerta y presencia)** | **`DoorSensorProvisioningTest` + `PresenceProvisioningTest` + `DeviceIntegrationStatusTest`** | **Implementado: `bin/provision-door.php` (alta/movimiento con dry-run y `--move`), `bin/radar-provision.php` (`--move`/`--friendly`, herencia de `mqtt_profile`, `transport` en el alta), `publish-request.js` (permit_join/rename confirmados), estado de integración por canal MQTT y cuarentena reciente, runner con sala de radar dinámica. Puertas: HOTEL1 `0x983268fffe99107b` (movido), HOTEL2 `0x403802fffe02f33d`, HOTEL3 `0xc09b9efffef2e5f1`. Radares `wz-m100`: HOTEL1 `0xa4c1388a2b7269af` (movido desde DEVELOPMENTROOM), HOTEL2 `0xa4c1389fb9b6362c`, HOTEL3 `0xa4c138a8ac9af583`, los tres en la antena de oficina con perfil `dev`. Polaridad de puerta y calibración de radar pendientes en `/sensores` tras el montaje** |
 | **F147 Servidores y antenas Zigbee + vinculación de packs** | **units F147 + BLOCK 111** | **Implementado: `zigbee_servers`/`zigbee_antennas`, `device_packs.antenna_id` + `pending_antenna_id` + `antenna_state`, `devices.antenna_id` y transferencias por dispositivo; seed de `hotel`/`hotel-1` (prod, coordinador `0xf044d3fffe487a3c`) y `oficina`/`oficina-1` (dev, `0xf044d3fffe47dae4`); asignación PACK_ZIGBEE→hotel-1 y HOTEL1/2/3/DEVELOPMENT→oficina-1; `zigbee-antenna-seed/sync`, `zigbee-pack-status`, `zigbee-pack-transfer`; modal «Cambiar de antena» con aviso, progreso, parcial y reintento solo de faltantes; health y estado de integración por antena; mapa v2 vacío; sin Tuya ni pollers** |
 | **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
 | **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
+| **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código y compilación): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; sin flashear ningún ESP todavía** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -500,9 +501,9 @@ hasta el momento (regresión completa). Debe ejecutarse:
   `scanner-relay-prod-12v-robusto-lowpower.ino` (no reescrito desde cero). Copia
   lista para abrir en Arduino IDE: `firmware/scanner-relay-prod-r35d/` (idéntica,
   verificada por el unit).
-- **Hardware**: lector R35D-B por UART1 9600 8N1 (RX=18, TX=17, DIR=7 LOW=lectura,
+- **Hardware**: lector R35D-B por UART1 9600 8N1 (RX=18, TX=17, DIR=16 LOW=lectura,
   ASCII+CRLF, no MODBUS); cerradura GPIO15 activo-alto; LEDs rojo GPIO1 / verde GPIO2;
-  pulsador GPIO9; sin host USB.
+  pulsador GPIO21; sin host USB.
 - **Cerradura**: secuencia del proveedor (250 ms + 125×(1/1) + 30×(5/5), LOW final) en
   una tarea FreeRTOS dedicada, no bloqueante. Solo tras HTTP 200.
 - **Producción conservada**: WiFiManager/NVS, wipe por build, `device-cred`, TLS/CA, NTP,
@@ -2275,7 +2276,7 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
   la API responde `409 declared_pack_mismatch` salvo
   `confirm_pack_mismatch=true`; ambos valores quedan auditados.
 - **Migración**: `0161_firmware_declared_pack.sql` (4 columnas aditivas).
-- **Versiones**: `CERRADURA 2.8-ota`; `IMAN` conserva `2.6-ota`. PROTO2 no se
+- **Versiones**: `CERRADURA 2.9-ota`; `IMAN` 2.7-ota. PROTO2 no se
   toca.
 - **Verificación**: `FirmwarePackDeclarationTest`, `EspVariantTest`,
   `FirmwareOtaTest`, `F116RemoteOpenTest` y compilación real con
@@ -2429,3 +2430,24 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Sin migración, sin endpoints, sin Tuya y sin polling.** Verificación: fase 20 de
   `verify-f149.sh`, `tools/spec-trace-check.sh F149.2`, units `interaction`/`rig-policy`
   y `tools/map3d-e2e/plan-interaction.spec.js`.
+
+### F151 — Pinout definitivo de la base R35D-B
+
+- **Motivo**: el desarrollador de hardware fijó los pines definitivos y dos no
+  coincidían con el firmware: la dirección del lector pasa de GPIO7 a **GPIO16**
+  y el pulsador de GPIO9 a **GPIO21**. LED rojo GPIO1, LED verde GPIO2, UART1
+  RX GPIO18 / TX GPIO17 y cerradura GPIO15 activo-alto no cambian.
+- **Arranque**: `R35D_DIR_PIN` se configura como salida LOW al inicio de
+  `setup()`, antes de Serial/WiFi, para que el transceptor quede en lectura y
+  no flote.
+- **Pulsador**: se mantiene `INPUT_PULLUP` (LOW = pulsado). Pendiente de
+  confirmar en banco que GPIO21 cierra a GND; si no, invertir la lectura.
+- **Versiones**: `CERRADURA 2.9-ota` e `IMAN 2.7-ota`. **No se ha flasheado
+  ningún ESP ni publicado release OTA**; el despliegue será controlado.
+- **Sincronizado**: `firmware/{esp-cerradura,esp-iman,scanner-relay-prod-r35d,r35d-tag-probe}`
+  y sus copias canónicas en `docs/esp32-qr-reader/`, más `r35d-basic-test.ino`,
+  el mapa de pines y las pruebas estáticas.
+- **Sin Tuya, sin migración y sin cambios de contrato HTTP.**
+- **Verificación**: `R35dProductionSketchTest`, `R35dTagProbeSketchTest`,
+  `FirmwareOtaTest`, `FirmwarePackDeclarationTest`, `EspVariantTest`,
+  `F116RemoteOpenTest` y compilación con `esp32:esp32:esp32s3usbotg`.

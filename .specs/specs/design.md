@@ -6006,7 +6006,7 @@ independiente**.
 > (GM65 por USB Host, relé GPIO16, pulsador GPIO4) y **no debe flashearse en la base
 > nueva**. El firmware productivo de la base nueva es
 > [`scanner-relay-prod-r35d.ino`](../../docs/esp32-qr-reader/scanner-relay-prod-r35d.ino)
-> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO9).
+> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO21).
 
 La base nueva usa **ESP32-S3-USB-OTG** y un lector **R35D-B por RS-485**. El pinout
 definitivo y las notas eléctricas están en
@@ -6026,7 +6026,7 @@ Detalles de diseño:
 
 - R35D-B a **9600** (QR `R_CMD_BAUD_9600`), formato confirmado **8N1**.
 - Salida del lector confirmada: **texto ASCII plano + CRLF**; **no es MODBUS**.
-- Lectura validada: GPIO7 LOW y UART1 RX18/TX17. El lector transmite solo tras
+- Lectura validada: GPIO16 LOW y UART1 RX18/TX17. El lector transmite solo tras
   el escaneo; no se envían comandos en operación normal.
 - El variant `esp32s3usbotg` usa GPIO17 (`LIMIT_EN`) y GPIO18 (`USB_HOST_EN`) para
   el host USB y los pone LOW en `initVariant()`. En esta base hay que inicializar
@@ -6049,7 +6049,7 @@ Detalles de diseño:
 - La UART1 se inicializa en `setup()` (después de `initVariant()`) con
   `Serial1.begin(9600, SERIAL_8N1, 18, 17)` y `Serial1.setRxBufferSize(1024)`
   para absorber un JWT de ~200 B mientras `loop()` está en TLS.
-- GPIO7 (DIR) queda en **LOW** en operación normal. No se envían comandos al
+- GPIO16 (DIR) queda en **LOW** en operación normal. No se envían comandos al
   lector: solo se lee. El formato es ASCII imprimible + CRLF; no es MODBUS.
 - El parser cierra la trama con `\n` o por silencio (`R35D_GAP_MS=120`). Recorta
   CR/LF/espacios y un NUL residual de arranque. Rechaza bytes no imprimibles y
@@ -6078,7 +6078,7 @@ Detalles de diseño:
   la cerradura y se ignora como indicador.
 - El diagnóstico de arranque (1/2/3) parpadea el **rojo** y restaura rojo fijo.
   La conexión WiFi no enciende el verde.
-- `IDENTIFY_PIN=9` con `INPUT_PULLUP`: identify en runtime y factory reset de
+- `IDENTIFY_PIN=21` con `INPUT_PULLUP`: identify en runtime y factory reset de
   WiFi si se mantiene al arrancar.
 
 ### A.1.4 Producción conservada
@@ -6097,7 +6097,7 @@ Detalles de diseño:
 - Unit estático: `php api/tests/Unit/R35dProductionSketchTest.php`.
 - Regresión: `cd api && bash bin/run-tests.sh`.
 - Prueba física pendiente del operador: QR válido abre; QR inválido no abre;
-  LEDs rojo/verde correctos; identify GPIO9; heartbeat/command-queue; WiFi/TLS.
+  LEDs rojo/verde correctos; identify GPIO21; heartbeat/command-queue; WiFi/TLS.
   Monitor 115200 con DTR/RTS off.
 
 
@@ -6326,7 +6326,7 @@ de diagnóstico, no el firmware productivo:
 
 - `docs/esp32-qr-reader/r35d-tag-probe.ino` (canónico) y
   `firmware/r35d-tag-probe/` (copia para Arduino IDE).
-- UART1 9600 8N1, RX=18/TX=17, DIR=7 en LOW; GPIO15 en LOW y sin cambios.
+- UART1 9600 8N1, RX=18/TX=17, DIR=16 en LOW; GPIO15 en LOW y sin cambios.
 - Sin WiFi, HTTP, NVS ni validación de API. Vuelca `HEX`/`ASCII` y `ALIVE`.
 - Antes de flashear se respalda la flash completa; la restauración preferente
   es reescribir ese respaldo para conservar WiFi/NVS y el marcador de build.
@@ -6357,7 +6357,7 @@ declara el sketch, separado del subtipo configurado.
 - `docs/esp32-qr-reader/esp-iman.ino` + `firmware/esp-iman/` parten de esa
   base y sustituyen la secuencia de cerradura por el controlador del imán.
 - ESP-imán conserva WiFi/NVS al cambiar el build; el reset de provisioning
-  sigue disponible manteniendo GPIO9 al arrancar.
+  sigue disponible manteniendo GPIO21 al arrancar.
 - El QR, la credencial individual, TLS, heartbeat, command-queue, identify y
   announce se conservan.
 
@@ -12118,7 +12118,7 @@ independiente**.
 > (GM65 por USB Host, relé GPIO16, pulsador GPIO4) y **no debe flashearse en la base
 > nueva**. El firmware productivo de la base nueva es
 > [`scanner-relay-prod-r35d.ino`](../../docs/esp32-qr-reader/scanner-relay-prod-r35d.ino)
-> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO9).
+> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO21).
 
 La base nueva usa **ESP32-S3-USB-OTG** y un lector **R35D-B por RS-485**. El pinout
 definitivo y las notas eléctricas están en
@@ -12138,7 +12138,7 @@ Detalles de diseño:
 
 - R35D-B a **9600** (QR `R_CMD_BAUD_9600`), formato confirmado **8N1**.
 - Salida del lector confirmada: **texto ASCII plano + CRLF**; **no es MODBUS**.
-- Lectura validada: GPIO7 LOW y UART1 RX18/TX17. El lector transmite solo tras
+- Lectura validada: GPIO16 LOW y UART1 RX18/TX17. El lector transmite solo tras
   el escaneo; no se envían comandos en operación normal.
 - El variant `esp32s3usbotg` usa GPIO17 (`LIMIT_EN`) y GPIO18 (`USB_HOST_EN`) para
   el host USB y los pone LOW en `initVariant()`. En esta base hay que inicializar
@@ -12161,7 +12161,7 @@ Detalles de diseño:
 - La UART1 se inicializa en `setup()` (después de `initVariant()`) con
   `Serial1.begin(9600, SERIAL_8N1, 18, 17)` y `Serial1.setRxBufferSize(1024)`
   para absorber un JWT de ~200 B mientras `loop()` está en TLS.
-- GPIO7 (DIR) queda en **LOW** en operación normal. No se envían comandos al
+- GPIO16 (DIR) queda en **LOW** en operación normal. No se envían comandos al
   lector: solo se lee. El formato es ASCII imprimible + CRLF; no es MODBUS.
 - El parser cierra la trama con `\n` o por silencio (`R35D_GAP_MS=120`). Recorta
   CR/LF/espacios y un NUL residual de arranque. Rechaza bytes no imprimibles y
@@ -12190,7 +12190,7 @@ Detalles de diseño:
   la cerradura y se ignora como indicador.
 - El diagnóstico de arranque (1/2/3) parpadea el **rojo** y restaura rojo fijo.
   La conexión WiFi no enciende el verde.
-- `IDENTIFY_PIN=9` con `INPUT_PULLUP`: identify en runtime y factory reset de
+- `IDENTIFY_PIN=21` con `INPUT_PULLUP`: identify en runtime y factory reset de
   WiFi si se mantiene al arrancar.
 
 ### A.1.4 Producción conservada
@@ -12209,7 +12209,7 @@ Detalles de diseño:
 - Unit estático: `php api/tests/Unit/R35dProductionSketchTest.php`.
 - Regresión: `cd api && bash bin/run-tests.sh`.
 - Prueba física pendiente del operador: QR válido abre; QR inválido no abre;
-  LEDs rojo/verde correctos; identify GPIO9; heartbeat/command-queue; WiFi/TLS.
+  LEDs rojo/verde correctos; identify GPIO21; heartbeat/command-queue; WiFi/TLS.
   Monitor 115200 con DTR/RTS off.
 
 
@@ -12438,7 +12438,7 @@ de diagnóstico, no el firmware productivo:
 
 - `docs/esp32-qr-reader/r35d-tag-probe.ino` (canónico) y
   `firmware/r35d-tag-probe/` (copia para Arduino IDE).
-- UART1 9600 8N1, RX=18/TX=17, DIR=7 en LOW; GPIO15 en LOW y sin cambios.
+- UART1 9600 8N1, RX=18/TX=17, DIR=16 en LOW; GPIO15 en LOW y sin cambios.
 - Sin WiFi, HTTP, NVS ni validación de API. Vuelca `HEX`/`ASCII` y `ALIVE`.
 - Antes de flashear se respalda la flash completa; la restauración preferente
   es reescribir ese respaldo para conservar WiFi/NVS y el marcador de build.
@@ -12469,7 +12469,7 @@ declara el sketch, separado del subtipo configurado.
 - `docs/esp32-qr-reader/esp-iman.ino` + `firmware/esp-iman/` parten de esa
   base y sustituyen la secuencia de cerradura por el controlador del imán.
 - ESP-imán conserva WiFi/NVS al cambiar el build; el reset de provisioning
-  sigue disponible manteniendo GPIO9 al arrancar.
+  sigue disponible manteniendo GPIO21 al arrancar.
 - El QR, la credencial individual, TLS, heartbeat, command-queue, identify y
   announce se conservan.
 
@@ -18432,7 +18432,7 @@ independiente**.
 > (GM65 por USB Host, relé GPIO16, pulsador GPIO4) y **no debe flashearse en la base
 > nueva**. El firmware productivo de la base nueva es
 > [`scanner-relay-prod-r35d.ino`](../../docs/esp32-qr-reader/scanner-relay-prod-r35d.ino)
-> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO9).
+> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO21).
 
 La base nueva usa **ESP32-S3-USB-OTG** y un lector **R35D-B por RS-485**. El pinout
 definitivo y las notas eléctricas están en
@@ -18452,7 +18452,7 @@ Detalles de diseño:
 
 - R35D-B a **9600** (QR `R_CMD_BAUD_9600`), formato confirmado **8N1**.
 - Salida del lector confirmada: **texto ASCII plano + CRLF**; **no es MODBUS**.
-- Lectura validada: GPIO7 LOW y UART1 RX18/TX17. El lector transmite solo tras
+- Lectura validada: GPIO16 LOW y UART1 RX18/TX17. El lector transmite solo tras
   el escaneo; no se envían comandos en operación normal.
 - El variant `esp32s3usbotg` usa GPIO17 (`LIMIT_EN`) y GPIO18 (`USB_HOST_EN`) para
   el host USB y los pone LOW en `initVariant()`. En esta base hay que inicializar
@@ -18475,7 +18475,7 @@ Detalles de diseño:
 - La UART1 se inicializa en `setup()` (después de `initVariant()`) con
   `Serial1.begin(9600, SERIAL_8N1, 18, 17)` y `Serial1.setRxBufferSize(1024)`
   para absorber un JWT de ~200 B mientras `loop()` está en TLS.
-- GPIO7 (DIR) queda en **LOW** en operación normal. No se envían comandos al
+- GPIO16 (DIR) queda en **LOW** en operación normal. No se envían comandos al
   lector: solo se lee. El formato es ASCII imprimible + CRLF; no es MODBUS.
 - El parser cierra la trama con `\n` o por silencio (`R35D_GAP_MS=120`). Recorta
   CR/LF/espacios y un NUL residual de arranque. Rechaza bytes no imprimibles y
@@ -18504,7 +18504,7 @@ Detalles de diseño:
   la cerradura y se ignora como indicador.
 - El diagnóstico de arranque (1/2/3) parpadea el **rojo** y restaura rojo fijo.
   La conexión WiFi no enciende el verde.
-- `IDENTIFY_PIN=9` con `INPUT_PULLUP`: identify en runtime y factory reset de
+- `IDENTIFY_PIN=21` con `INPUT_PULLUP`: identify en runtime y factory reset de
   WiFi si se mantiene al arrancar.
 
 ### A.1.4 Producción conservada
@@ -18523,7 +18523,7 @@ Detalles de diseño:
 - Unit estático: `php api/tests/Unit/R35dProductionSketchTest.php`.
 - Regresión: `cd api && bash bin/run-tests.sh`.
 - Prueba física pendiente del operador: QR válido abre; QR inválido no abre;
-  LEDs rojo/verde correctos; identify GPIO9; heartbeat/command-queue; WiFi/TLS.
+  LEDs rojo/verde correctos; identify GPIO21; heartbeat/command-queue; WiFi/TLS.
   Monitor 115200 con DTR/RTS off.
 
 
@@ -18752,7 +18752,7 @@ de diagnóstico, no el firmware productivo:
 
 - `docs/esp32-qr-reader/r35d-tag-probe.ino` (canónico) y
   `firmware/r35d-tag-probe/` (copia para Arduino IDE).
-- UART1 9600 8N1, RX=18/TX=17, DIR=7 en LOW; GPIO15 en LOW y sin cambios.
+- UART1 9600 8N1, RX=18/TX=17, DIR=16 en LOW; GPIO15 en LOW y sin cambios.
 - Sin WiFi, HTTP, NVS ni validación de API. Vuelca `HEX`/`ASCII` y `ALIVE`.
 - Antes de flashear se respalda la flash completa; la restauración preferente
   es reescribir ese respaldo para conservar WiFi/NVS y el marcador de build.
@@ -18783,7 +18783,7 @@ declara el sketch, separado del subtipo configurado.
 - `docs/esp32-qr-reader/esp-iman.ino` + `firmware/esp-iman/` parten de esa
   base y sustituyen la secuencia de cerradura por el controlador del imán.
 - ESP-imán conserva WiFi/NVS al cambiar el build; el reset de provisioning
-  sigue disponible manteniendo GPIO9 al arrancar.
+  sigue disponible manteniendo GPIO21 al arrancar.
 - El QR, la credencial individual, TLS, heartbeat, command-queue, identify y
   announce se conservan.
 
@@ -24544,7 +24544,7 @@ independiente**.
 > (GM65 por USB Host, relé GPIO16, pulsador GPIO4) y **no debe flashearse en la base
 > nueva**. El firmware productivo de la base nueva es
 > [`scanner-relay-prod-r35d.ino`](../../docs/esp32-qr-reader/scanner-relay-prod-r35d.ino)
-> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO9).
+> (R35D-B por RS-485, GPIO15 activo-alto, LEDs GPIO1/2, pulsador GPIO21).
 
 La base nueva usa **ESP32-S3-USB-OTG** y un lector **R35D-B por RS-485**. El pinout
 definitivo y las notas eléctricas están en
@@ -24564,7 +24564,7 @@ Detalles de diseño:
 
 - R35D-B a **9600** (QR `R_CMD_BAUD_9600`), formato confirmado **8N1**.
 - Salida del lector confirmada: **texto ASCII plano + CRLF**; **no es MODBUS**.
-- Lectura validada: GPIO7 LOW y UART1 RX18/TX17. El lector transmite solo tras
+- Lectura validada: GPIO16 LOW y UART1 RX18/TX17. El lector transmite solo tras
   el escaneo; no se envían comandos en operación normal.
 - El variant `esp32s3usbotg` usa GPIO17 (`LIMIT_EN`) y GPIO18 (`USB_HOST_EN`) para
   el host USB y los pone LOW en `initVariant()`. En esta base hay que inicializar
@@ -24587,7 +24587,7 @@ Detalles de diseño:
 - La UART1 se inicializa en `setup()` (después de `initVariant()`) con
   `Serial1.begin(9600, SERIAL_8N1, 18, 17)` y `Serial1.setRxBufferSize(1024)`
   para absorber un JWT de ~200 B mientras `loop()` está en TLS.
-- GPIO7 (DIR) queda en **LOW** en operación normal. No se envían comandos al
+- GPIO16 (DIR) queda en **LOW** en operación normal. No se envían comandos al
   lector: solo se lee. El formato es ASCII imprimible + CRLF; no es MODBUS.
 - El parser cierra la trama con `\n` o por silencio (`R35D_GAP_MS=120`). Recorta
   CR/LF/espacios y un NUL residual de arranque. Rechaza bytes no imprimibles y
@@ -24616,7 +24616,7 @@ Detalles de diseño:
   la cerradura y se ignora como indicador.
 - El diagnóstico de arranque (1/2/3) parpadea el **rojo** y restaura rojo fijo.
   La conexión WiFi no enciende el verde.
-- `IDENTIFY_PIN=9` con `INPUT_PULLUP`: identify en runtime y factory reset de
+- `IDENTIFY_PIN=21` con `INPUT_PULLUP`: identify en runtime y factory reset de
   WiFi si se mantiene al arrancar.
 
 ### A.1.4 Producción conservada
@@ -24635,7 +24635,7 @@ Detalles de diseño:
 - Unit estático: `php api/tests/Unit/R35dProductionSketchTest.php`.
 - Regresión: `cd api && bash bin/run-tests.sh`.
 - Prueba física pendiente del operador: QR válido abre; QR inválido no abre;
-  LEDs rojo/verde correctos; identify GPIO9; heartbeat/command-queue; WiFi/TLS.
+  LEDs rojo/verde correctos; identify GPIO21; heartbeat/command-queue; WiFi/TLS.
   Monitor 115200 con DTR/RTS off.
 
 
@@ -24864,7 +24864,7 @@ de diagnóstico, no el firmware productivo:
 
 - `docs/esp32-qr-reader/r35d-tag-probe.ino` (canónico) y
   `firmware/r35d-tag-probe/` (copia para Arduino IDE).
-- UART1 9600 8N1, RX=18/TX=17, DIR=7 en LOW; GPIO15 en LOW y sin cambios.
+- UART1 9600 8N1, RX=18/TX=17, DIR=16 en LOW; GPIO15 en LOW y sin cambios.
 - Sin WiFi, HTTP, NVS ni validación de API. Vuelca `HEX`/`ASCII` y `ALIVE`.
 - Antes de flashear se respalda la flash completa; la restauración preferente
   es reescribir ese respaldo para conservar WiFi/NVS y el marcador de build.
@@ -24895,7 +24895,7 @@ declara el sketch, separado del subtipo configurado.
 - `docs/esp32-qr-reader/esp-iman.ino` + `firmware/esp-iman/` parten de esa
   base y sustituyen la secuencia de cerradura por el controlador del imán.
 - ESP-imán conserva WiFi/NVS al cambiar el build; el reset de provisioning
-  sigue disponible manteniendo GPIO9 al arrancar.
+  sigue disponible manteniendo GPIO21 al arrancar.
 - El QR, la credencial individual, TLS, heartbeat, command-queue, identify y
   announce se conservan.
 
@@ -28141,8 +28141,7 @@ Las tramas cacheadas mantienen el sensor vivo sin escribir en BD.
 (`#error` si falta). `flash-variant.sh --pack=HOTEL1` la inyecta con
 `--build-property build.extra_flags=-DINSTALLATION_PACK=\"HOTEL1\"`; el script
 valida formato y que el binario contenga el pack antes de flashear. La versión
-de `CERRADURA` sube a `2.8-ota`; `IMAN` conserva `2.6-ota` hasta su propia
-release.
+de `CERRADURA` sube a `2.9-ota`; `IMAN` sube a `2.7-ota` (pinout F151).
 
 El sketch construye el SSID del portal como
 `Cerraduras-<PACK>-<chipId>` con truncado a 32 caracteres y lo usa tanto en
@@ -28496,3 +28495,26 @@ endpoints, sin datos nuevos.
   ≤900 px la escena va sin margen ni radio y la cabecera queda en 60 px (54 px en ≤560).
 - **Verificación.** Fase 20 de `api/bin/verify-f149.sh` y suite
   `tools/map3d-e2e/plan-interaction.spec.js`.
+
+## F151 — Pinout definitivo de la base R35D-B
+
+- **Cambio**: `R35D_DIR_PIN` 7 → **16** e `IDENTIFY_PIN` 9 → **21**. El resto
+  del pinout no cambia: LED rojo 1, LED verde 2, UART1 RX 18 / TX 17 y
+  cerradura 15 activo-alto.
+- **Arranque**: al entrar en `setup()` se ejecuta
+  `pinMode(R35D_DIR_PIN, OUTPUT)` + `digitalWrite(R35D_DIR_PIN, LOW)` antes de
+  `Serial.begin()` y de WiFi, de modo que el transceptor queda en lectura y no
+  flota durante el arranque ni el provisioning.
+- **Conflicto del variant**: `esp32s3usbotg` usa GPIO17/18 para el host USB;
+  el firmware no habilita el host y vuelve a inicializar UART1 después de
+  `initVariant()`. GPIO16 y GPIO21 no están reservados por el variant.
+- **Pulsador**: se conserva `INPUT_PULLUP` y la lógica LOW = pulsado. Si la
+  placa definitiva entrega HIGH al pulsar, se invertirá la lectura; no se
+  cambia a ciegas.
+- **Versiones**: `CERRADURA 2.9-ota`, `IMAN 2.7-ota`. Sin release OTA ni
+  flasheo en este cambio.
+- **Sincronización**: `firmware/` y `docs/esp32-qr-reader/` deben quedar
+  idénticos (hash) y las pruebas estáticas fijan los pines nuevos.
+- **Verificación**: compilación `esp32:esp32:esp32s3usbotg` y units
+  `R35dProductionSketchTest`, `R35dTagProbeSketchTest`, `FirmwareOtaTest`,
+  `FirmwarePackDeclarationTest`, `EspVariantTest` y `F116RemoteOpenTest`.
