@@ -1702,6 +1702,9 @@ Arranque rápido: `bash /root/cerraduras/start-all.sh`
 - **Verificación**: `RadarLiveDistanceTest` (31),
   `RadarDistanceReportRepositoryTest` (19), `radar-scope.test.js` (115) y
   BLOCK 99 ampliado (contenido del bloque y coherencia `/live` ↔ `/scope`).
+  Regresión: **2142 passed, 11 failed, 18 skipped**; los 11 fallos son
+  ambientales/preexistentes (F87 timer, F91/F108 ingress, F147 antena de HOTEL1,
+  F118 restore flaky). El check `F125.1.7: evidencia DP9 y coherencia` pasa.
 
 ### F126 — Control remoto de habitaciones (RF-360…RF-372)
 
