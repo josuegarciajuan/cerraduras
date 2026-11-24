@@ -291,6 +291,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
 | **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
 | **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código, compilación y OTA): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; OTA verificado en HOTEL1 (`4423d19fc114`, 2026-11-24); resto de packs sin tocar** |
+| **F153 Verdad del cambio de antena y coherencia de dispositivos** | **`ZigbeeAntennaConsistencyTest`/`ZigbeePackTransferEnginePlannerTest`/`ZigbeeTransferEngineContractTest` + BLOCK 114** | **Implementado: verificación por datos reales, `LOST`/`DEGRADED`/`PENDING_VERIFICATION`, limpieza de origen confirmada, reverificación a 20/60/180 s, coherencia BD↔antena (CLI/endpoint/health) y freno de cambios seguidos; migración 0168** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -2623,3 +2624,32 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   se regeneraron y se comprobaron con el mismo formato que envía el lienzo.
 - **Sin cambios de contrato**: la API y la página no se tocan; solo el
   configurador del gate y su documentación.
+
+### F153 — Verdad del cambio de antena y coherencia de dispositivos (RF-606…RF-618)
+
+- **Motivo**: el 2026-11-24 el sensor de puerta de HOTEL1 se marcó `VERIFIED`
+  con un `device_announce` y la transferencia terminó `COMPLETED`; 12 s después
+  el sensor salió de la red (`device_leave`). El panel, la BD y el health
+  siguieron diciendo que todo estaba bien, y `/sensores` se quedó esperando.
+- **Verificación**: `deviceSeenSince()` (unión/anuncio = verificado) se sustituye
+  por `deviceLiveSince()` (`devices.last_seen_at` posterior a la adopción).
+  Además se exige estar en `bridge/devices` con entrevista completada.
+- **Estados**: `LISTED` (estructural), `AWAITING_PHYSICAL` (sensores que duermen:
+  abrir y cerrar), `VERIFIED_LIVE` (datos reales), `UNVERIFIED`, `LOST`
+  (`device_leave` o ya no está en la antena).
+- **Cierre**: `COMPLETED` solo si todos están `VERIFIED_LIVE`;
+  `PENDING_VERIFICATION` hasta 180 s y después `PARTIAL`. Un `LOST` deja la
+  transferencia `DEGRADED` y el pack `PARTIAL`.
+- **Reverificación**: `recheck()` relee la antena a los 20/60/180 s
+  (`recheck_at`/`recheck_count`) desde el worker existente de transferencias.
+  Un dispositivo que desaparece genera `device_lost`/`device_vanished`.
+- **Limpieza del origen**: `DONE` solo si la antena de origen ya no lista el
+  IEEE; si no, `UNCONFIRMED` (se reintenta, no cuenta como limpio).
+- **Coherencia**: `ZigbeeAntennaConsistency` compara BD ↔ `bridge/devices` ↔
+  `device_leave`; caché de 60 s en `api/run/zigbee-consistency/`, CLI
+  `bin/zigbee-consistency.php`, `GET /api/v1/zigbee/antennas/consistency`,
+  `zigbee-pack-status --probe` y `health/deep` (`checks.zigbee.consistency`).
+- **Freno**: otro cambio de antena del mismo pack en menos de 5 minutos responde
+  `409 recent_transfer` salvo `confirm_recent`.
+- **Migración** `0168_zigbee_transfer_truth.sql` (aditiva).
+- **Verificación**: units F153 + BLOCK 114 del runner. Sin Tuya y sin pollers.

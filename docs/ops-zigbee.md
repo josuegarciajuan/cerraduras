@@ -696,3 +696,48 @@ ssh -i /root/.ssh/id_ed25519_cerraduras -p 2222 lock@127.0.0.1 \
 Debe aparecer `Loaded external converter 'wz-m100-evidence.js'.` y
 `Loaded external converter 'zy-m100-distance-evidence.js'.` Tras el reinicio,
 `health/deep` debe seguir con `prod: ok` y los dispositivos de PROTO2 intactos.
+
+## Comprobar que un dispositivo sigue realmente en su antena (F153)
+
+`bridge/devices` es la verdad de lo que la antena tiene ahora; la base de datos
+es lo que el sistema cree. Cuando no coinciden, el panel miente.
+
+```bash
+# Caché (la refresca el worker de transferencias cada 60 s)
+php api/bin/zigbee-consistency.php
+
+# Lectura en vivo del broker
+php api/bin/zigbee-consistency.php --probe
+
+# Una antena y en JSON
+php api/bin/zigbee-consistency.php --antenna=oficina-2 --probe --json
+
+# Estado por pack (incluye coherencia por dispositivo)
+php api/bin/zigbee-pack-status.php --all --probe
+```
+
+Estados: `OK`, `MISSING_IN_ANTENNA` (la BD lo asigna y la antena no lo lista),
+`LEFT_NETWORK` (hay `device_leave` posterior a su última actividad),
+`INTERVIEW_INCOMPLETE`, `UNSUPPORTED`, `SILENT` (presente pero sin actividad),
+`EXTRA_IN_ANTENNA` (la antena lo tiene y la BD no lo asigna) y `UNKNOWN` (no se
+pudo leer la antena: no se declara nada).
+
+Salida 0 = todo coherente; 3 = hay incoherencias. También está en
+`GET /api/v1/zigbee/antennas/consistency` y en `health/deep`
+(`checks.zigbee.consistency`).
+
+### Cambio de antena: qué significa cada estado
+
+- `COMPLETED`: todos los dispositivos están en la antena destino y han enviado
+  datos reales después de adoptarlos.
+- `PENDING_VERIFICATION`: están vinculados pero falta dato real (en `PROXIMITY`
+  hay que abrir y cerrar). Se reverifica a los 20/60/180 s; si no llega, el pack
+  queda `PARTIAL`.
+- `DEGRADED`: alguno salió de la red después de vincularlo (`device_leave` o ya
+  no está en `bridge/devices`). El pack queda `PARTIAL`: hay que reiniciar y
+  volver a emparejar el dispositivo.
+- Limpieza de origen `UNCONFIRMED`: la antena anterior no confirma la retirada;
+  se reintenta sola y no cuenta como limpio.
+
+Si el mismo pack cambia de antena dos veces en menos de 5 minutos, la API
+responde `409 recent_transfer` y el panel pide confirmación explícita.

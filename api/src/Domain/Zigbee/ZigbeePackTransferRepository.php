@@ -82,7 +82,7 @@ final class ZigbeePackTransferRepository
                FROM zigbee_pack_transfer_devices t
                JOIN zigbee_pack_transfers tr ON tr.id = t.transfer_id
               WHERE t.status IN ('ADOPTED','SKIPPED')
-                AND t.source_cleanup_state IN ('PENDING','DEFERRED')
+                AND t.source_cleanup_state IN ('PENDING','DEFERRED','UNCONFIRMED')
                 AND t.updated_at < (NOW(3) - INTERVAL 30 SECOND)
               ORDER BY t.id ASC LIMIT " . max(1, min(500, $limit))
         );
@@ -154,6 +154,50 @@ final class ZigbeePackTransferRepository
     }
 
     /**
+     * Transferencias terminadas que toca reverificar (F153).
+     *
+     * @return list<ZigbeePackTransfer>
+     */
+    public function dueForRecheck(int $limit = 10): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM zigbee_pack_transfers
+              WHERE status IN ('COMPLETED','DEGRADED','PENDING_VERIFICATION')
+                AND recheck_at IS NOT NULL
+                AND recheck_at <= NOW(3)
+              ORDER BY recheck_at ASC LIMIT " . max(1, min(50, $limit))
+        );
+        $stmt->execute();
+        $out = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+            $transfer = new ZigbeePackTransfer($row);
+            $transfer->devices = $this->findDevices($transfer->id);
+            $out[] = $transfer;
+        }
+        return $out;
+    }
+
+    /**
+     * Última transferencia terminada de un pack (F153: freno de cambios seguidos).
+     */
+    public function lastFinishedByPack(int $packId): ?ZigbeePackTransfer
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM zigbee_pack_transfers
+              WHERE pack_id = :pid AND status IN ('COMPLETED','PARTIAL','DEGRADED','FAILED','CANCELLED')
+              ORDER BY id DESC LIMIT 1"
+        );
+        $stmt->execute([':pid' => $packId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        $transfer = new ZigbeePackTransfer($row);
+        $transfer->devices = $this->findDevices($transfer->id);
+        return $transfer;
+    }
+
+    /**
      * @param array<string,mixed> $fields
      */
     public function create(array $fields): int
@@ -190,6 +234,7 @@ final class ZigbeePackTransferRepository
             'window_closed', 'finished_at', 'created_by', 'notes',
             'phase', 'pairing_confirmed_at', 'window_opened_at',
             'window_closed_confirmed_at', 'close_requested', 'result_json',
+            'recheck_at', 'recheck_count',
         ];
         $sets = [];
         $params = [':id' => $id];
@@ -242,6 +287,7 @@ final class ZigbeePackTransferRepository
             'phase', 'source_friendly', 'target_friendly', 'joined_at',
             'interviewed_at', 'renamed_at', 'mapped_at', 'verified_at',
             'verify_state', 'source_cleanup_state', 'source_cleanup_error',
+            'listed_at', 'live_at', 'left_at',
         ];
         $sets = [];
         $params = [':id' => $id];

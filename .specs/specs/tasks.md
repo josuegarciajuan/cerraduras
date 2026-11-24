@@ -12581,3 +12581,15 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [ ] TSK-F152-08: `viavalentia-seed`, `viavalentia-orientation-fix` y `hotel-camera-provision --slot` sin vínculos por habitación. → RF-626, RF-627
 - [ ] TSK-F152-09: panel (huecos por cámara) y detalle de habitación en solo lectura. → RF-628
 - [ ] TSK-F152-10: units, bloque del runner, `CameraLinkSyncTest`/`verify-f149.sh` adaptados y regresión. → RF-629
+
+### Fase 153 — Feedback real del cambio de antena
+
+- [ ] TSK-F153-01: `ZigbeeBridgeEvents` (joins/leaves) y migración `0168`. → RF-610
+- [ ] TSK-F153-02: planner con `listed`/`live`/`left`/`physical_required` y `decidePostCheck`. → RF-607, RF-608, RF-613
+- [ ] TSK-F153-03: servicio — `deviceLiveSince`, acciones nuevas, `recheck()` y reverificación programada. → RF-607, RF-611, RF-613
+- [ ] TSK-F153-04: limpieza del origen verificada (`UNCONFIRMED`). → RF-612
+- [ ] TSK-F153-05: `ZigbeeAntennaConsistency` + caché + `bin/zigbee-consistency.php` + `pack-status`. → RF-614, RF-615
+- [ ] TSK-F153-06: rutas de coherencia y `recheck`, `health/deep` y worker. → RF-614, RF-615
+- [ ] TSK-F153-07: freno de transferencias seguidas (`recent_transfer`). → RF-616
+- [ ] TSK-F153-08: panel (checklist, avisos, «Comprobar ahora»). → RF-617
+- [ ] TSK-F153-09: units, BLOCK 114 y regresión. → RF-618

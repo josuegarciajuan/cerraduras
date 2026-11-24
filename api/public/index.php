@@ -3017,6 +3017,8 @@ $router->post('/api/v1/zigbee/servers/{id}/probe',        [$zigbeeServerControll
 
 $router->get('/api/v1/zigbee/antennas',                   [$zigbeeAntennaController, 'index'],   $authFactory(['rooms:read']));
 $router->get('/api/v1/zigbee/antennas/connectivity',      [$zigbeeAntennaController, 'connectivityStatus'], $authFactory(['rooms:read']));
+$router->get('/api/v1/zigbee/antennas/consistency',       [$zigbeeAntennaController, 'consistency'], $authFactory(['rooms:read']));
+$router->get('/api/v1/zigbee/antennas/{id}/consistency',  [$zigbeeAntennaController, 'consistency'], $authFactory(['rooms:read']));
 $router->get('/api/v1/zigbee/antennas/{id}',              [$zigbeeAntennaController, 'show'],    $authFactory(['rooms:read']));
 $router->post('/api/v1/zigbee/antennas',                  [$zigbeeAntennaController, 'create'],  $authFactory(['zigbee:write']));
 $router->put('/api/v1/zigbee/antennas/{id}',              [$zigbeeAntennaController, 'update'],  $authFactory(['zigbee:write']));
@@ -3034,6 +3036,7 @@ $router->get('/api/v1/zigbee/transfers/{id}',               [$zigbeePackTransfer
 $router->post('/api/v1/zigbee/transfers/{id}/retry',        [$zigbeePackTransferController, 'retry'],  $authFactory(['zigbee:write']));
 $router->post('/api/v1/zigbee/transfers/{id}/finish',       [$zigbeePackTransferController, 'finish'], $authFactory(['zigbee:write']));
 $router->post('/api/v1/zigbee/transfers/{id}/cancel',       [$zigbeePackTransferController, 'cancel'], $authFactory(['zigbee:write']));
+$router->post('/api/v1/zigbee/transfers/{id}/recheck',      [$zigbeePackTransferController, 'recheck'], $authFactory(['zigbee:write']));
 
 // --- Routes: video portero de oficina TIMBRADO (F117, público LAN) ---
 $timbreStateController = new \App\Http\Controllers\TimbreStateController($pdo);

@@ -28,6 +28,8 @@ final class ZigbeePackTransfer
     public ?string $windowClosedConfirmedAt;
     public string $startedAt;
     public ?string $finishedAt;
+    public ?string $recheckAt;
+    public int $recheckCount;
     public ?string $createdBy;
     public ?string $notes;
     /** @var array<string,mixed>|null */
@@ -63,6 +65,9 @@ final class ZigbeePackTransfer
         }
         $this->startedAt     = (string) ($row['started_at'] ?? '');
         $this->finishedAt    = isset($row['finished_at']) ? (string) $row['finished_at'] : null;
+        $this->recheckAt     = isset($row['recheck_at']) && $row['recheck_at'] !== null
+            ? (string) $row['recheck_at'] : null;
+        $this->recheckCount  = (int) ($row['recheck_count'] ?? 0);
         $this->createdBy     = isset($row['created_by']) ? (string) $row['created_by'] : null;
         $this->notes         = isset($row['notes']) ? (string) $row['notes'] : null;
     }
@@ -102,6 +107,8 @@ final class ZigbeePackTransfer
             'window_closed_confirmed_at' => $this->windowClosedConfirmedAt,
             'started_at'       => $this->startedAt,
             'finished_at'      => $this->finishedAt,
+            'recheck_at'       => $this->recheckAt,
+            'recheck_count'    => $this->recheckCount,
             'created_by'       => $this->createdBy,
             'notes'            => $this->notes,
             'result'           => $this->result,
