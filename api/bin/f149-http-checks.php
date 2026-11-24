@@ -840,13 +840,9 @@ function phase5(string $admin): void
         }
         check(strlen($csrf) === 32, 'F149: la página expone el token CSRF');
 
-        $noCsrf = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
-            'headers' => ['Cookie: ' . $mapCookie, 'Content-Type: application/json'],
-            'body' => $putBody,
-        ]);
-        check($noCsrf['code'] === 403 && str_contains($noCsrf['body'], 'csrf_required'), 'F149: escritura sin X-CSRF → 403 csrf_required', 'HTTP ' . $noCsrf['code']);
-
         // F149.5: el rol de solo lectura no recibe `map:write` ni con CSRF.
+        // El scope se comprueba antes que el CSRF, así que el 403 llega por
+        // permisos (la comprobación de CSRF se hace con la sesión de edición).
         $viewerWrite = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
             'headers' => ['Cookie: ' . $mapCookie, 'Content-Type: application/json', 'X-CSRF: ' . $csrf],
             'body' => $putBody,
@@ -877,6 +873,13 @@ function phase5(string $admin): void
     }
     check($editorCookie !== '' && $editorCsrf !== '', 'F149.5: la sesión de edición emite map_session y CSRF');
     if ($editorCookie !== '' && $editorCsrf !== '') {
+        // Con `map:write` ya se alcanza el CSRF: sin cabecera debe rechazar.
+        $noCsrf = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
+            'headers' => ['Cookie: ' . $editorCookie, 'Content-Type: application/json'],
+            'body' => $putBody,
+        ]);
+        check($noCsrf['code'] === 403 && str_contains($noCsrf['body'], 'csrf_required'), 'F149: escritura sin X-CSRF → 403 csrf_required', 'HTTP ' . $noCsrf['code']);
+
         $editorWrite = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
             'headers' => ['Cookie: ' . $editorCookie, 'Content-Type: application/json', 'X-CSRF: ' . $editorCsrf],
             'body' => $putBody,
