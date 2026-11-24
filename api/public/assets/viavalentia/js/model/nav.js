@@ -40,6 +40,23 @@
     }).map(function (r) { return r.code; });
   }
 
+  /**
+   * F149.5: orden numérico del listado de «Explorar habitaciones».
+   * Prueba numérica antes que alfabética (`202` < `210`) y tolera códigos
+   * con sufijo (`201-A`), que se comparan por la parte numérica inicial.
+   * @param {Array<string>} codes
+   */
+  function sortByNumber(codes) {
+    return (codes || []).slice().sort(function (a, b) {
+      var ma = String(a).match(/^\d+/);
+      var mb = String(b).match(/^\d+/);
+      var va = ma ? Number(ma[0]) : Infinity;
+      var vb = mb ? Number(mb[0]) : Infinity;
+      if (va !== vb) return va - vb;
+      return String(a).localeCompare(String(b), 'en', { numeric: true });
+    });
+  }
+
   /** Siguiente/anterior en el orden del perímetro (cíclico). */
   function step(order, code, delta) {
     if (!order.length) return null;
@@ -147,6 +164,7 @@
     FLOORS: FLOORS,
     WALL_ORDER: WALL_ORDER,
     keyboardOrder: keyboardOrder,
+    sortByNumber: sortByNumber,
     step: step,
     floorAlertCounts: floorAlertCounts,
     matchesFilter: matchesFilter,
