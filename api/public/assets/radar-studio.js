@@ -287,7 +287,13 @@
     if (stale && S.live.raw.stale !== true) {
       var clone = Object.assign({}, S.live, {
         raw: Object.assign({}, S.live.raw, { stale: true }),
-        stats: Object.assign({}, S.live.stats, { motion_recent: false })
+        stats: Object.assign({}, S.live.stats, { motion_recent: false }),
+        // F125.1.7: sin datos frescos no se muestra una distancia local.
+        last_distance: null,
+        last_distance_age_s: null,
+        distance_evidence: S.live.distance_evidence
+          ? Object.assign({}, S.live.distance_evidence, { fresh: false })
+          : null
       });
       renderDetection(clone);
     }
