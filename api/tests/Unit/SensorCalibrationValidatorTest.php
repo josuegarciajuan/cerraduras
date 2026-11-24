@@ -187,21 +187,117 @@ $doorCtx = ctx(
 );
 $doorCtx['initial_live'] = ['door_state' => 'CLOSED'];
 same('door_full PASS con 3 ciclos', v('door_full', [], $doorCtx)['status'], 'PASS');
+
+// F104.3.2 — regresión exacta de HOTEL1 (2026-11-24, corrida
+// 489-20261124T150311Z-fad214): un CLOSED republicado antes del primer OPEN.
+$hotel1 = ctx(
+    [ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'OPEN', 3), ev('PROXIMITY', 'CLOSED', 5),
+     ev('PROXIMITY', 'OPEN', 7), ev('PROXIMITY', 'CLOSED', 9),
+     ev('PROXIMITY', 'OPEN', 11), ev('PROXIMITY', 'CLOSED', 13)],
+    ['door_state' => 'CLOSED']
+);
+$hotel1['initial_live'] = ['door_state' => 'CLOSED'];
+$hotel1['door_polarity'] = 'inverted';
+$r = v('door_full', [], $hotel1);
+same('HOTEL1: secuencia con CLOSED inicial ⇒ PASS', $r['status'], 'PASS');
+same('HOTEL1: motivo door_ok', $r['reason'], 'door_ok');
+same('HOTEL1: tres pares', $r['details']['pairs'], 3);
+same('HOTEL1: un cierre inicial ignorado', $r['details']['ignored_leading_closed'], 1);
+same('HOTEL1: secuencia cruda intacta', $r['details']['sequence'],
+    ['CLOSED', 'OPEN', 'CLOSED', 'OPEN', 'CLOSED', 'OPEN', 'CLOSED']);
+same('HOTEL1: secuencia evaluada', $r['details']['evaluated_sequence'],
+    ['OPEN', 'CLOSED', 'OPEN', 'CLOSED', 'OPEN', 'CLOSED']);
+
+$twoLeading = ctx(
+    [ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'CLOSED', 2), ev('PROXIMITY', 'OPEN', 3),
+     ev('PROXIMITY', 'CLOSED', 5), ev('PROXIMITY', 'OPEN', 7), ev('PROXIMITY', 'CLOSED', 9),
+     ev('PROXIMITY', 'OPEN', 11), ev('PROXIMITY', 'CLOSED', 13)],
+    ['door_state' => 'CLOSED']
+);
+$twoLeading['initial_live'] = ['door_state' => 'CLOSED'];
+$r = v('door_full', [], $twoLeading);
+same('dos CLOSED iniciales ⇒ PASS', $r['status'], 'PASS');
+same('dos CLOSED iniciales se documentan', $r['details']['ignored_leading_closed'], 2);
+
+$four = ctx(
+    [ev('PROXIMITY', 'OPEN', 1), ev('PROXIMITY', 'CLOSED', 3),
+     ev('PROXIMITY', 'OPEN', 5), ev('PROXIMITY', 'CLOSED', 7),
+     ev('PROXIMITY', 'OPEN', 9), ev('PROXIMITY', 'CLOSED', 11),
+     ev('PROXIMITY', 'OPEN', 13), ev('PROXIMITY', 'CLOSED', 15)],
+    ['door_state' => 'CLOSED']
+);
+$four['initial_live'] = ['door_state' => 'CLOSED'];
+same('door_full PASS con 4 ciclos', v('door_full', [], $four)['status'], 'PASS');
+
 $doorOpen = $doorCtx;
 $doorOpen['initial_live'] = ['door_state' => 'OPEN'];
 same('door_full FAIL si empieza abierta', v('door_full', [], $doorOpen)['status'], 'FAIL');
 same('door_full motivo start', v('door_full', [], $doorOpen)['reason'], 'door_must_start_closed');
+
 $doorShort = ctx([ev('PROXIMITY', 'OPEN', 1), ev('PROXIMITY', 'CLOSED', 3)], ['door_state' => 'CLOSED']);
 $doorShort['initial_live'] = ['door_state' => 'CLOSED'];
 same('door_full FAIL con pocos ciclos', v('door_full', [], $doorShort)['reason'], 'door_too_few_cycles');
-$doorBad = ctx([ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'OPEN', 3)], ['door_state' => 'OPEN']);
+
+// Alternancia rota después del primer OPEN: no se puede aprobar ocultando el
+// defecto. Antes este caso se describía como «secuencia invertida».
+$doorBad = ctx([ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'OPEN', 3),
+    ev('PROXIMITY', 'OPEN', 5), ev('PROXIMITY', 'CLOSED', 7)], ['door_state' => 'CLOSED']);
 $doorBad['initial_live'] = ['door_state' => 'CLOSED'];
-same('door_full FAIL con secuencia invertida', v('door_full', [], $doorBad)['reason'], 'door_sequence_mismatch');
+$r = v('door_full', [], $doorBad);
+same('OPEN, OPEN ⇒ secuencia inválida', $r['reason'], 'door_sequence_mismatch');
+same('la secuencia inválida señala el índice', $r['details']['invalid_index'], 1);
+same('la secuencia inválida señal el valor', $r['details']['invalid_actual'], 'OPEN');
+
+$repeatClose = ctx([ev('PROXIMITY', 'OPEN', 1), ev('PROXIMITY', 'CLOSED', 3),
+    ev('PROXIMITY', 'CLOSED', 5), ev('PROXIMITY', 'OPEN', 7),
+    ev('PROXIMITY', 'CLOSED', 9)], ['door_state' => 'CLOSED']);
+$repeatClose['initial_live'] = ['door_state' => 'CLOSED'];
+same('CLOSED repetido ⇒ secuencia inválida',
+    v('door_full', [], $repeatClose)['reason'], 'door_sequence_mismatch');
+
+// Un cierre inicial ya no se confunde con una apertura pendiente.
+$leadingClosedOnly = ctx([ev('PROXIMITY', 'CLOSED', 1)], ['door_state' => 'CLOSED']);
+$leadingClosedOnly['initial_live'] = ['door_state' => 'CLOSED'];
+same('solo CLOSED ⇒ faltan ciclos',
+    v('door_full', [], $leadingClosedOnly)['reason'], 'door_too_few_cycles');
+
 $doorEnd = ctx([ev('PROXIMITY', 'OPEN', 1), ev('PROXIMITY', 'CLOSED', 3),
     ev('PROXIMITY', 'OPEN', 5), ev('PROXIMITY', 'CLOSED', 7),
     ev('PROXIMITY', 'OPEN', 9)], ['door_state' => 'OPEN']);
 $doorEnd['initial_live'] = ['door_state' => 'CLOSED'];
-same('door_full FAIL si no termina cerrada', v('door_full', [], $doorEnd)['status'], 'FAIL');
+$r = v('door_full', [], $doorEnd);
+same('apertura final pendiente ⇒ FAIL', $r['status'], 'FAIL');
+same('apertura final pendiente describe cerrar', $r['reason'], 'door_not_closed_at_end');
+same('apertura final pendiente se marca', $r['details']['incomplete_pair'], true);
+
+$tooMany = ctx(
+    array_merge(...array_map(static fn (int $i): array => [
+        ev('PROXIMITY', 'OPEN', $i * 2 + 1), ev('PROXIMITY', 'CLOSED', $i * 2 + 2),
+    ], range(0, 4))),
+    ['door_state' => 'CLOSED']
+);
+$tooMany['initial_live'] = ['door_state' => 'CLOSED'];
+same('cinco ciclos ⇒ demasiados', v('door_full', [], $tooMany)['reason'], 'door_too_many_transitions');
+
+$ignoredNotApplied = ctx([ev('PROXIMITY', 'OPEN', 1, false),
+    ev('PROXIMITY', 'CLOSED', 3), ev('PROXIMITY', 'OPEN', 5), ev('PROXIMITY', 'CLOSED', 7)],
+    ['door_state' => 'CLOSED']);
+$ignoredNotApplied['initial_live'] = ['door_state' => 'CLOSED'];
+same('eventos no aplicados no cuentan',
+    v('door_full', [], $ignoredNotApplied)['reason'], 'door_too_few_cycles');
+
+$presenceNoise = ctx([
+    ev('PROXIMITY', 'OPEN', 1), ev('PRESENCE', 'PRESENT', 2),
+    ev('PROXIMITY', 'CLOSED', 3), ev('PRESENCE', 'ABSENT', 4),
+    ev('PROXIMITY', 'OPEN', 5), ev('PRESENCE', 'PRESENT', 6),
+    ev('PROXIMITY', 'CLOSED', 7), ev('PROXIMITY', 'OPEN', 9),
+    ev('PROXIMITY', 'CLOSED', 11),
+], ['door_state' => 'CLOSED']);
+$presenceNoise['initial_live'] = ['door_state' => 'CLOSED'];
+$r = v('door_full', [], $presenceNoise);
+same('presencia intercalada no rompe la secuencia', $r['status'], 'PASS');
+same('presencia intercalada: 3 pares', $r['details']['pairs'], 3);
+
 
 // ── F95 radar_inside ───────────────────────────────────────────────────
 $inside = ctx([ev('PRESENCE', 'PRESENT', 0), ev('PRESENCE', 'PRESENT', 15), ev('PRESENCE', 'PRESENT', 31)],

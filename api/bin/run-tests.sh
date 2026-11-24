@@ -7276,6 +7276,52 @@ else
     fail "F104.3.1: UI" "no muestra el estado verificado"
 fi
 
+# F104.3.2 — el cierre inicial redundante no invalida la prueba y la UI y el
+# servidor comparten el mismo análisis de secuencia.
+if [ -f src/Domain/Sensors/DoorCycleSequence.php ] \
+    && [ -f tests/Unit/DoorCycleSequenceTest.php ]; then
+    pass "F104.3.2: autoridad de secuencia presente"
+else
+    fail "F104.3.2: dominio" "falta DoorCycleSequence o su test"
+fi
+
+if grep -q "DoorCycleSequence::analyze" src/Domain/Sensors/AttemptEvidence.php \
+    && grep -q "DoorCycleSequence::analyze" src/Domain/Sensors/SensorCalibrationValidator.php; then
+    pass "F104.3.2: contador y veredicto usan el mismo análisis"
+else
+    fail "F104.3.2: integración" "AttemptEvidence y doorFull deben delegar en DoorCycleSequence"
+fi
+
+if grep -q "ignored_leading_closed" src/Domain/Sensors/SensorCalibrationValidator.php \
+    && grep -q "evaluated_sequence" src/Domain/Sensors/SensorCalibrationValidator.php; then
+    pass "F104.3.2: el veredicto documenta la secuencia normalizada"
+else
+    fail "F104.3.2: contrato" "faltan evaluated_sequence/ignored_leading_closed en el detalle"
+fi
+
+if ! grep -q "invertCandidate" public/assets/sensor-wizard-v2.js \
+    && ! grep -q "La polaridad guardada parece invertida" public/assets/sensor-wizard-v2.js; then
+    pass "F104.3.2: la secuencia no sugiere invertir la polaridad"
+else
+    fail "F104.3.2: UI" "sigue infiriendo polaridad desde la secuencia"
+fi
+
+if grep -q "f10432" public/sensores.html; then
+    pass "F104.3.2: JS versionado para evitar caché"
+else
+    fail "F104.3.2: cache busting" "sensores.html no referencia la versión F104.3.2"
+fi
+
+for f in tests/Unit/DoorCycleSequenceTest.php tests/Unit/AttemptEvidenceTest.php \
+         tests/Unit/SensorCalibrationValidatorTest.php; do
+    if php "$f" > /tmp/f10432-$(basename "$f").log 2>&1; then
+        pass "F104.3.2: $f"
+    else
+        fail "F104.3.2: $f" "$(tail -5 /tmp/f10432-$(basename "$f").log)"
+    fi
+done
+
+
 # =============================================================================
 # BLOCK 69 — F96: llaves de acceso, fichas NFC y auditoría
 # Trazabilidad: RF-168..RF-175
