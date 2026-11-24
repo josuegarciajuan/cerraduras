@@ -40,6 +40,7 @@ const VVDrafts = window.VVDrafts;
 const VVCameraMap = window.VVCameraMap;
 const VVFloorTransition = window.VVFloorTransition;
 const VVDemoRoom = window.VVDemoRoom;
+const VVRoomMap = window.VVRoomMap;
 
 const mode = document.querySelector('meta[name="vv-mode"]')?.content || 'standalone';
 const csrf = document.querySelector('meta[name="vv-csrf"]')?.content || '';
@@ -68,6 +69,7 @@ const state = {
   assetsByFloor: {},
   camerasByFloor: {},
   roomIdByCode: {},
+  roomMap: null,
   viewport: null,
   rig: null,
   materials: null,
@@ -96,7 +98,40 @@ async function fetchLayout() {
 }
 
 function assetFor(code) {
-  return state.assets[code] || null;
+  if (state.assets[code]) return state.assets[code];
+  // F149.4: el objeto 3D se indexa por el hueco (`303`), no por la sala
+  // asignada (`HOTEL1`); se resuelve con el mapa posición ↔ habitación.
+  const position = positionFor(code);
+  return state.assets[position] || null;
+}
+
+// ── Posición del plano ↔ habitación asignada (F149.4) ─────────────────
+function positionFor(code) {
+  return state.roomMap ? state.roomMap.positionFor(code) : code;
+}
+
+function roomCodeFor(code) {
+  return state.roomMap ? state.roomMap.roomCodeFor(code) : code;
+}
+
+function assignmentForPosition(code) {
+  return state.roomMap ? state.roomMap.roomAt(code) : null;
+}
+
+/** Visual de una sala, buscando tanto por hueco como por código real. */
+function visualForCode(code) {
+  return state.visuals[code] || state.visuals[roomCodeFor(code)] || null;
+}
+
+/** Vista viva agregada de una sala (misma resolución que el visual). */
+function viewForCode(code) {
+  return state.views[code] || state.views[roomCodeFor(code)] || null;
+}
+
+function escHtml(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 /** Crea los objetos visuales por sala (de una planta) y los indexa por código. */
@@ -124,6 +159,16 @@ function buildRoomAssets(plan, group, materials) {
       : { room, lantern, person, roomLabel: roomLabel || null, door: null, leaf: null };
     bucket[room.code] = asset;
     state.assets[room.code] = asset;
+    // F149.4: si el hueco contiene otra sala (303 → HOTEL1), se rotula debajo
+    // sin perder el número de posición con el que se orienta el operador.
+    const assignedCode = roomCodeFor(room.code);
+    if (assignedCode && assignedCode !== room.code && asset.roomLabel) {
+      const el = asset.roomLabel.element;
+      el.classList.add('vv-label--assigned');
+      el.innerHTML = `${escHtml(room.code)}<span class="vv-label__assigned">${escHtml(assignedCode)}</span>`;
+      el.setAttribute('aria-label', `Abrir la posición ${room.code}, habitación ${assignedCode}`);
+      el.dataset.vvAssigned = assignedCode;
+    }
   });
 }
 
@@ -171,6 +216,11 @@ function roomIdFor(code) {
   if (state.demo.enabled && String(code) === String(state.demo.roomCode)) {
     const live = state.demo.view && state.demo.view.room_id;
     if (live) return live;
+  }
+  // F149.4: acepta tanto el hueco (`303`) como la sala asignada (`HOTEL1`).
+  if (state.roomMap) {
+    const assigned = state.roomMap.roomIdFor(code);
+    if (assigned) return assigned;
   }
   const view = state.views[code];
   return (view && view.room_id) || state.roomIdByCode[code] || null;
@@ -294,7 +344,7 @@ function applyFilter(filter) {
   Object.keys(state.assets).forEach((code) => {
     const asset = state.assets[code];
     if (!asset) return;
-    const dim = dimmed.has(code);
+    const dim = dimmed.has(code) || dimmed.has(roomCodeFor(code));
     if (asset.lantern) {
       asset.lantern.shell.material.opacity = dim ? 0.1 : 0.42;
       asset.lantern.tag.element.classList.toggle('vv-dim', dim);
@@ -311,18 +361,20 @@ function applyFilter(filter) {
 /** Selecciona una sala (viajando con el ascensor si está en otra planta). */
 async function selectRoom(code, openSheet) {
   if (!code) return;
-  const targetFloor = Number(String(code).substring(0, 1));
-  state.selected = code;
+  // Acepta el número de hueco (`303`) o la sala asignada (`HOTEL1`).
+  const position = positionFor(code);
+  const targetFloor = Number(String(position).substring(0, 1));
+  state.selected = position;
   if (VVNav.FLOORS.indexOf(targetFloor) !== -1 && targetFloor !== state.floor) {
     await setFloor(targetFloor, { reason: 'search' });
   }
   const plan = state.floors.find((f) => f.floor === targetFloor);
-  const room = plan && plan.rooms.find((r) => r.code === code);
+  const room = plan && plan.rooms.find((r) => r.code === position);
   if (room) {
-    state.selected = code;
+    state.selected = position;
     state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetY: 0.9 });
     if (openSheet !== false && state.interaction) {
-      state.interaction.openSheet(code, roomIdFor(code));
+      state.interaction.openSheet(roomCodeFor(code), roomIdFor(code));
     }
   }
 }
@@ -366,18 +418,26 @@ function wireKeyboard() {
     }
     if (ev.key === 'Enter' && state.selected) {
       ev.preventDefault();
-      state.interaction.setVisual(state.visuals[state.selected] || { noDevices: false });
-      state.interaction.openMenu({ code: state.selected }, null, state.visuals[state.selected] || { noDevices: false });
+      const roomCode = roomCodeFor(state.selected);
+      const position = positionFor(state.selected);
+      state.interaction.setVisual(visualForCode(roomCode) || { noDevices: false });
+      state.interaction.openMenu(
+        { code: roomCode, position: position !== roomCode ? position : null },
+        null,
+        visualForCode(roomCode) || { noDevices: false }
+      );
       return;
     }
     if (['1', '2', '3', '4'].includes(ev.key) && state.selected) {
       const ids = ['unlock', 'light', 'info', 'occupations'];
       const id = ids[Number(ev.key) - 1];
-      const hit = { code: state.selected };
-      if (id === 'unlock') state.interaction.openMenu(hit, null, state.visuals[state.selected] || { noDevices: false });
+      const roomCode = roomCodeFor(state.selected);
+      const position = positionFor(state.selected);
+      const hit = { code: roomCode, position: position !== roomCode ? position : null };
+      if (id === 'unlock') state.interaction.openMenu(hit, null, visualForCode(roomCode) || { noDevices: false });
       if (id === 'light') state.interaction.toggleLight(hit);
-      if (id === 'info') state.interaction.openSheet(state.selected, roomIdFor(state.selected));
-      if (id === 'occupations') state.interaction.openOccupations(roomIdFor(state.selected), state.selected);
+      if (id === 'info') state.interaction.openSheet(roomCode, roomIdFor(roomCode));
+      if (id === 'occupations') state.interaction.openOccupations(roomIdFor(roomCode), roomCode);
     }
   });
 }
@@ -391,14 +451,15 @@ function openExplore() {
 /** Enlace profundo `?room=305&floor=3`. */
 function wireDeepLink() {
   const link = VVNav.parseDeepLink(location.search);
+  const position = link.room ? positionFor(link.room) : null;
   if (link.floor && link.floor !== state.floor) setFloor(link.floor);
-  if (link.room) {
-    const floor = Number(String(link.room).substring(0, 1));
+  if (position) {
+    const floor = Number(String(position).substring(0, 1));
     if (VVNav.FLOORS.indexOf(floor) !== -1 && floor !== state.floor) setFloor(floor);
     const plan = state.floors.find((f) => f.floor === floor);
-    const room = plan && plan.rooms.find((r) => r.code === link.room);
+    const room = plan && plan.rooms.find((r) => r.code === position);
     if (room) {
-      state.selected = link.room;
+      state.selected = position;
       state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetY: 0.9 });
     }
   }
@@ -409,15 +470,16 @@ function wireBridge() {
   state.bridge = createNav({
     allowedOrigin: location.origin,
     onFocusRoom: (code) => {
-      const floor = Number(String(code).substring(0, 1));
+      const position = positionFor(code);
+      const floor = Number(String(position).substring(0, 1));
       if (VVNav.FLOORS.indexOf(floor) !== -1 && floor !== state.floor) setFloor(floor);
       const plan = state.floors.find((f) => f.floor === floor);
-      const room = plan && plan.rooms.find((r) => r.code === code);
+      const room = plan && plan.rooms.find((r) => r.code === position);
       if (room) {
-        state.selected = code;
+        state.selected = position;
         state.rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetY: 0.9 });
       }
-      if (state.bridge) state.bridge.sendSelect(code);
+      if (state.bridge) state.bridge.sendSelect(position);
     },
     onPause: () => state.live && state.live.pause(),
     onResume: () => state.live && state.live.resume(),
@@ -443,6 +505,9 @@ function build(floors, layout) {
       state.roomIdByCode[a.room_code] = Number(a.room_id);
     }
   });
+
+  // F149.4: hueco de la plantilla (`303`) → sala asignada (`HOTEL1`).
+  state.roomMap = VVRoomMap ? VVRoomMap.create(layout.assignments, floors) : null;
 
   // Demo: solo con `?demo=320` y posición real asignada.
   const demoMode = VVDemoRoom ? VVDemoRoom.parse(location.search) : { enabled: false, roomCode: null };
@@ -545,20 +610,25 @@ function build(floors, layout) {
     readOnly: false,
     actionExecutor: state.demo.enabled ? state.demo.actions : null,
     roomIdFor,
+    // F149.4: resolución hueco ↔ sala asignada en toda la interacción.
+    roomCodeFor,
+    positionFor,
     // F149.2: planta y posición de un hueco de la plantilla (aunque no tenga sala).
     floorFor: (code) => {
-      const found = (state.floors || []).find((f) => (f.rooms || []).some((r) => r.code === code));
+      const position = positionFor(code);
+      const found = (state.floors || []).find((f) => (f.rooms || []).some((r) => r.code === position));
       return found ? found.floor : null;
     },
     slotFor: (code) => {
-      const found = (state.floors || []).map((f) => (f.rooms || []).find((r) => r.code === code)).find(Boolean);
+      const position = positionFor(code);
+      const found = (state.floors || []).map((f) => (f.rooms || []).find((r) => r.code === position)).find(Boolean);
       return found ? found.slot : null;
     },
     focusSheet: () => { state.sheet && state.sheet.focus && state.sheet.focus(); },
-    viewFor: (code) => state.views[code] || null,
-    visualFor: (code) => state.visuals[code] || null,
+    viewFor: (code) => viewForCode(code),
+    visualFor: (code) => visualForCode(code),
     capabilitiesFor: (code) => {
-      const view = state.views[code];
+      const view = viewForCode(code);
       return view ? Object.assign({}, view.capabilities) : null;
     },
     onRoomAction: (action, data) => {
@@ -610,11 +680,15 @@ function build(floors, layout) {
    */
   function openRoomFromCode(code, event) {
     if (!code) return;
-    const id = roomIdFor(code);
-    const visual = state.visuals[code] || { noDevices: true, unassigned: !id, light: {}, ring: { kind: 'none' }, monigote: {} };
-    state.selected = code;
+    // F149.4: la etiqueta y el volumen usan el número de hueco; la ficha y las
+    // acciones usan la sala realmente asignada a ese hueco.
+    const position = positionFor(code);
+    const roomCode = roomCodeFor(code);
+    const id = roomIdFor(roomCode);
+    const visual = visualForCode(roomCode) || { noDevices: true, unassigned: !id, light: {}, ring: { kind: 'none' }, monigote: {} };
+    state.selected = position;
     interaction.setVisual(visual);
-    interaction.openRoom({ code }, event, visual);
+    interaction.openRoom({ code: roomCode, position: position !== roomCode ? position : null }, event, visual);
     viewport.requestRender();
   }
 
@@ -663,6 +737,7 @@ function build(floors, layout) {
     getRooms: () => (state.floors.find((f) => f.floor === state.floor) || { rooms: [] }).rooms
       .map((r) => ({ code: r.code, wall: r.wall, t: r.t })),
     getVisuals: () => Object.values(state.visuals),
+    roomCodeFor,
     onSelect: (code) => selectRoom(code, true),
     onFilter: (filter) => applyFilter(filter),
   });
@@ -727,19 +802,32 @@ function build(floors, layout) {
     floors: floors.map((f) => ({ floor: f.floor, center: f.center, rooms: f.rooms.length, atrium: !!f.atrium })),
     coverage: floors.flatMap((f) => VVGeometry.coverageReport(f).map((c) => Object.assign({ floor: f.floor }, c))),
     stats: () => viewport.stats(),
-    visual: (code) => state.visuals[code] || null,
-    view: (code) => state.views[code] || null,
+    visual: (code) => visualForCode(code),
+    view: (code) => viewForCode(code),
+    /** F149.4: qué sala ocupa un hueco y viceversa. */
+    roomAt: (code) => assignmentForPosition(code),
+    roomCodeFor,
+    positionFor,
     applyState: (payload) => applySnapshot(payload),
     transport: () => state.live.transport(),
     interaction: () => state.interaction,
-    openMenu: (code) => state.interaction && state.interaction.openMenu({ code }, null, state.visuals[code] || { noDevices: false }),
-    openSheet: (code) => state.interaction && state.interaction.openSheet(code, roomIdFor(code)),
+    openMenu: (code) => {
+      const roomCode = roomCodeFor(code);
+      const position = positionFor(code);
+      return state.interaction && state.interaction.openMenu(
+        { code: roomCode, position: position !== roomCode ? position : null },
+        null,
+        visualForCode(roomCode) || { noDevices: false }
+      );
+    },
+    openSheet: (code) => state.interaction && state.interaction.openSheet(roomCodeFor(code), roomIdFor(code)),
     // F149.2: misma ruta que un clic real (ficha + menú), sin coordenadas.
     openRoom: (code) => openRoomFromCode(code, null),
     openCamera: (slot) => openCameraAt(slot),
     select: (code) => {
-      const plan = floors.find((f) => String(f.floor) === String(code).substring(0, 1)) || activePlan;
-      const room = plan.rooms.find((r) => r.code === code);
+      const position = positionFor(code);
+      const plan = floors.find((f) => String(f.floor) === String(position).substring(0, 1)) || activePlan;
+      const room = plan.rooms.find((r) => r.code === position);
       if (room) rig.flyTo({ x: room.door.x, z: room.door.z }, { offsetY: 0.9 });
     },
     cameras: (floor) => state.camerasByFloor[floor || state.floor] || [],

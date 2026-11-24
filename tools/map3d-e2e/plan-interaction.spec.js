@@ -82,6 +82,24 @@ test('un hueco sin habitación asignada abre ficha vacía y menú desactivado', 
   await closeOverlays();
 });
 
+// F149.4: un hueco puede contener otra sala (303 → HOTEL1). Pulsar el número
+// del hueco debe abrir la ficha de la sala asignada, no la de «sin asignar».
+test('un hueco con otra sala asignada abre la ficha de esa sala', async () => {
+  await boot('?floor=3');
+  const info = await page.evaluate(() => window.__vv.roomAt('303'));
+  test.skip(!info, 'la posición 303 no tiene sala asignada en este entorno');
+  expect(info.roomId).toBeGreaterThan(0);
+  await page.evaluate(() => window.__vv.openRoom('303'));
+  await expect(page.locator('.vv-sheet--open')).toBeVisible();
+  await expect(page.locator('.vv-sheet h2')).toHaveText(info.code);
+  await expect(page.locator('.vv-sheet__note')).toHaveCount(0);
+  await expect(page.locator('.vv-sheet')).toContainText('Posición en el plano');
+  const enabled = await page.locator('.vv-arc [data-action]:enabled').count();
+  expect(enabled).toBeGreaterThan(0);
+  await page.screenshot({ path: path.join(SHOTS, 'f1494-slot-assigned.png') });
+  await closeOverlays();
+});
+
 test('el cono de la cámara apunta hacia donde mira y es visible', async () => {
   await boot('?floor=2');
   const check = await page.evaluate(() => {

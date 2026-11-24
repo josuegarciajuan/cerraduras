@@ -1111,6 +1111,12 @@ phase20() {
   unit_node rig-policy.test.js
   unit_node camera-map.test.js
   unit_node room-visual.test.js
+  # F149.4: el clic en un hueco abre la sala realmente asignada (303 → HOTEL1).
+  unit_node room-map.test.js
+  grep_pass "el plano resuelve el hueco a su sala" 'VVRoomMap' "$VV_JS/main.js"
+  grep_pass "la ficha usa la sala asignada" 'roomCodeFor' "$VV_JS/ui/interaction.js"
+  grep_pass "la etiqueta muestra la sala del hueco" 'vv-label__assigned' "$VV_JS/main.js"
+  grep_pass "el listado marca la sala del hueco" 'vv-roomlist__assigned' "$VV_JS/ui/nav-ui.js"
 
   ensure_no_streams 90 || true
   if run_playwright plan-interaction.spec.js /tmp/f1492-plan.log; then

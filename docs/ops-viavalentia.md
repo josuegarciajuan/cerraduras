@@ -230,3 +230,34 @@ bash api/bin/verify-f149.sh --phase=21
 
 Si en el editor se mueve una sala a mano, el script no la devuelve a su sitio: la
 colocación manual manda y solo la plantilla define la numeración.
+
+## F149.4 — Un hueco puede contener otra sala (303 → HOTEL1)
+
+El plano rotula cada hueco con su **número de posición** (`201`…`420`). La
+plantilla puede tener asignada **otra sala** en ese hueco: por ejemplo, la
+posición `303` contiene `HOTEL1` (pack real de pruebas). Antes de F149.4, pulsar
+`303` buscaba una sala llamada `303`, no la encontraba y abría la ficha de
+«Hueco sin habitación asignada».
+
+Ahora `js/model/room-map.js` traduce en los dos sentidos y todo el plano lo usa:
+
+- **Clic, teclado, búsqueda y enlaces profundos** (`?room=303`, `?room=HOTEL1`)
+  resuelven el hueco y abren la ficha de la sala asignada.
+- **Ficha**: el título es la sala (`HOTEL1`) y aparece la fila «Posición en el
+  plano: 303». Las acciones (abrir, luz, ocupaciones) actúan sobre HOTEL1.
+- **Rótulo 3D**: mantiene el número de posición y añade debajo el código de la
+  sala (`303` / `HOTEL1`). El listado «Explorar habitaciones» muestra igualmente
+  `303 HOTEL1`.
+- **Estado en vivo**: la vista de HOTEL1 pinta el volumen, la puerta, el
+  monigote y la luz del hueco 303.
+- Un hueco **vacío** sigue abriendo la ficha vacía con las acciones desactivadas.
+
+Comprobación:
+
+```bash
+node api/tests/Unit/room-map.test.js
+bash api/bin/verify-f149.sh --phase=20   # unit + Playwright plan-interaction
+```
+
+Para deshacer la asignación, en el editor se libera el hueco o se asigna de
+nuevo la sala que corresponda; no hay migración ni cambio de contrato.

@@ -15,6 +15,9 @@ export function createNavUi(deps) {
   const onFilter = deps.onFilter || (() => {});
   const getVisuals = deps.getVisuals || (() => []);
   const getRooms = deps.getRooms || (() => []);
+  // F149.4: el listado usa el número de hueco; el estado vive en la sala
+  // asignada (`303` → `HOTEL1`).
+  const roomCodeFor = deps.roomCodeFor || ((code) => code);
   const currentFloor = deps.currentFloor || (() => 2);
 
   root.innerHTML = `
@@ -45,7 +48,8 @@ export function createNavUi(deps) {
   let filter = '';
 
   function visualFor(code) {
-    return getVisuals().find((v) => v.code === code) || null;
+    const roomCode = roomCodeFor(code);
+    return getVisuals().find((v) => v.code === roomCode || v.code === code) || null;
   }
 
   function dotClass(visual) {
@@ -71,15 +75,21 @@ export function createNavUi(deps) {
     const byCode = {};
     rooms.forEach((r) => { byCode[r.code] = r; });
     if (floorLabel) floorLabel.textContent = 'P' + currentFloor();
-    results.innerHTML = order.map((code) => `<option value="${code}"></option>`).join('');
+    const assigned = order.map((code) => roomCodeFor(code)).filter((code, i) => code && code !== order[i]);
+    const options = order.concat(assigned.filter((code) => order.indexOf(code) === -1));
+    results.innerHTML = options.map((code) => `<option value="${code}"></option>`).join('');
 
     list.innerHTML = order.map((code) => {
       const v = visualFor(code);
       const stateName = v ? (v.stateName || '') : '';
+      const assignedCode = roomCodeFor(code);
+      const extra = assignedCode && assignedCode !== code
+        ? ` <span class="vv-roomlist__assigned">${assignedCode}</span>`
+        : '';
       return `<li>
         <button class="vv-roomlist__item" type="button" data-room="${code}">
           <span class="vv-roomlist__dot ${dotClass(v)}" aria-hidden="true"></span>
-          <span class="vv-roomlist__code">${code}</span>
+          <span class="vv-roomlist__code">${code}${extra}</span>
           <span class="vv-roomlist__state">${stateName}</span>
         </button>
       </li>`;
