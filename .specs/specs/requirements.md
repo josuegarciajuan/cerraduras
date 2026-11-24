@@ -12977,14 +12977,31 @@ la operación OTA, de modo que un fallo de OTA dejaba un guardado parcial y sile
 - Las corridas v2 siguen funcionando con el motor anterior; las nuevas usan v3.
 
 ## RF-219: Polaridad de puerta estable
-- `door/polarity` no infiere la polaridad del último evento sin más: usa la
-  última evidencia de puerta **cerrada** bajo la polaridad vigente.
-- Se ignoran `bootstrap`, `resync` y eventos canonizados con otra polaridad.
-- Si el último evento es una apertura, no cambia la polaridad.
-- Si no hay ningún evento de cerrada, mantiene la polaridad actual y continúa
-  (`assumed_current`); no se muestra el aviso de «abre y cierra».
+- `door/polarity` no infiere la polaridad del último evento canónico sin más.
+- La confirmación del operador de que la puerta está físicamente **cerrada** es
+  la verdad física: se usa el **valor crudo** (`meta.zigbee_value`) más reciente
+  del contacto de **ese** dispositivo.
+- `false/0` ⇒ polaridad `normal`; `true/1` ⇒ polaridad `inverted`.
+- No se filtra por el valor canónico ni por la polaridad guardada: ese filtro es
+  una inferencia circular que nunca corrige un montaje invertido.
+- Se ignoran `bootstrap`, `resync`, eventos de otra entidad y de otro
+  dispositivo.
+- Sin ningún valor crudo utilizable, la comprobación queda **no verificada**
+  (`basis=missing_raw`): no se confirma la polaridad ni se permite empezar los
+  ciclos.
 - Se mantiene la confirmación manual del operador: la puerta se asume cerrada y
   se fija el estado de sesión en `CLOSED`.
+
+## RF-219.1: Detección real de la polaridad (F104.3.1)
+- Antes de pulsar «Comprobar polaridad» el operador deja la puerta cerrada; esa
+  es la única entrada necesaria.
+- El sistema deduce la polaridad sin pasos manuales adicionales y la aplica solo
+  a ese dispositivo.
+- La respuesta y la corrida documentan `verified`, `raw`, `event_id`,
+  `occurred_at`, `age_seconds` y el IEEE del sensor.
+- El incidente HOTEL1 (2026-11-24, crudo `true` con puerta cerrada, evento
+  canónico antiguo `CLOSED`) queda cubierto como regresión en
+  `DoorPolarityEvidenceTest`.
 
 ## RF-220: Arranque y validación de los ciclos de puerta
 - Al pulsar **Empezar ciclos**, el servidor confirma manualmente `CLOSED` y pone

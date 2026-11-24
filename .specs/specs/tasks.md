@@ -11293,6 +11293,34 @@ tests/Unit/KeyDeskAccessTest.php` y regresión completa con 0 fallos.
 - [x] BLOCK 68D.
 - [ ] Prueba física con puerta cerrada y repetición desde estado OPEN.
 
+# Fase 104.3.1 — Detección real de la polaridad
+
+## TSK-F104.3.1-01: Evidencia por valor crudo
+- [x] `DoorPolarityEvidence::infer()` usa el valor crudo más reciente del
+      dispositivo, sin filtrar por estado canónico ni por polaridad guardada.
+- [x] Devuelve `verified`, `raw`, `event_id`, `occurred_at`, `age_seconds` y
+      `device_external_id`.
+- [x] Regresión del incidente HOTEL1 (crudo `true` con puerta cerrada y `CLOSED`
+      histórico) en `DoorPolarityEvidenceTest`.
+
+## TSK-F104.3.1-02: Controlador y contrato
+- [x] `polarity()` pasa el IEEE del dispositivo y persiste la evidencia en la
+      corrida.
+- [x] `attempt/start` responde `409 polarity_unverified` si la comprobación no
+      quedó verificada.
+- [x] Respuesta aditiva `verified|age_seconds|device_external_id`.
+
+## TSK-F104.3.1-03: UI
+- [x] Muestra el valor crudo, su antigüedad y el estado verificado.
+- [x] Sin verificar, no ofrece «Empezar ciclos» y pide un ciclo abrir/cerrar.
+
+## TSK-F104.3.1-04: Verificación
+- [x] `php api/tests/Unit/DoorPolarityEvidenceTest.php` (34 checks),
+      `DoorPolarityTest`, `AttemptEvidenceTest`.
+- [ ] Prueba física en HOTEL1: puerta cerrada → «Comprobar polaridad» deduce
+      `inverted`; abrir ⇒ `OPEN`, cerrar ⇒ `CLOSED`; tres pares válidos.
+- [ ] Regresión `bash api/bin/run-tests.sh` en un entorno con `.env` y BD.
+
 # Fase 105 — Tareas
 
 ## TSK-F105-01: Dominio de medición por punto

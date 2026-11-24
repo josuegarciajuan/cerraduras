@@ -277,6 +277,13 @@ final class SensorWizardController
                 'message' => 'Comprueba primero la polaridad con la puerta cerrada.',
             ]);
         }
+        if ($stepId === 'door' && ($run['door_polarity']['verified'] ?? null) === false) {
+            return Response::json(409, [
+                'error' => 'polarity_unverified',
+                'message' => 'No se pudo leer el estado del contacto. Abre y cierra la puerta '
+                    . 'una vez y vuelve a comprobar la polaridad.',
+            ]);
+        }
         $active = $this->store->findActiveAttemptForRoom((int) $run['room_id']);
         if ($active !== null) {
             return Response::json(409, [
@@ -617,9 +624,12 @@ final class SensorWizardController
                     'polarity' => $forcePolarity,
                     'changed' => $forcePolarity !== $currentPolarity,
                     'basis' => 'forced',
+                    'verified' => true,
                     'raw' => null,
                     'event_id' => null,
                     'occurred_at' => null,
+                    'age_seconds' => null,
+                    'device_external_id' => $device->externalId,
                 ];
             } else {
                 $stmt = $pdo->prepare(
@@ -640,12 +650,15 @@ final class SensorWizardController
                         'meta' => is_array($meta) ? $meta : [],
                     ];
                 }
-                $evidence = DoorPolarityEvidence::infer($events, $currentPolarity);
+                // F104.3.1: el operador confirma que la puerta está cerrada; el
+                // valor crudo más reciente de este contacto decide la polaridad.
+                $evidence = DoorPolarityEvidence::infer($events, $currentPolarity, $device->externalId);
             }
 
             $polarity = (string) $evidence['polarity'];
             $changed = (bool) $evidence['changed'];
             $basis = (string) $evidence['basis'];
+            $verified = (bool) ($evidence['verified'] ?? false);
             $raw = $evidence['raw'];
             if ($changed || $polarity !== $currentPolarity) {
                 $newMeta = DoorPolarity::withPolarity($device->meta, $polarity);
@@ -672,24 +685,33 @@ final class SensorWizardController
                 $stateRepo->maxAppliedEventId($roomId, 'PROXIMITY', $provider),
                 $device->externalId
             );
-            $this->recordPolarity($runId, $polarity, false, $changed, $basis);
-            $message = match ($basis) {
-                'forced' => 'Polaridad fijada manualmente a ' . $polarity . '.',
-                'assumed_current' => 'No hay un evento de puerta cerrada; se mantiene la polaridad '
-                    . $polarity . '.',
-                default => $changed
-                    ? 'Polaridad corregida a ' . $polarity . ' solo en este dispositivo.'
-                    : 'Polaridad confirmada: ' . $polarity . '.',
+            $this->recordPolarity($runId, $polarity, false, $changed, $basis, [
+                'verified' => $verified,
+                'raw' => $raw,
+                'event_id' => $evidence['event_id'] ?? null,
+                'occurred_at' => $evidence['occurred_at'] ?? null,
+                'age_seconds' => $evidence['age_seconds'] ?? null,
+                'device_external_id' => $evidence['device_external_id'] ?? $device->externalId,
+            ]);
+            $message = match (true) {
+                $basis === 'forced' => 'Polaridad fijada manualmente a ' . $polarity . '.',
+                $basis === DoorPolarityEvidence::BASIS_MISSING_RAW =>
+                    'No hay ningún reporte del contacto; abre y cierra la puerta una vez y vuelve a comprobar.',
+                $changed => 'Polaridad corregida a ' . $polarity . ' solo en este dispositivo.',
+                default => 'Polaridad confirmada: ' . $polarity . '.',
             };
             return Response::json(200, [
                 'ok' => true,
                 'polarity' => $polarity,
+                'verified' => $verified,
                 'raw' => $raw,
-                'needs_report' => $basis === DoorPolarityEvidence::BASIS_ASSUMED,
+                'needs_report' => $basis === DoorPolarityEvidence::BASIS_MISSING_RAW,
                 'changed' => $changed,
                 'basis' => $basis,
                 'event_id' => $evidence['event_id'] ?? null,
                 'occurred_at' => $evidence['occurred_at'] ?? null,
+                'age_seconds' => $evidence['age_seconds'] ?? null,
+                'device_external_id' => $evidence['device_external_id'] ?? $device->externalId,
                 'session_state' => 'CLOSED',
                 'message' => $message,
             ]);
@@ -4424,28 +4446,32 @@ final class SensorWizardController
         return null;
     }
 
+    /**
+     * @param array<string,mixed> $extra Evidencia de la comprobación (F104.3.1).
+     */
     private function recordPolarity(
         string $runId,
         string $polarity,
         bool $restored,
         bool $changed = false,
-        string $basis = ''
+        string $basis = '',
+        array $extra = []
     ): void {
         if ($runId === '' || $this->store->load($runId) === null) {
             return;
         }
-        $this->store->withLock($runId, static function (array $r) use ($polarity, $restored, $changed, $basis): array {
-            $r['door_polarity'] = [
+        $this->store->withLock($runId, static function (array $r) use ($polarity, $restored, $changed, $basis, $extra): array {
+            $r['door_polarity'] = array_merge([
                 'value' => $polarity,
                 'checked_at' => gmdate('Y-m-d\TH:i:s\Z'),
                 'restored' => $restored,
                 'changed' => $changed,
                 'basis' => $basis,
-            ];
+            ], $extra);
             return $r;
         });
-        $this->store->appendLog($runId, ['type' => 'door_polarity', 'polarity' => $polarity,
-            'restored' => $restored, 'changed' => $changed, 'basis' => $basis]);
+        $this->store->appendLog($runId, array_merge(['type' => 'door_polarity', 'polarity' => $polarity,
+            'restored' => $restored, 'changed' => $changed, 'basis' => $basis], $extra));
     }
 
     /**

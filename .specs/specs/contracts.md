@@ -15884,12 +15884,18 @@ ventana no ha terminado. `restore` no exige intento activo.
 
 - `force`: `normal|inverted` (opcional). Fija la polaridad manualmente para el
   botón «Invertir polaridad y repetir».
-- Respuesta aditiva: `changed`, `basis` (`closed_event|assumed_current|forced|
-  restore`), `event_id`, `occurred_at`, `needs_report`.
-- No devuelve 422 por evento antiguo; sin evidencia conserva la polaridad actual.
+- Respuesta aditiva: `changed`, `verified`, `basis`
+  (`physical_closed_raw|missing_raw|forced|restore`), `event_id`, `occurred_at`,
+  `age_seconds`, `device_external_id`, `needs_report`.
+- `verified=false` (`basis=missing_raw`) significa que no hay ningún valor crudo
+  del contacto: se conserva la polaridad y no se permite empezar los ciclos.
+- No devuelve 422 por evento antiguo; la confirmación del operador de puerta
+  cerrada es la verdad física.
 
 `POST /dashboard-api/sensores/v2/attempt/start` con `step_id=door`:
 
+- Exige una comprobación de polaridad previa (`checked_at`). Si quedó sin
+  verificar, responde `409 polarity_unverified`.
 - Confirma `CLOSED` antes de crear el intento y pone barrera de eventos.
 - El intento incluye `door_closed_confirmed_at` y
   `initial_live.door_state=CLOSED`.

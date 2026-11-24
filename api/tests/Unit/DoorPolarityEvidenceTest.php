@@ -2,7 +2,13 @@
 declare(strict_types=1);
 
 /**
- * F104.3/RF-219 — inferencia estable de polaridad de puerta.
+ * F104.3.1/RF-219 — la polaridad se deduce del valor CRUDO del contacto con la
+ * puerta físicamente cerrada (confirmación del operador), sin inferencia
+ * circular sobre eventos ya canonizados.
+ *
+ * Regresión del incidente HOTEL1 (2026-11-24): puerta cerrada, último reporte
+ * crudo `true` y evento canónico antiguo `OPEN`; el algoritmo anterior se
+ * quedaba en `normal` y daba la prueba por buena al revés.
  *
  * Run:
  *   php tests/Unit/DoorPolarityEvidenceTest.php
@@ -29,7 +35,7 @@ function pe(string $value, mixed $raw, string $polarity, array $extra = []): arr
     return [
         'id' => $extra['id'] ?? 1,
         'value' => $value,
-        'occurred_at' => '2026-10-30T12:00:00Z',
+        'occurred_at' => $extra['occurred_at'] ?? '2026-10-30T12:00:00Z',
         'discard_reason' => $extra['discard'] ?? null,
         'meta' => array_merge([
             'entity' => 'contact',
@@ -39,58 +45,78 @@ function pe(string $value, mixed $raw, string $polarity, array $extra = []): arr
     ];
 }
 
-echo "Door polarity evidence (F104.3)\n";
+echo "Door polarity evidence (F104.3.1)\n";
 
-$latestOpen = [
-    pe('OPEN', false, 'inverted', ['id' => 10]),
-    pe('CLOSED', true, 'inverted', ['id' => 9]),
+// ── Regresión exacta del incidente de HOTEL1 ────────────────────────────────
+$incident = [
+    // Reporte más reciente: puerta físicamente CERRADA, crudo `true`.
+    // Con la polaridad equivocada (`normal`) quedó canonizado como OPEN.
+    pe('OPEN', true, 'normal', ['id' => 200, 'occurred_at' => '2026-11-24 13:34:23.166']),
+    // Un cierre histórico (crudo `false`) no debe ganar a la evidencia fresca.
+    pe('CLOSED', false, 'normal', ['id' => 199, 'occurred_at' => '2026-11-24 13:30:49.017']),
 ];
-$r = DoorPolarityEvidence::infer($latestOpen, 'inverted');
-same('última OPEN no cambia la polaridad invertida', $r['polarity'], 'inverted');
-same('usa el último CLOSED como evidencia', $r['basis'], 'closed_event');
-same('sin cambio', $r['changed'], false);
-same('evento CLOSED usado', $r['event_id'], 9);
+$r = DoorPolarityEvidence::infer($incident, 'normal', '0x983268fffe99107b');
+same('HOTEL1: puerta cerrada con crudo true ⇒ inversa', $r['polarity'], DoorPolarity::INVERTED);
+same('HOTEL1: la corrección se aplica', $r['changed'], true);
+same('HOTEL1: evidencia verificada', $r['verified'], true);
+same('HOTEL1: base del veredicto', $r['basis'], DoorPolarityEvidence::BASIS_PHYSICAL_CLOSED_RAW);
+same('HOTEL1: usa el reporte más reciente', $r['event_id'], 200);
+same('HOTEL1: valor crudo documentado', $r['raw'], true);
+check('HOTEL1: edad calculada', is_int($r['age_seconds']) && $r['age_seconds'] >= 0);
+same('HOTEL1: dispositivo de la evidencia', $r['device_external_id'], '0x983268fffe99107b');
 
-$normal = [
-    pe('OPEN', true, 'normal', ['id' => 20]),
-    pe('CLOSED', false, 'normal', ['id' => 19]),
-];
+// Con la polaridad ya correcta, el mismo reporte confirma sin cambiar.
+$r = DoorPolarityEvidence::infer($incident, 'inverted', '0x983268fffe99107b');
+same('HOTEL1: ya invertida ⇒ sin cambio', $r['changed'], false);
+same('HOTEL1: sigue invertida', $r['polarity'], DoorPolarity::INVERTED);
+
+// ── Montaje normal: la puerta cerrada reporta `false` ───────────────────────
+$normal = [pe('CLOSED', false, 'normal', ['id' => 20])];
 $r = DoorPolarityEvidence::infer($normal, 'normal');
-same('última OPEN no cambia la polaridad normal', $r['polarity'], 'normal');
-same('normal confirmada', $r['changed'], false);
+same('crudo false ⇒ normal', $r['polarity'], DoorPolarity::NORMAL);
+same('normal verificada', $r['verified'], true);
+same('normal sin cambio', $r['changed'], false);
 
-$onlyOpen = [pe('OPEN', false, 'inverted', ['id' => 30])];
-$r = DoorPolarityEvidence::infer($onlyOpen, 'inverted');
-same('sin CLOSED → mantiene la actual', $r['polarity'], 'inverted');
-same('sin CLOSED → assumed_current', $r['basis'], 'assumed_current');
-same('sin CLOSED → no cambia', $r['changed'], false);
+// Abrir (crudo `true`) y volver a comprobar con la puerta cerrada: el operador
+// acaba de cerrar, así que el último reporte es `false` otra vez.
+$afterCycle = [
+    pe('CLOSED', false, 'normal', ['id' => 31, 'occurred_at' => '2026-10-30T12:00:10Z']),
+    pe('OPEN', true, 'normal', ['id' => 30, 'occurred_at' => '2026-10-30T12:00:05Z']),
+];
+$r = DoorPolarityEvidence::infer($afterCycle, 'normal');
+same('tras ciclo, el cierre decide', $r['polarity'], DoorPolarity::NORMAL);
+same('tras ciclo, gana el más reciente', $r['event_id'], 31);
 
+// ── Un evento de OTRA polaridad ya no se descarta (era la circularidad) ─────
 $differentPolarity = [
-    pe('OPEN', false, 'inverted', ['id' => 40]),
-    pe('CLOSED', true, 'normal', ['id' => 39]),
+    pe('OPEN', true, 'inverted', ['id' => 40]),
 ];
-$r = DoorPolarityEvidence::infer($differentPolarity, 'inverted');
-same('ignora CLOSED de otra polaridad', $r['basis'], 'assumed_current');
-same('mantiene invertida', $r['polarity'], 'inverted');
+$r = DoorPolarityEvidence::infer($differentPolarity, 'normal');
+same('no filtra por la polaridad guardada', $r['polarity'], DoorPolarity::INVERTED);
+same('el filtro se elimina: queda verificado', $r['verified'], true);
 
-$bootstrap = [
-    pe('CLOSED', true, 'inverted', ['id' => 50, 'discard' => 'bootstrap']),
-];
+// ── Exclusiones ────────────────────────────────────────────────────────────
+$bootstrap = [pe('CLOSED', true, 'inverted', ['id' => 50, 'discard' => 'bootstrap'])];
 $r = DoorPolarityEvidence::infer($bootstrap, 'inverted');
-same('ignora bootstrap', $r['basis'], 'assumed_current');
+same('ignora bootstrap', $r['basis'], DoorPolarityEvidence::BASIS_MISSING_RAW);
+same('bootstrap no verifica', $r['verified'], false);
 
-$resync = [
-    pe('CLOSED', true, 'inverted', ['id' => 51, 'meta' => ['source' => 'resync']]),
-];
+$resync = [pe('CLOSED', true, 'inverted', ['id' => 51, 'meta' => ['source' => 'resync']])];
 $r = DoorPolarityEvidence::infer($resync, 'inverted');
-same('ignora resync', $r['basis'], 'assumed_current');
+same('ignora resync', $r['verified'], false);
 
-$otherEntity = [
-    pe('CLOSED', false, 'inverted', ['id' => 52, 'meta' => ['entity' => 'presence']]),
-];
+$otherEntity = [pe('CLOSED', false, 'inverted', ['id' => 52, 'meta' => ['entity' => 'presence']])];
 $r = DoorPolarityEvidence::infer($otherEntity, 'inverted');
-same('ignora entidad que no es contact', $r['basis'], 'assumed_current');
+same('ignora entidad que no es contact', $r['verified'], false);
 
+// Evento de otro dispositivo: no describe este montaje.
+$otherDevice = [pe('CLOSED', true, 'normal', ['id' => 53,
+    'meta' => ['device_external_id' => '0x0000000000000001']])];
+$r = DoorPolarityEvidence::infer($otherDevice, 'normal', '0x983268fffe99107b');
+same('ignora otro dispositivo', $r['verified'], false);
+same('sin evidencia mantiene la polaridad', $r['polarity'], DoorPolarity::NORMAL);
+
+// ── Compatibilidad con eventos antiguos sin zigbee_value ───────────────────
 $canonicalFallback = [[
     'id' => 60,
     'value' => 'CLOSED',
@@ -100,11 +126,21 @@ $canonicalFallback = [[
         'canonical_before_polarity' => 'CLOSED'],
 ]];
 $r = DoorPolarityEvidence::infer($canonicalFallback, 'normal');
-same('deriva raw desde canonical_before_polarity', $r['polarity'], 'normal');
+same('deriva raw desde canonical_before_polarity', $r['polarity'], DoorPolarity::NORMAL);
+
+$canonicalOpen = [[
+    'id' => 61,
+    'value' => 'OPEN',
+    'occurred_at' => '2026-10-30T12:00:00Z',
+    'discard_reason' => null,
+    'meta' => ['entity' => 'contact', 'canonical_before_polarity' => 'OPEN'],
+]];
+$r = DoorPolarityEvidence::infer($canonicalOpen, 'normal');
+same('canonical_before_polarity OPEN ⇒ inversa', $r['polarity'], DoorPolarity::INVERTED);
 
 $empty = DoorPolarityEvidence::infer([], 'inverted');
-same('sin eventos mantiene la actual', $empty['polarity'], 'inverted');
-same('sin eventos assumed_current', $empty['basis'], 'assumed_current');
+same('sin eventos mantiene la actual', $empty['polarity'], DoorPolarity::INVERTED);
+same('sin eventos no verifica', $empty['verified'], false);
 
 check('raw false es cerrado', DoorPolarityEvidence::isClosedRaw(false));
 check('raw "false" es cerrado', DoorPolarityEvidence::isClosedRaw('false'));
