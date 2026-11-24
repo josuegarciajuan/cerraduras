@@ -2584,3 +2584,20 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `node api/tests/Unit/nav.test.js` (5 casos nuevos),
   comprobaciones estáticas en BLOCK 112I del runner, fase 22 de
   `verify-f149.sh` y Playwright `explore-reset.spec.js`.
+
+### F149.5.1 — Numeración de la rejilla (1–9 visual vs 0–8 interna)
+
+- **Motivo**: los patrones configurados en F149.5 se guardaron en numeración
+  visible (1–9) mientras el lienzo envía los puntos como 0–8. Ningún patrón
+  abría aunque los dos hashes existieran y el gate distinguiera los roles.
+  Equivalencia: `interno = visual − 1` (`7-4-1-2-3-6-5` → `6-3-0-1-2-5-4`).
+- **`lib/grid.js`**: única fuente de la conversión
+  (`visualToInternal`, `normalizeInternal`).
+- **`bin/set-pattern.js`**: acepta numeración **visual 1–9 por defecto** y
+  convierte antes de hashear; `--grid=0-8` permite la interna. Sigue sin
+  imprimir el patrón ni el hash.
+- **Verificación**: `node tests/Unit/viavalentia-gate-grid.test.js`, bloque
+  112E2 del runner y fase 5 de `verify-f149.sh`. Los dos patrones de producción
+  se regeneraron y se comprobaron con el mismo formato que envía el lienzo.
+- **Sin cambios de contrato**: la API y la página no se tocan; solo el
+  configurador del gate y su documentación.

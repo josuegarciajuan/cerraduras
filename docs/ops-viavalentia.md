@@ -291,12 +291,32 @@ el patrón y lo transmite a PHP; **el navegador no puede elegirlo**.
 - **`/panel#ro`**: sigue usando la sesión CRM, sin patrón. El editor se muestra
   a `admin` y `operator` (los mismos roles con `map:write`); el resto, no.
 
+### Numeración de la rejilla (importante)
+
+Hay dos numeraciones y confundirlas deja el patrón inservible:
+
+| Numeración | `1` | `9` | Quién la usa |
+|---|---|---|---|
+| **visual 1–9** | arriba izquierda | abajo derecha | las personas; **es la del configurador** |
+| interna 0–8 | arriba izquierda (`0`) | abajo derecha (`8`) | el lienzo (`public/pattern.js`) y la API |
+
+La equivalencia es `interno = visual − 1`. `set-pattern.js` convierte por
+defecto desde la numeración visual; con `--grid=0-8` acepta la interna. Si un
+patrón que «funcionaba» deja de abrir tras cambiar el hash, casi siempre es que
+se guardó en la numeración equivocada.
+
 Fijar o cambiar los patrones (sin dejarlos en el historial del shell):
 
 ```bash
-printf '%s' 'patrón-n-n-n' | node /root/viavalentia-gate/bin/set-pattern.js --role=viewer --stdin
-printf '%s' 'patrón-n-n-n' | node /root/viavalentia-gate/bin/set-pattern.js --role=editor --stdin
+printf '%s' 'patrón-con-puntos-1-a-9' | node /root/viavalentia-gate/bin/set-pattern.js --role=viewer --stdin
+printf '%s' 'patrón-con-puntos-1-a-9' | node /root/viavalentia-gate/bin/set-pattern.js --role=editor --stdin
 systemctl restart viavalentia-gate    # opcional: los hashes se releen solos
+```
+
+Para comprobar un patrón con el mismo formato que envía el lienzo (0–8):
+
+```bash
+cd /root/viavalentia-gate && node -e 'const {readEnvFile}=require("./lib/env");const p=require("./lib/pattern");const e=readEnvFile();p.verifyPatternAsync(process.argv[1],e.PATTERN_HASH_VIEWER).then(r=>console.log("viewer",r))' '0-1-2-5-8'
 ```
 
 Comprobaciones:

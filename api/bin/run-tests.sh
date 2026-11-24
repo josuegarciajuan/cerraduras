@@ -12135,6 +12135,25 @@ else
     printf '%s\n' "$F149E2_OUT" | tail -20 | sed 's/^/          /'
 fi
 
+# F149.5.1: la rejilla se cuenta 1–9, el lienzo envía 0–8. Si se confunden,
+# ningún patrón abre aunque los hashes existan.
+if F149E3_OUT=$(node tests/Unit/viavalentia-gate-grid.test.js 2>&1); then
+    while IFS= read -r line; do
+        case "$line" in
+            *"✅"*) pass "F149.5.1: $(printf '%s' "$line" | sed 's/.*✅ //')" ;;
+        esac
+    done < <(printf '%s\n' "$F149E3_OUT" | tail -40)
+    pass "F149.5.1: numeración de la rejilla en verde"
+else
+    while IFS= read -r line; do
+        case "$line" in
+            *"❌"*) fail "F149.5.1: $(printf '%s' "$line" | sed 's/.*❌ //')" ;;
+        esac
+    done < <(printf '%s\n' "$F149E3_OUT" | tail -40)
+    fail "F149.5.1: numeración de la rejilla"
+    printf '%s\n' "$F149E3_OUT" | tail -20 | sed 's/^/          /'
+fi
+
 # =============================================================================
 # BLOCK 112F — F149 fase 6: maqueta 3D estática
 # Trazabilidad: F149 (RF-573, RF-585)
