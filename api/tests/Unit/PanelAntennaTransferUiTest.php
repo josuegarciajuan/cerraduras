@@ -58,6 +58,7 @@ check('retoma transferencias degradadas', str_contains($js, 'F150/F153.2'));
 
 check('la antena actual solo se bloquea si está caída', str_contains($js, 'var disabled = offline;'));
 check('banner de modo reparar', str_contains($js, 'Modo reparar.'));
+check('muestra la antena pendiente del pack', str_contains($js, 'pack.pending_antenna_name'));
 check('aviso de nada que reparar', str_contains($js, 'no hay nada que reparar'));
 check('botón reparar los que faltan', str_contains($js, 'Reparar los que faltan'));
 check('progreso de reparación en la misma antena', str_contains($js, 'Reparando en la misma antena.'));
