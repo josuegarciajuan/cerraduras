@@ -238,6 +238,11 @@ final class ZigbeePackTransferService
         }
         $repairInPlace = $counts['repair'] > 0;
         $isCurrentAntenna = $pack['antenna_id'] !== null && (int) $pack['antenna_id'] === $target->id;
+        // "Ya está todo" es que la antena destino los liste, no que la BD lo diga.
+        $allInTarget = $counts['total'] > 0 && $counts['already'] === $counts['total'];
+        $onlyPendingAntenna = $pack['pending_antenna_id'] !== null
+            && (int) $pack['pending_antenna_id'] === $target->id
+            && !$isCurrentAntenna;
 
         $connectivity = $this->connectivity->forAntenna($target);
         $fromConnectivity = $from !== null ? $this->connectivity->forAntenna($from) : null;
@@ -255,7 +260,8 @@ final class ZigbeePackTransferService
         if ($from !== null && !(bool) ($fromConnectivity['online'] ?? false)) {
             $warnings[] = 'La antena actual no está conectada; su limpieza quedará pendiente hasta que vuelva.';
         }
-        if ($from !== null && strcasecmp((string) $from->coordinatorIeee, (string) $target->coordinatorIeee) === 0
+        if ($from !== null && $from->id !== $target->id
+            && strcasecmp((string) $from->coordinatorIeee, (string) $target->coordinatorIeee) === 0
             && (string) $from->coordinatorIeee !== ''
         ) {
             $warnings[] = 'La antena destino es la misma red que la actual: no hay nada que emparejar.';
@@ -263,11 +269,11 @@ final class ZigbeePackTransferService
 
         // F153.2: reparar en la misma antena. Solo se piden los dispositivos que
         // la antena no tiene; el resto no se toca y no se hace un viaje doble.
-        $repairSameAntenna = $isCurrentAntenna && $repairInPlace;
+        $repairSameAntenna = ($isCurrentAntenna || $onlyPendingAntenna) && $repairInPlace;
         if ($repairSameAntenna) {
             $warnings[] = 'Modo reparar: esta ya es la antena del pack y falta ' . $counts['repair']
                 . ' dispositivo(s). Solo se pedirá emparejar esos; los demás no se tocan.';
-        } elseif ($isCurrentAntenna && !$repairInPlace) {
+        } elseif (($isCurrentAntenna || $onlyPendingAntenna) && $allInTarget) {
             $warnings[] = 'Todos los dispositivos del pack ya están en esta antena: no hay nada que reparar.';
         }
 
@@ -313,10 +319,10 @@ final class ZigbeePackTransferService
             'recent_transfer' => $repairSameAntenna ? null : $recent,
             'repair' => $repairSameAntenna,
             'is_current_antenna' => $isCurrentAntenna,
-            'nothing_to_repair' => $isCurrentAntenna && !$repairInPlace,
+            'nothing_to_repair' => ($isCurrentAntenna || $onlyPendingAntenna) && $allInTarget,
             'can_start' => $active === null
                 && (bool) $connectivity['online']
-                && !($isCurrentAntenna && !$repairInPlace)
+                && !$allInTarget
                 && ($counts['ready'] + $counts['waiting'] + $counts['already'] > 0 || $zigbee === []),
             'pairing_seconds' => self::PAIRING_SECONDS,
         ];
@@ -339,10 +345,13 @@ final class ZigbeePackTransferService
         }
 
         $isCurrentAntenna = $pack['antenna_id'] !== null && (int) $pack['antenna_id'] === $target->id;
+        $isPendingAntenna = $pack['pending_antenna_id'] !== null
+            && (int) $pack['pending_antenna_id'] === $target->id;
+        $repairTarget = $isCurrentAntenna || $isPendingAntenna;
 
-        // F153.2: reparar en la antena actual no es un cambio de antena, así que
-        // no se aplica el freno de cambios seguidos.
-        if (!$recentConfirmed && !$isCurrentAntenna) {
+        // F153.2: reparar en la antena del pack no es un cambio de antena, así
+        // que no se aplica el freno de cambios seguidos.
+        if (!$recentConfirmed && !$repairTarget) {
             $recent = $this->recentTransfer($packId);
             if ($recent !== null) {
                 throw new ApiException(
@@ -410,7 +419,7 @@ final class ZigbeePackTransferService
                 $needsWork++;
             }
         }
-        if ($isCurrentAntenna && $needsWork === 0) {
+        if ($repairTarget && $needsWork === 0) {
             throw new ApiException(
                 409,
                 'nothing_to_repair',
@@ -2171,15 +2180,27 @@ final class ZigbeePackTransferService
     }
 
     /** @param array<string,mixed> $pack @param list<array<string,mixed>> $devices */
+    /**
+     * F153.2: el origen real de la limpieza es la antena en la que están los
+     * dispositivos, no el último pack completado. Tras una transferencia
+     * degradada `device_packs.antenna_id` puede apuntar a otra antena y la
+     * limpieza acabaría en el sitio equivocado.
+     */
     private function fromAntennaId(array $pack, array $devices): ?int
     {
-        if (isset($pack['antenna_id']) && $pack['antenna_id'] !== null) {
-            return (int) $pack['antenna_id'];
-        }
+        $counts = [];
         foreach ($devices as $device) {
             if ($device['antenna_id'] !== null) {
-                return (int) $device['antenna_id'];
+                $id = (int) $device['antenna_id'];
+                $counts[$id] = ($counts[$id] ?? 0) + 1;
             }
+        }
+        if ($counts !== []) {
+            arsort($counts);
+            return (int) array_key_first($counts);
+        }
+        if (isset($pack['antenna_id']) && $pack['antenna_id'] !== null) {
+            return (int) $pack['antenna_id'];
         }
         return null;
     }

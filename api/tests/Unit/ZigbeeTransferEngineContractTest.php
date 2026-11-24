@@ -92,10 +92,12 @@ check(
 $repository = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferRepository.php');
 check('el panel puede retomar degradadas', str_contains($repository, 'public function findResumableByPack('));
 check('ruta de retomar', str_contains($routes, '/antenna-transfer/resumable'));
-check('reparar no exige confirmar cambio reciente', str_contains($service, '&& !$isCurrentAntenna'));
+check('reparar no exige confirmar cambio reciente', str_contains($service, '&& !$repairTarget'));
 check('nada que reparar es un error explícito', str_contains($service, "'nothing_to_repair'"));
 check('"ya estaba" sale del plan de la antena', str_contains($service, "(\$plan['status'] ?? '') === ZigbeePackTransferPlanner::SKIP"));
 check('el reintento recupera los perdidos', str_contains($service, "|| \$verify === 'LOST'"));
+check('el origen se deduce de los dispositivos', str_contains($service, 'arsort($counts)'));
+check('nada que reparar mira la antena, no la BD', str_contains($service, '$allInTarget'));
 
 // ── Verificación real ─────────────────────────────────────────────────────
 check('verifica tráfico en la antena nueva', str_contains($service, 'private function deviceLiveSince('));
