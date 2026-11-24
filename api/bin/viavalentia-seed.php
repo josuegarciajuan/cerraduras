@@ -9,7 +9,7 @@ declare(strict_types=1);
  *   1. las 60 habitaciones (201–220, 301–320, 401–420) como STANDARD sin pack,
  *   2. el layout `viavalentia` con el hash de la plantilla,
  *   3. las 75 asignaciones de posición (60 salas + 15 cámaras),
- *   4. los 105 vínculos cámara → habitación con su calidad de visión.
+ *   4. los 105 vínculos cámara → **hueco** con su calidad de visión (F152).
  *
  * Nunca borra, nunca renombra, nunca cambia la planta de una sala existente y
  * nunca toca los vínculos manuales previos. Cada ejecución deja un lote en
@@ -128,16 +128,34 @@ if ($rollbackFile !== '') {
             $pdo->exec('DELETE FROM map_slot_assignments WHERE room_id IN (' . implode(',', array_values($roomIdByCode)) . ')');
         }
 
-        $delLink = $pdo->prepare('DELETE FROM hotel_camera_rooms WHERE camera_id = :c AND room_id = :r');
+        // F152: los vínculos del seed son cámara→hueco.
+        $delSlotLink = $pdo->prepare(
+            'DELETE FROM hotel_camera_slots
+              WHERE layout_id = :l AND floor = :f AND slot_key = :s AND camera_id = :c'
+        );
         $camId = $pdo->prepare('SELECT id FROM hotel_cameras WHERE code = :c');
+        $layoutLookup = null;
         foreach ($links as $pair) {
             $camId->execute([':c' => (string) ($pair['camera_code'] ?? '')]);
             $cameraId = $camId->fetchColumn();
-            $roomId = $roomIdByCode[(string) ($pair['room_code'] ?? '')] ?? null;
-            if ($cameraId === false || $cameraId === null || $roomId === null) {
+            if ($cameraId === false || $cameraId === null) {
                 continue;
             }
-            $delLink->execute([':c' => (int) $cameraId, ':r' => $roomId]);
+            if ($layoutLookup === null) {
+                $layoutLookup = $pdo->prepare('SELECT id FROM map_layouts WHERE code = :c');
+                $layoutLookup->execute([':c' => (string) $batch['layout_code']]);
+            }
+            $layoutLookup->execute([':c' => (string) $batch['layout_code']]);
+            $layoutIdForLink = $layoutLookup->fetchColumn();
+            if ($layoutIdForLink === false) {
+                continue;
+            }
+            $delSlotLink->execute([
+                ':l' => (int) $layoutIdForLink,
+                ':f' => (int) ($pair['floor'] ?? 0),
+                ':s' => (string) ($pair['slot'] ?? ''),
+                ':c' => (int) $cameraId,
+            ]);
         }
 
         if ($roomIdByCode !== []) {
@@ -372,18 +390,30 @@ try {
         $batch['assignment_ids'][] = (int) $pdo->lastInsertId();
     }
 
-    // Vínculos cámara → habitación (solo crea los que faltan).
-    // hotel_camera_rooms no tiene id propio (PK compuesta camera_id+room_id).
-    $findLink = $pdo->prepare('SELECT coverage FROM hotel_camera_rooms WHERE camera_id = :c AND room_id = :r');
-    $insertLink = $pdo->prepare('INSERT INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, :v)');
+    // Vínculos cámara → hueco (F152): solo crea los que faltan y respeta los manuales.
+    $findLink = $pdo->prepare(
+        'SELECT coverage FROM hotel_camera_slots
+          WHERE layout_id = :l AND floor = :f AND slot_key = :s AND camera_id = :c'
+    );
+    $insertLink = $pdo->prepare(
+        'INSERT INTO hotel_camera_slots (layout_id, floor, slot_key, camera_id, coverage)
+         VALUES (:l, :f, :s, :c, :v)'
+    );
+    $updateLink = $pdo->prepare(
+        'UPDATE hotel_camera_slots SET coverage = :v
+          WHERE layout_id = :l AND floor = :f AND slot_key = :s AND camera_id = :c'
+    );
     $linksCreated = 0;
     foreach ($plan['camera_links'] as $link) {
         $cameraId = $cameraIds[$link['camera_code']] ?? 0;
-        $roomId = $existingRooms[$link['room_code']] ?? 0;
-        if ($cameraId === 0 || $roomId === 0) {
+        if ($cameraId === 0) {
             continue;
         }
-        $findLink->execute([':c' => $cameraId, ':r' => $roomId]);
+        $slotKey = (string) ($link['slot'] ?? '');
+        if ($slotKey === '') {
+            continue;
+        }
+        $findLink->execute([':l' => $layoutId, ':f' => $link['floor'], ':s' => $slotKey, ':c' => $cameraId]);
         $current = $findLink->fetch(PDO::FETCH_ASSOC);
         if ($current !== false) {
             if ((string) $current['coverage'] === 'manual') {
@@ -391,17 +421,29 @@ try {
                 continue;
             }
             if ((string) $current['coverage'] !== $link['coverage']) {
-                $pdo->prepare('UPDATE hotel_camera_rooms SET coverage = :v WHERE camera_id = :c AND room_id = :r')
-                    ->execute([':v' => $link['coverage'], ':c' => $cameraId, ':r' => $roomId]);
+                $updateLink->execute([
+                    ':v' => $link['coverage'],
+                    ':l' => $layoutId,
+                    ':f' => $link['floor'],
+                    ':s' => $slotKey,
+                    ':c' => $cameraId,
+                ]);
             }
             continue;
         }
-        $insertLink->execute([':c' => $cameraId, ':r' => $roomId, ':v' => $link['coverage']]);
+        $insertLink->execute([
+            ':l' => $layoutId,
+            ':f' => $link['floor'],
+            ':s' => $slotKey,
+            ':c' => $cameraId,
+            ':v' => $link['coverage'],
+        ]);
         $batch['links'][] = [
             'camera_id' => $cameraId,
-            'room_id' => $roomId,
+            'floor' => (int) $link['floor'],
+            'slot' => $slotKey,
             'camera_code' => $link['camera_code'],
-            'room_code' => $link['room_code'],
+            'coverage' => $link['coverage'],
         ];
         $linksCreated++;
     }

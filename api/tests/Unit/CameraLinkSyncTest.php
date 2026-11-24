@@ -2,10 +2,10 @@
 declare(strict_types=1);
 
 /**
- * F149 / RF-575 — sincronización de vínculos cámara → habitación.
+ * F152 / RF-626 — sincronización de vínculos cámara → hueco.
  *
- * Requiere base de datos. Trabaja sobre un layout temporal `t149c` con una
- * cámara y dos salas, y purga todo al terminar. Nunca borra vínculos.
+ * Requiere base de datos. Trabaja sobre un layout temporal `t152c` con una
+ * cámara y dos huecos, y purga todo al terminar. Nunca borra `manual`.
  *
  * Run: php tests/Unit/CameraLinkSyncTest.php
  */
@@ -41,7 +41,7 @@ function check(bool $cond, string $msg): void
     $cond ? pass($msg) : fail($msg);
 }
 
-echo "CameraLinkSyncTest (F149 / RF-575)\n";
+echo "CameraLinkSyncTest (F152 / RF-626)\n";
 echo str_repeat('=', 60) . "\n\n";
 
 try {
@@ -54,22 +54,14 @@ try {
 $template = MapTemplate::fromFile(dirname(__DIR__, 2) . '/config/map/viavalentia.v1.json');
 $service = new MapAssignmentService($pdo, $template);
 
-// ── Layout real: todo sembrado, nada que crear ────────────────────────
-$real = $service->syncCameraLinks('viavalentia', false);
-check($real['to_create'] === [], 'el layout real no necesita vínculos nuevos');
-check($real['created'] === 0, 'dry-run no crea nada');
-check($real['applied'] === false, 'dry-run no aplica');
-
-$byFloor = $service->syncCameraLinks('viavalentia', false, 3);
-check($byFloor['to_create'] === [], 'filtro por planta 3: nada que crear');
-
 // ── Layout temporal con huecos a propósito ────────────────────────────
-$code = 't149c';
+$code = 't152c';
 $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$code}')");
 $pdo->exec("DELETE FROM map_layouts WHERE code='{$code}'");
 $pdo->exec("INSERT INTO map_layouts (code, name, template_file, template_version, template_sha256, revision)
-            VALUES ('{$code}', 'Test vínculos', 'viavalentia.v1.json', 1, '" . str_repeat('c', 64) . "', 0)");
+            VALUES ('{$code}', 'Test cámaras por hueco', 'viavalentia.v1.json', 1, '" . str_repeat('c', 64) . "', 0)");
 $layoutId = (int) $pdo->lastInsertId();
+$pdo->exec("DELETE FROM hotel_camera_slots WHERE layout_id = {$layoutId}");
 
 $camera = (int) $pdo->query('SELECT id FROM hotel_cameras WHERE code = "hotel-realm-ch1" LIMIT 1')->fetchColumn();
 $room205 = (int) $pdo->query("SELECT id FROM rooms WHERE code='205' LIMIT 1")->fetchColumn();
@@ -82,59 +74,59 @@ $ins->execute([':l' => $layoutId, ':s' => 'C1', ':k' => 'CAMERA', ':r' => null, 
 $ins->execute([':l' => $layoutId, ':s' => 'H05', ':k' => 'ROOM', ':r' => $room205, ':c' => null]);
 $ins->execute([':l' => $layoutId, ':s' => 'H01', ':k' => 'ROOM', ':r' => $room201, ':c' => null]);
 
-// Se eliminan los vínculos previos de ch1 con 205/201 para simular los que faltan.
-$pdo->exec("DELETE FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id IN ({$room205},{$room201})");
+$slotCount = static function (int $layoutId, string $slot, string $coverage = '') use ($pdo, $camera): int {
+    $sql = "SELECT COUNT(*) FROM hotel_camera_slots WHERE layout_id={$layoutId} AND slot_key='{$slot}' AND camera_id={$camera}";
+    if ($coverage !== '') {
+        $sql .= " AND coverage='{$coverage}'";
+    }
+    return (int) $pdo->query($sql)->fetchColumn();
+};
 
 $dry = $service->syncCameraLinks($code, false, 2);
-$pairs = array_map(static fn(array $l): string => $l['camera_id'] . '|' . $l['room_id'], $dry['to_create']);
-check(in_array($camera . '|' . $room205, $pairs, true), 'detecta el vínculo que falta (205)');
-check(in_array($camera . '|' . $room201, $pairs, true), 'detecta el vínculo que falta (201)');
-check($dry['created'] === 0, 'el dry-run sigue sin crear');
-$dryExtra = array_map(static fn(array $l): string => $l['camera_id'] . '|' . $l['room_id'], $dry['extra']);
-check(!in_array($camera . '|' . $room205, $dryExtra, true), 'el vínculo esperado no se informa como extra');
+$pairs = array_map(static fn(array $l): string => $l['slot_key'] . '|' . $l['camera_id'], $dry['to_create']);
+check(in_array('H05|' . $camera, $pairs, true), 'detecta el hueco H05 sin cámara');
+check(in_array('H01|' . $camera, $pairs, true), 'detecta el hueco H01 sin cámara');
+check($dry['created'] === 0, 'el dry-run no crea');
+check($slotCount($layoutId, 'H05') === 0, 'el dry-run no escribe en la BD');
 
 $apply = $service->syncCameraLinks($code, true, 2);
-check($apply['created'] >= 2, 'aplica y crea los vínculos que faltan', (string) $apply['created']);
-$now = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id IN ({$room205},{$room201})")->fetchColumn();
-check($now === 2, 'los vínculos existen en la BD');
+check($apply['created'] >= 2, 'aplica y crea los vínculos que faltan');
+check($slotCount($layoutId, 'H05') === 1, 'el hueco H05 tiene la cámara');
+check($slotCount($layoutId, 'H01') === 1, 'el hueco H01 tiene la cámara');
 
 $again = $service->syncCameraLinks($code, true, 2);
 check($again['to_create'] === [] && $again['created'] === 0, 'la segunda sincronización no crea nada');
 
-// ── Un vínculo manual previo nunca se borra ───────────────────────────
-$pdo->prepare("INSERT INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, 'manual')
-               ON DUPLICATE KEY UPDATE coverage='manual'")->execute([':c' => $camera, ':r' => $room205]);
-$manual = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id={$room205} AND coverage='manual'")->fetchColumn();
-check($manual === 1, 'el vínculo manual de prueba existe');
+// ── Un vínculo manual previo nunca se sobrescribe ni se borra ─────────
+$pdo->prepare("UPDATE hotel_camera_slots SET coverage='manual'
+                WHERE layout_id=:l AND slot_key='H05' AND camera_id=:c")
+    ->execute([':l' => $layoutId, ':c' => $camera]);
+check($slotCount($layoutId, 'H05', 'manual') === 1, 'el vínculo manual de prueba existe');
 
 $afterManual = $service->syncCameraLinks($code, true, 2);
-check($afterManual['created'] === 0, 'un manual no se toca ni se duplica');
-$stillManual = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id={$room205} AND coverage='manual'")->fetchColumn();
-check($stillManual === 1, 'el manual sigue ahí');
+check($afterManual['created'] === 0, 'un manual no se duplica');
+check($slotCount($layoutId, 'H05', 'manual') === 1, 'el manual conserva su cobertura');
 
-// ── `extra` informa pero no borra ─────────────────────────────────────
-$pdo->prepare("INSERT INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, 'direct')
-               ON DUPLICATE KEY UPDATE coverage='direct'")->execute([':c' => $camera, ':r' => $room201]);
-// El layout ya no incluye H01 -> ese vínculo sale como extra.
-$pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id={$layoutId} AND slot_key='H01'");
-$extra = $service->syncCameraLinks($code, true, 2);
-$extraPairs = array_map(static fn(array $l): string => $l['camera_id'] . '|' . $l['room_id'], $extra['extra']);
-check(in_array($camera . '|' . $room201, $extraPairs, true), 'informa del vínculo que sobra');
-$stillThere = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id={$room201}")->fetchColumn();
-check($stillThere === 1, 'el vínculo extra no se borra');
+// ── `extra` informa; `prune` borra solo lo no manual ──────────────────
+// La cámara pasa de la posición C1 (cubre H01) a C2 (no lo cubre): H01 sobra.
+$pdo->exec("UPDATE map_slot_assignments SET slot_key='C2' WHERE layout_id={$layoutId} AND slot_key='C1'");
+$extra = $service->syncCameraLinks($code, false, 2);
+$extraPairs = array_map(static fn(array $l): string => $l['slot_key'] . '|' . $l['camera_id'], $extra['extra']);
+check(in_array('H01|' . $camera, $extraPairs, true), 'informa del vínculo que sobra');
+
+$noPrune = $service->syncCameraLinks($code, true, 2);
+check($slotCount($layoutId, 'H01') === 1, 'sin prune el vínculo extra no se borra');
+
+$prune = $service->syncCameraLinks($code, true, 2, true);
+check($prune['deleted'] >= 1, 'con prune elimina el vínculo no manual');
+check($slotCount($layoutId, 'H01') === 0, 'el hueco H01 queda sin cámara');
+check($slotCount($layoutId, 'H05', 'manual') === 1, 'el manual sobrevive al prune');
 
 // ── Limpieza ──────────────────────────────────────────────────────────
-$pdo->exec("DELETE FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id={$room201}");
-$pdo->exec("DELETE FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id={$room205}");
+$pdo->exec("DELETE FROM hotel_camera_slots WHERE layout_id={$layoutId}");
 $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id={$layoutId}");
 $pdo->exec("DELETE FROM map_layouts WHERE id={$layoutId}");
-// Se restauran los vínculos originales de la cámara real.
-$pdo->prepare("INSERT IGNORE INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, 'direct')")
-    ->execute([':c' => $camera, ':r' => $room205]);
-$pdo->prepare("INSERT IGNORE INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, 'direct')")
-    ->execute([':c' => $camera, ':r' => $room201]);
-$restored = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE camera_id={$camera} AND room_id IN ({$room205},{$room201})")->fetchColumn();
-check($restored === 2, 'se restauran los vínculos reales de ch1');
+check((int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_slots WHERE layout_id={$layoutId}")->fetchColumn() === 0, 'limpieza del layout temporal');
 
 echo "\n" . str_repeat('=', 60) . "\n";
 echo "Passed: {$passed}  Failed: {$failed}\n";

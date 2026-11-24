@@ -192,15 +192,20 @@ phase1() {
       WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='hotel_camera_rooms' AND COLUMN_NAME='coverage'")
   expect_eq "hotel_camera_rooms.coverage existe" "1" "$cov"
 
+  # F152: la tabla heredada no se borra (rollback), pero ya no se lee.
   local manual
   manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
   expect_eq "quedan 4 vínculos heredados en manual" "4" "$manual"
 
-  local manual_floor0
-  manual_floor0=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms h
-      JOIN rooms r ON r.id = h.room_id
-     WHERE h.coverage='manual' AND r.floor = 0")
-  expect_eq "los vínculos manuales son de salas sin planta (heredados)" "$manual" "$manual_floor0"
+  local slots_table
+  slots_table=$(mysql_q "SELECT COUNT(*) FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='hotel_camera_slots'")
+  expect_eq "tabla hotel_camera_slots existe" "1" "$slots_table"
+
+  local slot_links
+  slot_links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_slots s
+      JOIN map_layouts l ON l.id = s.layout_id WHERE l.code='viavalentia'")
+  expect_eq "105 vínculos cámara→hueco en viavalentia" "105" "$slot_links"
 
   # ── HTTP (misma implementación que BLOCK 112A) ─────────────────────
   local http_out
@@ -270,9 +275,10 @@ phase2() {
   fi
 
   local links
-  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN
-      (SELECT id FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$')")
-  expect_eq "105 vínculos cámara→habitación" "105" "$links"
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_slots s
+      JOIN map_layouts l ON l.id = s.layout_id
+     WHERE l.code='viavalentia' AND s.floor IN (2,3,4)")
+  expect_eq "105 vínculos cámara→hueco" "105" "$links"
 
   local manual
   manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
@@ -693,9 +699,10 @@ phase11() {
   rooms=$(mysql_q "SELECT COUNT(*) FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$'")
   expect_eq "60 habitaciones del hotel" "60" "$rooms"
   local links
-  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN
-      (SELECT id FROM rooms WHERE floor IN (2,3,4) AND code REGEXP '^[234][0-2][0-9]$')")
-  expect_eq "105 vínculos de cámara" "105" "$links"
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_slots s
+      JOIN map_layouts l ON l.id = s.layout_id
+     WHERE l.code='viavalentia' AND s.floor IN (2,3,4)")
+  expect_eq "105 vínculos de cámara por hueco" "105" "$links"
   local manual
   manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
   expect_eq "4 vínculos heredados intactos" "4" "$manual"
@@ -1186,11 +1193,12 @@ phase21() {
 
   # ── Vínculos cámara→sala y manuales intactos ───────────────────────
   local links manual
-  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms
-                     WHERE room_id IN (SELECT id FROM rooms WHERE floor IN (2,3,4))")
-  expect_eq "los vínculos cámara→habitación se mantienen" "105" "$links"
-  manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
-  expect_eq "los vínculos manuales se conservan" "4" "$manual"
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_slots s
+                     JOIN map_layouts l ON l.id = s.layout_id
+                    WHERE l.code='viavalentia' AND s.floor IN (2,3,4)")
+  expect_eq "los vínculos cámara→hueco se mantienen" "105" "$links"
+  manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_slots WHERE coverage='manual'")
+  expect_eq "los vínculos manuales por hueco se conservan" "0" "$manual"
 
   # ── El arreglo es idempotente ──────────────────────────────────────
   if out=$(cd "$API" && php bin/viavalentia-orientation-fix.php 2>&1) && printf '%s' "$out" | grep -q 'ya está corregido'; then

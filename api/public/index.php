@@ -2409,6 +2409,36 @@ $router->post(
     array_merge($authFactory(['map:write']), [$csrfMw])
 );
 
+// --- F152: cámaras por hueco del plano ---
+$router->get(
+    '/api/v1/map/layouts/{code}/slot-cameras',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->slotCameras($request);
+    },
+    $authFactory(['map:read'])
+);
+$router->get(
+    '/api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->slotCameraList($request);
+    },
+    $authFactory(['map:read'])
+);
+$router->put(
+    '/api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras/{cameraId}',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->slotCameraAssign($request);
+    },
+    array_merge($authFactory(['map:write']), [$csrfMw])
+);
+$router->delete(
+    '/api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras/{cameraId}',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->slotCameraUnassign($request);
+    },
+    array_merge($authFactory(['map:write']), [$csrfMw])
+);
+
 $router->get(
     '/api/v1/map/event-stream',
     function () use ($pdoProvider) {
@@ -2934,13 +2964,15 @@ $router->post('/almacen-api/cameras/sync',      [$warehouseCameraController, 'sy
 // Inventario global + asignación N:M a habitaciones STANDARD. La URL de
 // conexión se guarda cifrada y nunca se devuelve por API.
 $hotelCameraRepo = new \App\Domain\HotelCameras\HotelCameraRepository($pdo);
+$hotelCameraResolver = new \App\Domain\HotelCameras\CameraTargetResolver($pdo);
 $hotelCameraController = new \App\Http\Controllers\HotelCameraController(
     $pdo,
     $hotelCameraRepo,
-    new \App\Domain\HotelCameras\HotelCameraAssignmentService($pdo, $hotelCameraRepo),
+    new \App\Domain\HotelCameras\HotelCameraAssignmentService($pdo, $hotelCameraRepo, $hotelCameraResolver),
     new \App\Domain\HotelCameras\CameraConnectionCipher(),
     new \App\Domain\HotelCameras\HotelCameraProbe(),
-    new \App\Domain\HotelCameras\HotelCameraStreamRegistry($go2rtcClient)
+    new \App\Domain\HotelCameras\HotelCameraStreamRegistry($go2rtcClient),
+    $hotelCameraResolver
 );
 $hotelCameraRecordingController = new \App\Http\Controllers\HotelCameraRecordingController(
     $pdo,
@@ -2952,10 +2984,12 @@ $router->get('/api/v1/hotel-cameras/{id}',                   [$hotelCameraContro
 $router->patch('/api/v1/hotel-cameras/{id}',                 [$hotelCameraController, 'update'],   $authFactory(['rooms:write']));
 $router->delete('/api/v1/hotel-cameras/{id}',                [$hotelCameraController, 'delete'],   $authFactory(['rooms:write']));
 $router->post('/api/v1/hotel-cameras/{id}/probe',            [$hotelCameraController, 'probe'],    $authFactory(['rooms:write']));
+$router->get('/api/v1/hotel-cameras/{id}/slots',             [$hotelCameraController, 'slotsForCamera'], $authFactory(['rooms:read']));
 $router->get('/api/v1/hotel-cameras/{id}/rooms',             [$hotelCameraController, 'roomsForCamera'], $authFactory(['rooms:read']));
 $router->get('/api/v1/rooms/{id}/hotel-cameras',             [$hotelCameraController, 'camerasForRoom'], $authFactory(['rooms:read']));
-$router->put('/api/v1/rooms/{id}/hotel-cameras/{cameraId}',  [$hotelCameraController, 'assign'],   $authFactory(['rooms:write']));
-$router->delete('/api/v1/rooms/{id}/hotel-cameras/{cameraId}', [$hotelCameraController, 'unassign'], $authFactory(['rooms:write']));
+// F152: la asignación cámara→habitación ya no existe; se responde 410 con el hueco.
+$router->put('/api/v1/rooms/{id}/hotel-cameras/{cameraId}',  [$hotelCameraController, 'assignToRoom'],   $authFactory(['rooms:write']));
+$router->delete('/api/v1/rooms/{id}/hotel-cameras/{cameraId}', [$hotelCameraController, 'unassignFromRoom'], $authFactory(['rooms:write']));
 $router->get('/api/v1/rooms/{id}/hotel-camera-events',       [$hotelCameraRecordingController, 'events'], $authFactory(['audit:read']));
 // F143 — ocupaciones físicas de una habitación.
 $router->get('/api/v1/rooms/{id}/occupations',               [$roomOccupationController, 'index'], $authFactory(['rooms:read']));

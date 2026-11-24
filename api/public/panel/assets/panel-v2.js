@@ -127,6 +127,8 @@
     // F141 — cámaras del hotel
     o.hotelCameras = null;
     o.hotelCamerasLoading = false;
+    // F152 — huecos del plano y vínculos cámara→hueco
+    o.cameraSlots = null;
     o.hotelCameraForm = { id: null, label: '', connection_url: '', enabled: true, audio_expected: true };
     o.hotelCameraBusy = {};
     o.roomHotelCameras = null;
@@ -3019,6 +3021,76 @@
       } finally {
         this.hotelCamerasLoading = false;
       }
+      await this.loadCameraSlotsV2();
+    };
+
+    // F152: los huecos del plano son la unidad de asignación.
+    o.loadCameraSlotsV2 = async function () {
+      try {
+        var d = await this.api('/api/v1/map/layouts/viavalentia/slot-cameras');
+        this.cameraSlots = d;
+      } catch (e) {
+        this.cameraSlots = null;
+      }
+    };
+
+    o.cameraSlotLinks = function (cameraId) {
+      var links = (this.cameraSlots && this.cameraSlots.links) || [];
+      return links.filter(function (l) { return Number(l.camera_id) === Number(cameraId); });
+    };
+
+    o.cameraSlotChips = function (cameraId) {
+      var links = this.cameraSlotLinks(cameraId);
+      if (!links.length) return '<span class="muted">Sin huecos</span>';
+      return links.map(function (l) {
+        var title = (l.room_code ? 'ahora ' + l.room_code : 'vacío') + ' · ' + l.coverage;
+        return '<span class="badge badge-soft" title="' + F.escape(title) + '" style="margin-right:4px">'
+          + F.escape(l.label)
+          + ' <button class="btn btn-o btn-xs" aria-label="Quitar la cámara del hueco ' + F.escape(l.label) + '"'
+          + ' @click="unassignCameraSlot(' + l.camera_id + ',' + l.floor + ',\'' + F.escape(l.slot_key) + '\')">✕</button>'
+          + '</span>';
+      }).join('');
+    };
+
+    o.cameraSlotOptions = function (cameraId) {
+      var links = this.cameraSlotLinks(cameraId);
+      var taken = {};
+      links.forEach(function (l) { taken[l.floor + '/' + l.slot_key] = true; });
+      var slots = (this.cameraSlots && this.cameraSlots.slots) || [];
+      return slots.filter(function (sl) { return !taken[sl.floor + '/' + sl.slot_key]; })
+        .map(function (sl) {
+          return '<option value="' + sl.floor + '/' + sl.slot_key + '">' + F.escape(sl.label)
+            + (sl.room_code ? ' · ' + F.escape(sl.room_code) : ' · vacío') + '</option>';
+        }).join('');
+    };
+
+    o.assignCameraSlotFromSelect = function (cameraId) {
+      var sel = document.getElementById('camslot-' + cameraId);
+      if (!sel || !sel.value) return;
+      var parts = String(sel.value).split('/');
+      this.assignCameraSlot(cameraId, parseInt(parts[0], 10), parts[1]);
+    };
+
+    o.assignCameraSlot = async function (cameraId, floor, slotKey) {
+      try {
+        await this.api('/api/v1/map/layouts/viavalentia/slots/' + floor + '/' + encodeURIComponent(slotKey)
+          + '/cameras/' + cameraId, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ coverage: 'manual' })
+        });
+        this.toastOk('Cámara vinculada al hueco');
+        await this.loadHotelCamerasV2();
+      } catch (e) { this.toastErr(e.message); }
+    };
+
+    o.unassignCameraSlot = async function (cameraId, floor, slotKey) {
+      try {
+        await this.api('/api/v1/map/layouts/viavalentia/slots/' + floor + '/' + encodeURIComponent(slotKey)
+          + '/cameras/' + cameraId, { method: 'DELETE' });
+        this.toastOk('Cámara desvinculada del hueco');
+        await this.loadHotelCamerasV2();
+      } catch (e) { this.toastErr(e.message); }
     };
 
     o.hotelProbeBadge = function (cam) {
@@ -3035,13 +3107,18 @@
       var that = this;
       var f = this.hotelCameraForm;
       var rows = list.map(function (c) {
-        var rooms = (c.rooms || []).map(function (r) { return F.escape(r.code); }).join(', ') || '<span class="muted">Sin asignar</span>';
         var busy = that.hotelCameraBusy[c.id];
+        var slots = that.cameraSlotChips(c.id)
+          + '<div class="row-actions" style="margin-top:6px">'
+          + '<select id="camslot-' + c.id + '" aria-label="Hueco al que vincular la cámara" style="max-width:150px">'
+          + that.cameraSlotOptions(c.id) + '</select>'
+          + '<button class="btn btn-o btn-xs" @click="assignCameraSlotFromSelect(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Vincular</button>'
+          + '</div>';
         return '<tr>'
           + '<td><b>' + F.escape(c.label) + '</b><div class="small muted">' + F.escape(c.code) + '</div></td>'
           + '<td class="small"><code>' + F.escape(c.endpoint) + '</code><div class="small muted">' + F.escape(c.source_kind) + '</div></td>'
           + '<td>' + that.hotelProbeBadge(c) + '<div class="small muted">' + (c.last_probe_at ? F.dateTime(c.last_probe_at) : '—') + (c.last_probe_error ? ' · ' + F.escape(c.last_probe_error) : '') + '</div></td>'
-          + '<td class="small">' + rooms + '</td>'
+          + '<td class="small">' + slots + '</td>'
           + '<td><div class="row-actions">'
           + '<button class="btn btn-o btn-xs" @click="editHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Editar</button>'
           + '<button class="btn btn-o btn-xs" @click="probeHotelCamera(' + c.id + ')" ' + (busy ? 'disabled' : '') + '>Comprobar</button>'
@@ -3067,8 +3144,8 @@
         + '<button class="btn btn-o" @click="resetHotelCameraForm()">Limpiar</button>'
         + '</div><p class="small muted" style="margin-top:8px">Formatos admitidos: RTSP (<code>realmonitor</code>, <code>chID</code>) y HTTP/HTTPS MJPEG. Si la clave contiene <code>#</code>, debe ir codificada como <code>%23</code>.</p>'
         + '</div></div>'
-        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Inventario</h3><p>' + list.length + ' cámara(s)</p></div><div class="card-body">'
-        + this.v2Table(['Cámara', 'Conexión', 'Estado', 'Habitaciones', ''], rows, 'Sin cámaras dadas de alta')
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Inventario</h3><p>' + list.length + ' cámara(s) · las cámaras se vinculan a huecos del plano</p></div><div class="card-body">'
+        + this.v2Table(['Cámara', 'Conexión', 'Estado', 'Huecos', ''], rows, 'Sin cámaras dadas de alta')
         + '</div></div>';
     };
 
@@ -3185,20 +3262,16 @@
       var d = this.roomHotelCameras;
       if (!d) return '';
       var assigned = d.items || [];
-      var assignedIds = {};
-      assigned.forEach(function (c) { assignedIds[c.id] = true; });
-      var all = this.hotelCameras || [];
-      // Si aún no se cargó el inventario global, no se puede asignar.
+      var slot = d.slot || null;
+      var slotLabel = slot && slot.label ? String(slot.label) : null;
       var rows = assigned.map(function (c) {
         return '<tr><td><b>' + F.escape(c.label) + '</b><div class="small muted">' + F.escape(c.endpoint) + '</div></td>'
           + '<td>' + this.hotelProbeBadge(c) + '</td>'
-          + '<td><button class="btn btn-o btn-xs" @click="assignRoomCamera(' + roomId + ',' + c.id + ',false)">Quitar</button></td></tr>';
+          + '<td>' + F.escape((c.slots || []).map(function (sl) { return sl.label; }).join(', ') || '—') + '</td></tr>';
       }, this).join('');
-      var available = all.filter(function (c) { return !assignedIds[c.id] && !c.archived; });
-      var availOpts = available.map(function (c) { return '<option value="' + c.id + '">' + F.escape(c.label) + ' · ' + F.escape(c.endpoint) + '</option>'; }).join('');
-      var events = (this.roomHotelEvents && this.roomHotelEvents.items) || [];
+      var es = (this.roomHotelEvents && this.roomHotelEvents.items) || [];
       var evRows = [];
-      events.forEach(function (e) {
+      es.forEach(function (e) {
         var clips = (e.clips || []).map(function (cl) {
           if (cl.video_url) {
             return '<button class="btn btn-o btn-xs" @click="openHotelClip(' + cl.id + ')">▶ ' + F.escape(cl.camera_label || ('#' + cl.camera_id)) + '</button>';
@@ -3211,38 +3284,19 @@
           + '<td>' + F.escape(e.credential_type || '—') + '</td>'
           + '<td>' + clips + '</td></tr>');
       });
-      return '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Cámaras del hotel</h3><p>'
-        + (assigned.length ? assigned.length + ' asignada(s) · 15 s por entrada/salida' : 'Sin cámaras asignadas')
-        + '</p></div><div class="card-body">'
-        + this.v2Table(['Cámara', 'Estado', ''], rows, 'Sin cámaras asignadas a esta habitación')
-        + (available.length
-          ? '<div class="row-actions" style="margin-top:10px"><select id="hotel-cam-assign-' + roomId + '">' + availOpts + '</select>'
-            + '<button class="btn btn-p btn-sm" @click="assignSelectedHotelCamera(' + roomId + ')">Asignar cámara</button>'
-            + '<a class="btn btn-o btn-sm" href="#hc" @click.prevent="nav(\'hc\')">Gestionar cámaras</a></div>'
-          : '<div class="row-actions" style="margin-top:10px"><a class="btn btn-o btn-sm" href="#hc" @click.prevent="nav(\'hc\')">Gestionar cámaras</a></div>')
+      var head = slotLabel
+        ? 'Cámaras del hueco ' + F.escape(slotLabel)
+        : 'Esta habitación no está en el plano';
+      var sub = slotLabel
+        ? (assigned.length ? assigned.length + ' cámara(s) del hueco · 15 s por entrada/salida' : 'El hueco no tiene cámaras')
+        : 'Sin hueco asignado no se graba vídeo';
+      return '<div class="card" style="margin-top:12px"><div class="card-head"><h3>' + head + '</h3><p>'
+        + sub + '</p></div><div class="card-body">'
+        + this.v2Table(['Cámara', 'Estado', 'Huecos'], rows, slotLabel ? 'El hueco no tiene cámaras' : 'Asigna la sala a un hueco del plano')
+        + '<div class="row-actions" style="margin-top:10px"><a class="btn btn-o btn-sm" href="#hc" @click.prevent="nav(\'hc\')">Gestionar cámaras por hueco</a></div>'
         + '<div style="margin-top:14px"><h4 style="margin:0 0 6px">Últimos eventos</h4>'
         + this.v2Table(['Fecha', 'Tipo', 'Estado', 'Credencial', 'Clips'], evRows, 'Sin eventos de cámara todavía')
         + '</div></div></div>';
-    };
-
-    o.assignSelectedHotelCamera = function (roomId) {
-      var sel = document.getElementById('hotel-cam-assign-' + roomId);
-      if (!sel || !sel.value) return;
-      this.assignRoomCamera(roomId, parseInt(sel.value, 10), true);
-    };
-
-    o.assignRoomCamera = async function (roomId, cameraId, on) {
-      try {
-        await this.api('/api/v1/rooms/' + roomId + '/hotel-cameras/' + cameraId, {
-          method: on ? 'PUT' : 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: on ? '{}' : undefined
-        });
-        this.toastOk(on ? 'Cámara asignada' : 'Cámara quitada');
-        await this.openRoomDrawer(roomId);
-      } catch (e) {
-        this.toastErr(e.message);
-      }
     };
 
     o.openHotelClip = async function (clipId) {
