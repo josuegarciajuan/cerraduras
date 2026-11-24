@@ -236,6 +236,11 @@ export function createInteraction(deps) {
   }
 
   async function openSheet(code, roomId) {
+    // F149.4: si llega el número de hueco (`303`) se resuelve a la sala que lo
+    // ocupa (`HOTEL1`); la ficha muestra ambas cosas.
+    const resolved = deps.roomCodeFor ? deps.roomCodeFor(code) : code;
+    const position = deps.positionFor ? deps.positionFor(resolved) : resolved;
+    const positionLabel = position && position !== resolved ? position : null;
     // F149.2: un hueco sin habitación asignada abre la ficha vacía, sin API.
     if (!roomId) {
       sheet.renderUnassigned({
@@ -250,8 +255,8 @@ export function createInteraction(deps) {
     // La vista agregada del plano ya trae planta, tipo, cámaras, reserva,
     // ocupación y último acceso: se usa como base y se completa con el estado
     // de control de la sala.
-    const rawView = deps.viewFor ? deps.viewFor(code) : null;
-    const visual = deps.visualFor ? deps.visualFor(code) : null;
+    const rawView = deps.viewFor ? deps.viewFor(resolved) : null;
+    const visual = deps.visualFor ? deps.visualFor(resolved) : null;
     const view = rawView
       ? Object.assign({}, rawView, {
         stateName: visual && visual.stateName ? visual.stateName : null,
@@ -264,7 +269,8 @@ export function createInteraction(deps) {
         executor.events(roomId, 10).catch(() => ({ items: [] })),
       ]);
       const room = {
-        code,
+        code: resolved,
+        position: positionLabel,
         roomId,
         room_id: roomId,
         floor: (view && view.floor) || null,
@@ -274,9 +280,9 @@ export function createInteraction(deps) {
       sheet.render(room, Object.assign({}, status, {
         room_status: status.room ? status.room.status : undefined,
       }), events, view);
-      onRoomAction('sheet', { code, roomId });
+      onRoomAction('sheet', { code: resolved, position: positionLabel, roomId });
     } catch (err) {
-      sheet.render({ code, roomId, floor: view ? view.floor : null }, { capabilities: {} }, { items: [] }, view);
+      sheet.render({ code: resolved, position: positionLabel, roomId, floor: view ? view.floor : null }, { capabilities: {} }, { items: [] }, view);
       showToast('No se pudo cargar la ficha: ' + traduirError(err), 'error');
     }
   }

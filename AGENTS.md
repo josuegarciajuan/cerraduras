@@ -2480,3 +2480,25 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `R35dProductionSketchTest`, `R35dTagProbeSketchTest`,
   `FirmwareOtaTest`, `FirmwarePackDeclarationTest`, `EspVariantTest`,
   `F116RemoteOpenTest` y compilación con `esp32:esp32:esp32s3usbotg`.
+
+### F149.4 — Un hueco del plano puede contener otra sala (303 → HOTEL1)
+
+- **Motivo**: el plano rotula cada hueco con su número de posición (`303`), pero
+  la plantilla puede tener asignada una sala distinta (`HOTEL1`). Al pulsar
+  `303` la interfaz buscaba una sala llamada `303`, no la encontraba y abría la
+  ficha de «Hueco sin habitación asignada», aunque el estado en vivo de HOTEL1
+  ya llegaba con datos.
+- **Resolución**: `api/public/assets/viavalentia/js/model/room-map.js` (puro,
+  UMD) traduce posición ↔ sala ↔ `room_id` a partir de `layout.assignments` y de
+  la geometría (`floor + slot`). `main.js` lo usa para el clic del rótulo, el
+  volumen, el teclado, la búsqueda, el listado y los enlaces profundos.
+- **Ficha**: título = sala asignada (`HOTEL1`) y fila «Posición en el plano:
+  303»; las acciones (abrir, luz, ocupaciones) usan el `room_id` de la sala.
+- **Rótulo y listado**: el hueco conserva su número y muestra debajo/junto el
+  código de la sala (`303` · `HOTEL1`).
+- **Un hueco vacío** mantiene la ficha vacía con las acciones desactivadas.
+- **Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.**
+- **Verificación**: `node api/tests/Unit/room-map.test.js` (27),
+  BLOCK 112H del runner, fase 20 de `verify-f149.sh` (unit + greps +
+  Playwright `plan-interaction`, que añade el caso `303 → HOTEL1` con `skip` si
+  el entorno no tiene la asignación).

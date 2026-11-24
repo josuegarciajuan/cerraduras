@@ -12198,6 +12198,29 @@ else
     fail "F149: faltan módulos de interacción"
 fi
 
+# F149.4: hueco del plano (303) ↔ sala asignada (HOTEL1).
+if F149H2_OUT=$(node tests/Unit/room-map.test.js 2>&1); then
+    F149H2_SUM=$(printf '%s\n' "$F149H2_OUT" | grep -E '^Passed:' | tail -1)
+    pass "F149.4: hueco del plano ↔ sala asignada ($F149H2_SUM)"
+else
+    fail "F149.4: resolución hueco ↔ sala"
+    printf '%s\n' "$F149H2_OUT" | grep -E '❌' | head -6 | sed 's/^/        /' | tee -a "$LOG_FILE"
+fi
+
+if grep -q 'VVRoomMap' public/assets/viavalentia/js/main.js \
+    && grep -q 'room-map.js' public/viavalentia/index.html; then
+    pass "F149.4: el plano usa el mapa posición ↔ habitación"
+else
+    fail "F149.4: el plano no resuelve la sala del hueco"
+fi
+
+if grep -q 'roomAt: (code)' public/assets/viavalentia/js/main.js \
+    && grep -q 'roomCodeFor' public/assets/viavalentia/js/ui/interaction.js; then
+    pass "F149.4: ficha y acciones usan la sala asignada"
+else
+    fail "F149.4: la ficha no resuelve la sala asignada"
+fi
+
 # =============================================================================
 # BLOCK 112I — F149 fase 9: navegación y accesibilidad
 # Trazabilidad: F149 (RF-580, RF-586)

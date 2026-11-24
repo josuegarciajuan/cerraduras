@@ -313,6 +313,16 @@ body { -webkit-font-smoothing: antialiased; }
   font-variant-numeric: tabular-nums;
 }
 
+/* F149.4: la sala realmente asignada, junto al número de hueco. */
+.vv-roomlist__assigned {
+  margin-left: 6px;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--vv-gold-text);
+  text-transform: uppercase;
+}
+
 .vv-roomlist__state {
   margin-left: auto;
   max-width: 46%;
@@ -420,6 +430,23 @@ body { -webkit-font-smoothing: antialiased; }
   color: #4a443b;
 }
 .vv-label--room.vv-dim { opacity: 0.28; }
+
+/* F149.4: hueco con otra sala asignada (303 · HOTEL1). */
+.vv-label--assigned {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.1;
+  padding: 3px 9px 4px;
+}
+.vv-label__assigned {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--vv-gold-text);
+  text-transform: uppercase;
+}
 
 /* F149.2: rótulos que responden al clic (habitación y cámara). */
 .vv-label--interactive {

@@ -75,11 +75,13 @@ export function createSheet(root, options) {
 
     const stateName = v.stateName || humanStatus(roomInfo.status || (room && room.status));
     const code = (room && room.code) || roomInfo.code || '—';
+    const position = room && room.position ? String(room.position) : null;
     const typeName = roomInfo.room_type || (room && room.room_type) || '—';
     const floor = v.floor || roomInfo.floor || (room && room.floor) || null;
     const packName = roomInfo.pack_name || (room && room.pack_name) || null;
 
     const rows = [];
+    if (position) rows.push(['Posición en el plano', esc(position)]);
     rows.push(['Estado', badge(stateName || '—', stateName === 'OCUPADA' ? 'ok' : 'neutral')]);
     rows.push(['Tipo', esc(typeName)]);
     rows.push(['Planta', floor ? 'Planta ' + esc(floor) : '—']);
@@ -156,7 +158,7 @@ export function createSheet(root, options) {
         <div>
           <h2>${esc(code)}</h2>
           <p class="vv-muted">
-            ${esc([floor ? 'Planta ' + floor : '', typeName !== '—' ? typeName : '', packName || ''].filter(Boolean).join(' · '))}
+            ${esc([floor ? 'Planta ' + floor : '', position ? 'posición ' + position : '', typeName !== '—' ? typeName : '', packName || ''].filter(Boolean).join(' · '))}
           </p>
         </div>
         <button class="vv-btn vv-btn--icon" data-close aria-label="Cerrar ficha">✕</button>
