@@ -12568,6 +12568,19 @@ fi
 http_test POST "/api/v1/zigbee/transfers/999999/recheck" 404 \
     "F153: reverificación de una transferencia inexistente" --key ADMIN-CLI --body '{}'
 
+if grep -q 'public function findResumableByPack(' "$PROJECT_DIR/src/Domain/Zigbee/ZigbeePackTransferRepository.php" \
+   && grep -q "/antenna-transfer/resumable" "$PROJECT_DIR/public/index.php"; then
+    pass "F153.2: el panel retoma transferencias degradadas"
+else
+    fail "F153.2: falta la retoma de transferencias degradadas"
+fi
+
+if grep -q "'nothing_to_repair'" "$PROJECT_DIR/src/Domain/Zigbee/ZigbeePackTransferService.php"; then
+    pass "F153.2: reparar en la antena actual tiene su propio error"
+else
+    fail "F153.2: falta el modo reparar en la antena actual"
+fi
+
 if grep -q 'private function deviceLiveSince(' "$PROJECT_DIR/src/Domain/Zigbee/ZigbeePackTransferService.php"; then
     pass "F153: el motor usa la verificación por datos reales"
 else

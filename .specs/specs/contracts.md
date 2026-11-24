@@ -18338,3 +18338,14 @@ F153.1: `source_cleanup_state` distingue `DONE` (la antena de origen ya no lo
 lista), `UNCONFIRMED` (sigue listándolo o no se pudo releer) y `FAILED` (tope de
 5 intentos). La verdad es la ausencia en `bridge/devices` del origen; la
 confirmación del `device:remove` es informativa.
+
+F153.2: `GET /api/v1/device-packs/{id}/antenna-transfer/resumable` devuelve el
+mismo payload que `.../active` para transferencias `IN_PROGRESS`, `PARTIAL`,
+`DEGRADED` o `PENDING_VERIFICATION` (404 si no hay ninguna).
+`POST .../antenna-preview` añade `repair`, `is_current_antenna`,
+`nothing_to_repair` y por dispositivo `listed_in_target`, y `counts.repair`
+(dispositivos que la BD asigna a la antena destino y la antena no lista).
+`POST .../antenna-transfer` sobre la antena actual responde
+`409 nothing_to_repair` si no falta ninguno y no aplica `recent_transfer`.
+`POST /api/v1/zigbee/transfers/{id}/retry` reabre también los dispositivos
+`LOST` (resetea `listed_at`, `live_at`, `left_at`, limpieza y reverificación).

@@ -188,11 +188,20 @@ final class ZigbeePackTransferService
         $from = $fromAntennaId !== null ? $this->antennas->findById($fromAntennaId) : null;
 
         $items = [];
-        $counts = ['total' => 0, 'ready' => 0, 'waiting' => 0, 'already' => 0, 'failed' => 0];
+        $counts = ['total' => 0, 'ready' => 0, 'waiting' => 0, 'already' => 0, 'failed' => 0, 'repair' => 0];
         $kinds = [];
+        $inTarget = [];
+        foreach ($bridgeDevices as $entry) {
+            $ieee = strtolower((string) ($entry['ieee_address'] ?? ''));
+            if ($ieee !== '') {
+                $inTarget[$ieee] = true;
+            }
+        }
         foreach ($zigbee as $device) {
             $plan = $planById[(int) $device['id']] ?? null;
             $status = $plan['status'] ?? ZigbeePackTransferPlanner::WAIT;
+            $ieee = strtolower((string) $device['external_id']);
+            $listed = isset($inTarget[$ieee]);
             $kinds[strtoupper((string) $device['kind'])] = true;
             $items[] = [
                 'id' => (int) $device['id'],
@@ -203,6 +212,9 @@ final class ZigbeePackTransferService
                 'current_friendly' => $plan['current_friendly'] ?? null,
                 'current_antenna_id' => $device['antenna_id'] !== null ? (int) $device['antenna_id'] : null,
                 'current_antenna_name' => $device['antenna_name'] ?? null,
+                // F153.2: la antena destino es la que manda; la BD puede decir
+                // que el dispositivo está aquí y la antena no tenerlo.
+                'listed_in_target' => $listed,
                 'status' => $status === ZigbeePackTransferPlanner::ADOPT ? 'pending'
                     : ($status === ZigbeePackTransferPlanner::SKIP ? 'already' : $status),
                 'error_code' => $plan['error_code'] ?? null,
@@ -219,7 +231,13 @@ final class ZigbeePackTransferService
             } else {
                 $counts['waiting']++;
             }
+            // Reparar = la BD lo asigna a esta antena y la antena no lo tiene.
+            if (!$listed && $device['antenna_id'] !== null && (int) $device['antenna_id'] === $target->id) {
+                $counts['repair']++;
+            }
         }
+        $repairInPlace = $counts['repair'] > 0;
+        $isCurrentAntenna = $pack['antenna_id'] !== null && (int) $pack['antenna_id'] === $target->id;
 
         $connectivity = $this->connectivity->forAntenna($target);
         $fromConnectivity = $from !== null ? $this->connectivity->forAntenna($from) : null;
@@ -243,9 +261,21 @@ final class ZigbeePackTransferService
             $warnings[] = 'La antena destino es la misma red que la actual: no hay nada que emparejar.';
         }
 
+        // F153.2: reparar en la misma antena. Solo se piden los dispositivos que
+        // la antena no tiene; el resto no se toca y no se hace un viaje doble.
+        $repairSameAntenna = $isCurrentAntenna && $repairInPlace;
+        if ($repairSameAntenna) {
+            $warnings[] = 'Modo reparar: esta ya es la antena del pack y falta ' . $counts['repair']
+                . ' dispositivo(s). Solo se pedirá emparejar esos; los demás no se tocan.';
+        } elseif ($isCurrentAntenna && !$repairInPlace) {
+            $warnings[] = 'Todos los dispositivos del pack ya están en esta antena: no hay nada que reparar.';
+        }
+
         $recent = $this->recentTransfer($packId);
         $requiresRecentConfirmation = false;
-        if ($recent !== null) {
+        // En reparación en sitio no se pide confirmación por cambio reciente:
+        // no hay cambio de antena.
+        if ($recent !== null && !$repairSameAntenna) {
             $requiresRecentConfirmation = true;
             $warnings[] = 'Este pack cambió de antena hace ' . $recent['age_seconds'] . ' s (transferencia #'
                 . $recent['id'] . ', ' . $recent['status'] . '). Espera unos minutos o confirma el cambio.';
@@ -280,9 +310,13 @@ final class ZigbeePackTransferService
             'assign_only' => $zigbee === [],
             'active_transfer_id' => $active?->id,
             'requires_recent_confirmation' => $requiresRecentConfirmation,
-            'recent_transfer' => $recent,
+            'recent_transfer' => $repairSameAntenna ? null : $recent,
+            'repair' => $repairSameAntenna,
+            'is_current_antenna' => $isCurrentAntenna,
+            'nothing_to_repair' => $isCurrentAntenna && !$repairInPlace,
             'can_start' => $active === null
                 && (bool) $connectivity['online']
+                && !($isCurrentAntenna && !$repairInPlace)
                 && ($counts['ready'] + $counts['waiting'] + $counts['already'] > 0 || $zigbee === []),
             'pairing_seconds' => self::PAIRING_SECONDS,
         ];
@@ -304,7 +338,11 @@ final class ZigbeePackTransferService
             throw new ApiException(409, 'antenna_disabled', 'La antena destino está deshabilitada');
         }
 
-        if (!$recentConfirmed) {
+        $isCurrentAntenna = $pack['antenna_id'] !== null && (int) $pack['antenna_id'] === $target->id;
+
+        // F153.2: reparar en la antena actual no es un cambio de antena, así que
+        // no se aplica el freno de cambios seguidos.
+        if (!$recentConfirmed && !$isCurrentAntenna) {
             $recent = $this->recentTransfer($packId);
             if ($recent !== null) {
                 throw new ApiException(
@@ -347,6 +385,39 @@ final class ZigbeePackTransferService
             ];
         }
 
+        // F153.2: se planifica antes de abrir la ventana. Así "reparar en la
+        // antena actual" no abre 240 s si no hay nada que reparar y el estado
+        // "ya estaba" sale de la antena real, no de la BD.
+        $bridgeDevices = [];
+        try {
+            $bridgeDevices = $this->bridge->devices($target);
+        } catch (Throwable) {
+            // El motor lo reintentará; no bloquea la apertura de la ventana.
+        }
+        $plans = ZigbeePackTransferPlanner::plan(
+            (string) $pack['code'],
+            $target->id,
+            array_map(fn (array $d): array => $this->plannerDevice($d), $zigbee),
+            $bridgeDevices,
+            $this->mapTopics($target),
+            $target->topicPrefix
+        );
+        $planById = [];
+        $needsWork = 0;
+        foreach ($plans as $plan) {
+            $planById[(int) $plan['device_id']] = $plan;
+            if (($plan['status'] ?? '') !== ZigbeePackTransferPlanner::SKIP) {
+                $needsWork++;
+            }
+        }
+        if ($isCurrentAntenna && $needsWork === 0) {
+            throw new ApiException(
+                409,
+                'nothing_to_repair',
+                'Todos los dispositivos del pack están en esta antena: no hay nada que reparar'
+            );
+        }
+
         if (!$pairingConfirmed) {
             throw new ApiException(
                 409,
@@ -384,31 +455,13 @@ final class ZigbeePackTransferService
             'window_opened_at' => $now,
         ]);
 
-        $bridgeDevices = [];
-        try {
-            $bridgeDevices = $this->bridge->devices($target);
-        } catch (Throwable) {
-            // El motor lo reintentará; no bloquea la apertura de la ventana.
-        }
-        $plans = ZigbeePackTransferPlanner::plan(
-            (string) $pack['code'],
-            $target->id,
-            array_map(fn (array $d): array => $this->plannerDevice($d), $zigbee),
-            $bridgeDevices,
-            $this->mapTopics($target),
-            $target->topicPrefix
-        );
-        $planById = [];
-        foreach ($plans as $plan) {
-            $planById[(int) $plan['device_id']] = $plan;
-        }
-
         foreach ($zigbee as $device) {
             $deviceId = (int) $device['id'];
             $meta = is_array($device['meta'] ?? null) ? $device['meta'] : [];
             $plan = $planById[$deviceId] ?? null;
-            $already = (int) ($device['antenna_id'] ?? 0) === $target->id
-                && $this->friendlyMatches($device, $target);
+            // F153.2: "ya está" solo si la antena destino lo lista de verdad. La
+            // BD puede decir que sí y la antena no tenerlo (dispositivo perdido).
+            $already = $plan !== null && ($plan['status'] ?? '') === ZigbeePackTransferPlanner::SKIP;
             $this->transfers->addDevice(
                 $transferId,
                 $deviceId,
@@ -511,8 +564,13 @@ final class ZigbeePackTransferService
             );
         }
 
+        // F153.2: también se reintentan los que quedaron adoptados pero se
+        // perdieron (`LOST`). Antes el reintento los daba por buenos.
         $pending = array_values(array_filter($transfer->devices, static function (array $row): bool {
-            return !in_array((string) $row['status'], ['ADOPTED', 'SKIPPED'], true);
+            $status = (string) $row['status'];
+            $verify = strtoupper((string) ($row['verify_state'] ?? ''));
+            return !in_array($status, ['ADOPTED', 'SKIPPED'], true)
+                || $verify === 'LOST';
         }));
         if ($pending === []) {
             return $this->statusPayload($transfer);
@@ -542,6 +600,12 @@ final class ZigbeePackTransferService
                 'mapped_at' => null,
                 'verified_at' => null,
                 'verify_state' => 'PENDING',
+                'listed_at' => null,
+                'live_at' => null,
+                'left_at' => null,
+                'source_cleanup_state' => 'PENDING',
+                'source_cleanup_error' => null,
+                'source_cleanup_attempts' => 0,
             ]);
         }
         $now = gmdate('Y-m-d H:i:s.v');
@@ -556,6 +620,9 @@ final class ZigbeePackTransferService
             'finished_at' => null,
             'pairing_confirmed_at' => $now,
             'window_opened_at' => $now,
+            // F153.2: se reinicia la reverificación diferida.
+            'recheck_at' => null,
+            'recheck_count' => 0,
         ]);
         $this->pdo->prepare(
             "UPDATE device_packs SET pending_antenna_id = :a, antenna_state = 'IN_PROGRESS' WHERE id = :id"

@@ -12596,3 +12596,7 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 
 - [ ] TSK-F153-10: `decideCleanup` puro, `source_cleanup_attempts` (migración `0169`), tope y auditoría por cambio. → RF-640, RF-641
 - [ ] TSK-F153-11: umbral de `SILENT` del radar a 900 s. → RF-642
+
+- [ ] TSK-F153-12: `findResumableByPack`, endpoint `antenna-transfer/resumable` y panel que retoma degradadas. → RF-643
+- [ ] TSK-F153-13: modo reparar en la antena actual (`repair`, `nothing_to_repair`) y `can_start`. → RF-644
+- [ ] TSK-F153-14: `start()` decide «ya estaba» con el plan de la antena y `retry()` reabre `LOST`. → RF-645

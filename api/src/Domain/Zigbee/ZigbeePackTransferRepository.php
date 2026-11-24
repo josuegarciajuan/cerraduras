@@ -48,6 +48,28 @@ final class ZigbeePackTransferRepository
     }
 
     /**
+     * Transferencia que el panel debe retomar (F153.2): incluye las degradadas
+     * y las pendientes de verificar, no solo las que siguen en curso.
+     */
+    public function findResumableByPack(int $packId): ?ZigbeePackTransfer
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM zigbee_pack_transfers
+              WHERE pack_id = :pid
+                AND status IN ('IN_PROGRESS','PARTIAL','DEGRADED','PENDING_VERIFICATION')
+              ORDER BY id DESC LIMIT 1"
+        );
+        $stmt->execute([':pid' => $packId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        $transfer = new ZigbeePackTransfer($row);
+        $transfer->devices = $this->findDevices($transfer->id);
+        return $transfer;
+    }
+
+    /**
      * Transferencias que el motor debe seguir avanzando (F150).
      *
      * @return list<ZigbeePackTransfer>
