@@ -419,13 +419,6 @@
     return step && step.active_attempt ? step.active_attempt : null;
   }
 
-  function invertCandidate(last) {
-    if (!last || !last.verdict) return false;
-    if (last.verdict.reason !== 'door_sequence_mismatch') return false;
-    var seq = (last.verdict.details && last.verdict.details.sequence) || [];
-    return seq.length > 0 && seq[0] === 'CLOSED';
-  }
-
   function renderStep(host, stepId) {
     var step = S.run.steps[stepId] || {};
     var st = step.status || 'PENDING';
@@ -441,11 +434,14 @@
     html += resultBox(st, last && last.verdict);
     if (isFinal(st)) {
       stopPolling();
-      if (stepId === 'door' && invertCandidate(last)) {
-        html += '<div class="expect" style="border-color:var(--warn);color:var(--warn)">'
-          + 'La secuencia ha empezado con la puerta CERRADA cuando se esperaba una apertura. '
-          + 'La polaridad guardada parece invertida.</div>'
-          + '<div class="actions"><button class="danger" data-action="invert-polarity">Invertir polaridad y repetir</button></div>';
+      if (stepId === 'door' && last && last.verdict
+        && last.verdict.reason === 'door_sequence_mismatch') {
+        // F104.3.2: la secuencia no decide la polaridad. Un CLOSED inicial es
+        // legítimo; este aviso solo describe transiciones repetidas o fuera de
+        // orden, sin sugerir invertir una polaridad que puede ser correcta.
+        html += '<div class="expect">'
+          + 'Se recibió una transición repetida o fuera de orden. Repite los ciclos '
+          + 'empezando y terminando con la puerta cerrada.</div>';
       }
       html += '<div class="actions"><button class="primary" data-action="advance">Continuar</button>'
         + '<button class="ghost" data-action="restart" data-step="' + stepId + '">Repetir paso</button></div></div>';

@@ -22,16 +22,12 @@ final class AttemptEvidence
      */
     public static function build(array $events): array
     {
-        $doorEvents = [];
         $presence = [];
         foreach ($events as $e) {
             if (!is_array($e)) {
                 continue;
             }
             $sensor = strtoupper((string) ($e['sensor'] ?? ''));
-            if ($sensor === 'PROXIMITY' && ($e['applied'] ?? false) === true) {
-                $doorEvents[] = $e;
-            }
             if ($sensor === 'PRESENCE'
                 && in_array((string) ($e['value'] ?? ''), ['PRESENT', 'ABSENT'], true)
             ) {
@@ -41,29 +37,12 @@ final class AttemptEvidence
                 }
             }
         }
-        $doorEvents = self::sort($doorEvents);
         $presence = self::sort($presence);
 
-        // Ciclos: pares OPEN -> CLOSED estrictos.
-        $cycles = [];
-        $openAt = null;
-        $lastDoor = null;
-        foreach ($doorEvents as $e) {
-            $value = (string) ($e['value'] ?? '');
-            $lastDoor = $value;
-            if ($value === 'OPEN' && $openAt === null) {
-                $openAt = (string) ($e['occurred_at'] ?? '');
-                continue;
-            }
-            if ($value === 'CLOSED' && $openAt !== null) {
-                $cycles[] = ['open_at' => $openAt, 'close_at' => (string) ($e['occurred_at'] ?? '')];
-                $openAt = null;
-            }
-        }
-        $inProgress = $openAt !== null;
-        $target = 3;
-        $cycleCount = count($cycles);
-        $waitingFor = $inProgress ? 'close' : ($cycleCount >= $target ? 'complete' : 'open');
+        // F104.3.2: la secuencia de puerta la decide una única autoridad.
+        // Acepta cierres iniciales redundantes y exige alternancia estricta
+        // desde la primera apertura; el veredicto final usa lo mismo.
+        $door = DoorCycleSequence::analyze($events);
 
         // Presencia real: primer/último PRESENT y continuidad.
         $presents = array_values(array_filter($presence, static fn (array $e): bool => ($e['value'] ?? '') === 'PRESENT'));
@@ -85,13 +64,18 @@ final class AttemptEvidence
 
         return [
             'door' => [
-                'cycles' => $cycles,
-                'count' => count($cycles),
-                'target' => $target,
-                'last_value' => $lastDoor,
-                'waiting_for' => $waitingFor,
-                'complete' => $cycleCount >= $target,
-                'events' => count($doorEvents),
+                'cycles' => $door['cycles'],
+                'count' => $door['pairs'],
+                'target' => 3,
+                'last_value' => $door['last_value'],
+                'waiting_for' => $door['waiting_for'],
+                'complete' => $door['complete'],
+                'events' => $door['event_count'],
+                'raw_sequence' => $door['raw_sequence'],
+                'evaluated_sequence' => $door['evaluated_sequence'],
+                'ignored_leading_closed' => $door['ignored_leading_closed'],
+                'alternation_ok' => $door['alternation_ok'],
+                'incomplete_pair' => $door['incomplete_pair'],
             ],
             'presence' => [
                 'reports' => count($presence),

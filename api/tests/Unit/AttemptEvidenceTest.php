@@ -63,6 +63,37 @@ same('cuatro pares cerrado → completo', $four['door']['waiting_for'], 'complet
 
 $badClosed = AttemptEvidence::build([ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'OPEN', 3), ev('PROXIMITY', 'CLOSED', 5)]);
 same('cierre sin apertura se ignora', $badClosed['door']['count'], 1);
+same('un cierre inicial se documenta', $badClosed['door']['ignored_leading_closed'], 1);
+
+// F104.3.2 — regresión exacta de HOTEL1: el contacto republica CLOSED al
+// arrancar el intento y después se hacen tres ciclos completos.
+$hotel1 = AttemptEvidence::build([
+    ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'OPEN', 3), ev('PROXIMITY', 'CLOSED', 5),
+    ev('PROXIMITY', 'OPEN', 7), ev('PROXIMITY', 'CLOSED', 9),
+    ev('PROXIMITY', 'OPEN', 11), ev('PROXIMITY', 'CLOSED', 13),
+]);
+same('HOTEL1: cierre inicial ignorado', $hotel1['door']['ignored_leading_closed'], 1);
+same('HOTEL1: tres ciclos', $hotel1['door']['count'], 3);
+same('HOTEL1: completo', $hotel1['door']['waiting_for'], 'complete');
+check('HOTEL1: permite validar', $hotel1['door']['complete'] === true);
+same('HOTEL1: secuencia cruda', $hotel1['door']['raw_sequence'],
+    ['CLOSED', 'OPEN', 'CLOSED', 'OPEN', 'CLOSED', 'OPEN', 'CLOSED']);
+
+$hotel1Open = AttemptEvidence::build([
+    ev('PROXIMITY', 'CLOSED', 1), ev('PROXIMITY', 'OPEN', 3), ev('PROXIMITY', 'CLOSED', 5),
+    ev('PROXIMITY', 'OPEN', 7), ev('PROXIMITY', 'CLOSED', 9),
+    ev('PROXIMITY', 'OPEN', 11), ev('PROXIMITY', 'CLOSED', 13),
+    ev('PROXIMITY', 'OPEN', 15),
+]);
+same('con apertura final no se valida', $hotel1Open['door']['waiting_for'], 'close');
+check('con apertura final no está completo', $hotel1Open['door']['complete'] === false);
+
+$repeated = AttemptEvidence::build([
+    ev('PROXIMITY', 'OPEN', 1), ev('PROXIMITY', 'CLOSED', 3), ev('PROXIMITY', 'CLOSED', 5),
+]);
+check('un CLOSED repetido invalida la alternancia', $repeated['door']['alternation_ok'] === false);
+same('un CLOSED repetido no cuenta como ciclo', $repeated['door']['count'], 1);
+check('una secuencia inválida no permite validar', $repeated['door']['complete'] === false);
 
 $presence = AttemptEvidence::build([
     ev('PRESENCE', 'PRESENT', 1, true), ev('PRESENCE', 'PRESENT', 11, false),

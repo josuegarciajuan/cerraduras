@@ -25475,8 +25475,49 @@ intento. El primer `OPEN` real posterior sí se aplica.
 ### UI
 - **Validar puerta** solo con `count >= target` y `waiting_for != 'close'`.
 - Con una apertura pendiente: «Cierra la puerta para validar…».
-- Si la secuencia empieza por `CLOSED`, se muestra **Invertir polaridad y
-  repetir**; la UI llama a `door/polarity` con `force` y reinicia la tarjeta.
+- La secuencia no decide la polaridad: un fallo de secuencia nunca muestra
+  **Invertir polaridad y repetir**.
+
+## 104.8 Validación coherente de ciclos de puerta (F104.3.2)
+
+### Problema
+Existían dos analizadores incompatibles. `AttemptEvidence` ignoraba un `CLOSED`
+inicial y contaba tres pares; `SensorCalibrationValidator::doorFull()` exigía
+`sequence[0] === 'OPEN'`, abandonaba el conteo y devolvía `pairs=0`. La UI
+mostraba `3/3`, el servidor rechazaba la prueba y la interfaz culpaba a la
+polaridad. Ocurrió en HOTEL1 el 2026-11-24 (corrida
+`489-20261124T150311Z-fad214`).
+
+### Autoridad única
+`DoorCycleSequence::analyze($events)` es puro y es la única fuente de conteo.
+- Selecciona `sensor=PROXIMITY` con `applied=true`.
+- Ordena por `occurred_at` con milisegundos y desempata por `id`.
+- Ignora solo los `CLOSED` anteriores al primer `OPEN` (`ignored_leading_closed`).
+- Desde el primer `OPEN` exige alternancia estricta.
+- Cuenta pares `OPEN → CLOSED`, incluidos los instantes de apertura y cierre.
+- Detecta apertura pendiente (`incomplete_pair`) y el primer índice inválido.
+
+### Consumidores
+`AttemptEvidence` y `SensorCalibrationValidator` delegan en la misma clase.
+El contador en vivo no puede habilitar «Validar puerta» para una secuencia que
+el veredicto final vaya a rechazar, ni al contrario.
+
+### Detalle del veredicto
+`sequence` sigue siendo la secuencia cruda. Se añaden de forma aditiva
+`evaluated_sequence`, `ignored_leading_closed`, `alternation_ok`,
+`incomplete_pair` e `invalid_index`.
+
+### Prioridad de motivos
+1. `door_must_start_closed`
+2. `no_door_events`
+3. `door_sequence_mismatch`
+4. `door_not_closed_at_end`
+5. `door_too_few_cycles`
+6. `door_too_many_transitions`
+7. `door_ok`
+
+Una apertura pendiente produce `door_not_closed_at_end` porque describe la
+acción que falta (cerrar la puerta), no una contradicción de orden.
 
 ## 105. Medición fiable por punto (F105)
 

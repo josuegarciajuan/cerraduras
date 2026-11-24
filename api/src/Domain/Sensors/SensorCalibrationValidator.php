@@ -374,9 +374,10 @@ final class SensorCalibrationValidator
     }
 
     /**
-     * F95/RF-163: ciclo completo de la puerta.
+     * F95/RF-163 + F104.3.2: ciclo completo de la puerta.
      * Requiere estado inicial CLOSED, 3–4 pares OPEN→CLOSED alternos y final
-     * CLOSED. Tolera una acción extra, pero no el flapping.
+     * CLOSED. Tolera cierres iniciales republicados antes del primer OPEN, pero
+     * no el flapping posterior ni una apertura pendiente.
      *
      * @param array<string,mixed> $params
      * @param array<string,mixed> $ctx
@@ -385,38 +386,41 @@ final class SensorCalibrationValidator
     {
         $initial = strtoupper((string) ($ctx['initial_live']['door_state'] ?? 'UNKNOWN'));
         $end = strtoupper((string) ($ctx['live']['door_state'] ?? 'UNKNOWN'));
-        $events = self::sorted(self::applied($ctx, 'PROXIMITY'));
-        $sequence = array_map(static fn (array $e): string => (string) ($e['value'] ?? ''), $events);
-        $pairs = 0;
-        $alternationOk = count($sequence) > 0 && $sequence[0] === 'OPEN';
-        for ($i = 0; $i < count($sequence); $i += 2) {
-            if (($sequence[$i] ?? '') !== 'OPEN' || ($sequence[$i + 1] ?? '') !== 'CLOSED') {
-                $alternationOk = false;
-                break;
-            }
-            $pairs++;
-        }
-        if (count($sequence) % 2 !== 0) {
-            $alternationOk = false;
-        }
+        // F104.3.2: misma autoridad que el contador en vivo. Un CLOSED
+        // republicado antes del primer OPEN no invalida la prueba.
+        $door = DoorCycleSequence::analyze((array) ($ctx['events'] ?? []));
+        $sequence = $door['raw_sequence'];
+        $pairs = (int) $door['pairs'];
         $minPairs = (int) ($params['min_pairs'] ?? 3);
         $maxPairs = (int) ($params['max_pairs'] ?? 4);
         $details = [
             'initial_door_state' => $initial,
             'end_door_state' => $end,
             'sequence' => $sequence,
+            'evaluated_sequence' => $door['evaluated_sequence'],
+            'ignored_leading_closed' => $door['ignored_leading_closed'],
+            'alternation_ok' => $door['alternation_ok'],
+            'incomplete_pair' => $door['incomplete_pair'],
             'pairs' => $pairs,
             'door_polarity' => $ctx['door_polarity'] ?? null,
             'max_pairs' => $maxPairs,
         ];
+        if ($door['invalid_index'] !== null) {
+            $details['invalid_index'] = $door['invalid_index'];
+            $details['invalid_expected'] = $door['invalid_expected'];
+            $details['invalid_actual'] = $door['invalid_actual'];
+        }
         if ($initial !== 'CLOSED') {
             return self::result(self::FAIL, 'door_must_start_closed', $details);
         }
         if ($sequence === []) {
             return self::result(self::FAIL, 'no_door_events', $details);
         }
-        if (!$alternationOk) {
+        if (($door['alternation_ok'] ?? false) !== true) {
             return self::result(self::FAIL, 'door_sequence_mismatch', $details);
+        }
+        if (($door['incomplete_pair'] ?? false) === true) {
+            return self::result(self::FAIL, 'door_not_closed_at_end', $details);
         }
         if ($pairs < $minPairs) {
             return self::result(self::FAIL, 'door_too_few_cycles', $details);

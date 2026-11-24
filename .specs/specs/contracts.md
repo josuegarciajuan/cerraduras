@@ -15901,6 +15901,25 @@ ventana no ha terminado. `restore` no exige intento activo.
   `initial_live.door_state=CLOSED`.
 - La UI no valida mientras `AttemptEvidence.door.waiting_for='close'`.
 
+### F104.3.2 — detalle del veredicto de ciclos
+
+`SensorCalibrationValidator::doorFull()` añade al `details`:
+
+- `sequence`: secuencia cruda aplicada (sin cambios de significado).
+- `evaluated_sequence`: eventos desde el primer `OPEN`.
+- `ignored_leading_closed`: cierres iniciales descartados.
+- `alternation_ok`: alternancia estricta desde el primer `OPEN`.
+- `incomplete_pair`: apertura final sin cierre.
+- `invalid_index` / `invalid_expected` / `invalid_actual`: primer punto inválido.
+
+`reason` nuevos o precisados:
+
+- `door_not_closed_at_end` cubre la apertura final pendiente.
+- `door_sequence_mismatch` solo para transiciones repetidas o fuera de orden.
+
+La secuencia `CLOSED, OPEN, CLOSED, OPEN, CLOSED, OPEN, CLOSED` con estado
+inicial y final `CLOSED` es `PASS` y `pairs=3`.
+
 ## §F105 Medición por punto
 
 `GET /dashboard-api/sensores/v2/radar/state` añade de forma aditiva:

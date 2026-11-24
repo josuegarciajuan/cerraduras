@@ -11317,9 +11317,37 @@ tests/Unit/KeyDeskAccessTest.php` y regresión completa con 0 fallos.
 ## TSK-F104.3.1-04: Verificación
 - [x] `php api/tests/Unit/DoorPolarityEvidenceTest.php` (34 checks),
       `DoorPolarityTest`, `AttemptEvidenceTest`.
-- [ ] Prueba física en HOTEL1: puerta cerrada → «Comprobar polaridad» deduce
-      `inverted`; abrir ⇒ `OPEN`, cerrar ⇒ `CLOSED`; tres pares válidos.
+- [x] Prueba física en HOTEL1: puerta cerrada → «Comprobar polaridad» deduce
+      `inverted`; abrir ⇒ `OPEN`, cerrar ⇒ `CLOSED`.
 - [ ] Regresión `bash api/bin/run-tests.sh` en un entorno con `.env` y BD.
+
+# Fase 104.3.2 — Validación coherente de los ciclos de puerta
+
+## TSK-F104.3.2-01: Autoridad única de secuencia
+- [x] `DoorCycleSequence` puro: filtra `PROXIMITY` aplicados, ordena por ms e
+      ignora solo cierres anteriores al primer `OPEN`.
+- [x] Alternancia estricta después del primer `OPEN`; detecta apertura
+      pendiente.
+- [x] Devuelve pares, secuencia cruda, secuencia evaluada y diagnóstico.
+
+## TSK-F104.3.2-02: Integración con el contador del intento
+- [x] `AttemptEvidence` delega en `DoorCycleSequence` y conserva su contrato.
+
+## TSK-F104.3.2-03: Integración con el veredicto final
+- [x] `SensorCalibrationValidator::doorFull()` usa el mismo análisis.
+- [x] `sequence` sigue siendo la secuencia cruda; añade `evaluated_sequence` e
+      `ignored_leading_closed`.
+
+## TSK-F104.3.2-04: UI y cache busting
+- [x] Se elimina el diagnóstico de polaridad basado en `sequence[0]`.
+- [x] La versión del JS cambia en `sensores.html`.
+
+## TSK-F104.3.2-05: Verificación
+- [x] `DoorCycleSequenceTest`, ampliaciones de `AttemptEvidenceTest` y
+      `SensorCalibrationValidatorTest` con la secuencia exacta de HOTEL1.
+- [x] BLOCK 68D amplía las guardias.
+- [ ] Regresión `bash api/bin/run-tests.sh`.
+- [ ] Prueba física final en HOTEL1 con cierre inicial redundante.
 
 # Fase 105 — Tareas
 
