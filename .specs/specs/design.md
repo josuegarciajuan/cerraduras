@@ -27554,6 +27554,54 @@ No se conserva una distancia al pasar a `ABSENT` ni entre episodios.
 `RadarLiveDistanceTest`, `RadarDistanceReportRepositoryTest`,
 `radar-scope.test.js` (casos F125.1.6) y BLOCK 99.
 
+## F125.1.7 — Evidencia DP9 realmente fresca (HOTEL1)
+
+El radar WZ-M100 solo mide distancia de verdad en los frames DP9 con marcador
+nuevo. Zigbee2MQTT republica el estado completo al cambiar cualquier atributo,
+de modo que `target_distance` puede aparecer en decenas de mensajes con el
+**mismo marcador**. F125.1.6 usaba `settings.target_distance` y le asignaba la
+edad del último DP1; así un eco de hace un minuto parecía actual.
+
+```text
+antes:  distance_m = settings.target_distance
+        age        = edad del último DP1           ← ERROR
+ahora:  distance_m = última fila radar_distance_reports
+        age        = received_at de esa fila
+        filtros    = device_id actual + config_key vigente + distance_m > 0
+        fresh      = age <= stale_seconds (30 s)
+```
+
+- `radar_distance_reports` tiene `UNIQUE (device_id, marker)`: una república
+  cacheada no crea fila ni refresca `received_at`.
+- `RadarLiveDistance::evidence()` es pura y devuelve la identidad completa
+  (`marker`, `device_id`, `config_key`, `same_device`, `same_config`, `fresh`).
+- `RadarLiveService` ya no consulta la distancia a partir de `settings`.
+- `RadarStudioController::scopePayload()` usa `PresenceView` para `raw.state`,
+  `age_seconds` y `stale`, igual que `/radar/live`. La BD queda como respaldo.
+  Así una sala estable en `ABSENT` (que no escribe filas nuevas) no aparece
+  «sin datos» mientras el radar publica.
+- `authenticPresence()` consulta la misma proyección antes de decidir si el
+  radar ve al operador (paseo, reposo, reentrada).
+
+En el cliente:
+
+- `freshDistance()` exige edad numérica y válida; una distancia sin hora ya no
+  se acepta. Si existe `distance_evidence` y `fresh !== true`, devuelve `null`
+  sin recurrir a otras fuentes.
+- El estado `MOTION` se rotula **ECO RECIENTE SIN PRESENCIA** con
+  «Último eco a X m hace N s; el radar no confirma presencia».
+- El alcance se normaliza a la rejilla del modelo (`far_step_m`) y, tras
+  aplicar, se muestra «Solicitado 1,35 m → el radar aplica 1,40 m».
+
+`RadarScope::diagnose()` informa de la edad del último eco y recuerda que un eco
+no confirma presencia.
+
+### Verificación
+
+Units `RadarLiveDistanceTest` (31) y `RadarDistanceReportRepositoryTest` (19),
+`radar-scope.test.js` (115), BLOCK 99 (`distance_evidence` en `/radar/live` y
+`/radar/scope`, coherencia `raw.state`/`raw.stale`/edad) y regresión completa.
+
 ## F125.3 — Reportes inválidos y estado de la UI
 
 ### Backend

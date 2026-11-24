@@ -12138,6 +12138,17 @@ pendientes.
 - [x] TSK-F125.1.6-04: `freshDistance` y textos del banner en `radar-scope.js`.
 - [x] TSK-F125.1.6-05: tests PHP/JS, BLOCK 99 y documentación.
 
+## F125.1.7 — Evidencia DP9 realmente fresca en Radar Studio
+
+- [x] TSK-F125.1.7-01: `RadarLiveDistance::evidence()` puro con `marker`, `device_id`, `config_key` y `fresh`.
+- [x] TSK-F125.1.7-02: `latestPositiveForDevice()` en `RadarDistanceReportRepository` (reutiliza `latestPositive`).
+- [x] TSK-F125.1.7-03: `RadarLiveService` deja de usar `settings.target_distance` como evidencia y publica `distance_evidence`.
+- [x] TSK-F125.1.7-04: `/radar/scope` comparte `PresenceView`, `authenticPresence` y publica `distance_evidence`.
+- [x] TSK-F125.1.7-05: `RadarScope::diagnose` informa de la edad del último eco.
+- [x] TSK-F125.1.7-06: `freshDistance` exige edad; banner `ECO RECIENTE SIN PRESENCIA`; `radar-studio.js` fusiona evidencia.
+- [x] TSK-F125.1.7-07: rejilla del modelo en los sliders y texto «solicitado → aplicado».
+- [x] TSK-F125.1.7-08: tests PHP/JS, BLOCK 99 (`distance_evidence` + coherencia) y documentación.
+
 ## F125.3 — Apply/reapply del radar sin bloqueos ni bucles
 
 - [x] TSK-F125.3-01: `STATUS_INVALID_REPORTED` en convergencia; sin publicar ni contar intentos.

@@ -14440,6 +14440,42 @@ Tuya o polling periódico.
 `RadarLiveService`, `radar-scope.js`, `RadarLiveDistanceTest`,
 `RadarDistanceReportRepositoryTest`, `radar-scope.test.js` y BLOCK 99.
 
+## F125.1.7 — Evidencia DP9 realmente fresca en Radar Studio (RF-651…RF-658)
+
+**Motivo (HOTEL1, 2026-11-24):** con el radar en `ABSENT`, Radar Studio mostraba
+«El radar ve ecos a 0,94 m, pero no ha confirmado presencia» y el alcance estaba
+en 1,35 m. El payload directo del radar tenía `presence: false` y
+`target_distance: 0`. Zigbee2MQTT republica el estado completo: el
+`target_distance` de la última medición viajaba con el **mismo marcador DP9**
+mientras el DP1 se actualizaba. El servidor emparejaba esa distancia con la
+edad del último DP1, así que el eco nunca caducaba.
+
+- **RF-651 (frescura independiente):** la edad del DP1 nunca refresca una
+  distancia DP9.
+- **RF-652 (identidad de la evidencia):** una distancia solo es válida si viene
+  de una fila DP9 con marcador propio, `device_id` del radar actual y
+  `config_key` vigente.
+- **RF-653 (caducidad):** pasada la ventana de frescura, el banner deja de
+  afirmar que hay ecos y `last_distance` es `null`.
+- **RF-654 (coherencia de vistas):** `/radar/live` y `/radar/scope` publican el
+  mismo estado crudo, la misma frescura y la misma evidencia DP9.
+- **RF-655 (representación honesta):** un eco anterior se rotula como «último
+  eco» con su edad; nunca como presencia confirmada.
+- **RF-656 (rejilla del modelo):** la UI normaliza el alcance a la rejilla del
+  modelo (WZ-M100: 0,10 m) y muestra «solicitado → aplicado».
+- **RF-657 (DP1 manda):** un eco DP9 no crea ocupación por sí solo.
+- **RF-658 (sin efectos externos):** sin migración, Tuya, pollers ni cambios en
+  ocupación, luz o cerradura.
+
+**Fuera de alcance:** cambiar los parámetros de calibración de HOTEL1, decidir si
+la unidad es defectuosa o modificar el motor de ocupación.
+
+**Trazabilidad:** `RadarLiveDistance::evidence`, `RadarDistanceReportRepository`
+(`latestPositiveForDevice`), `RadarLiveService`, `RadarStudioController`,
+`RadarScope::diagnose`, `radar-scope.js`, `radar-studio.js`,
+`RadarLiveDistanceTest`, `RadarDistanceReportRepositoryTest`,
+`radar-scope.test.js` y BLOCK 99.
+
 ## F125.3 — Aplicar/re aplicar radar: reportes inválidos y estado de UI (RF-390…RF-393)
 
 **Motivo:** en `DEVELOPMENTROOM` (sala 201, device 1339) el broker dev publica

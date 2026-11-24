@@ -17344,6 +17344,53 @@ defecto). Si no hay lectura positiva fresca, los campos de distancia son
 `null`. Los campos existentes (`raw`, `stats`, `series`, `settings`, etc.) no
 cambian de forma ni de significado.
 
+## F125.1.7 — Evidencia DP9 (`distance_evidence`)
+
+Aditivo en `GET /dashboard-api/sensores/v2/radar/live?room_id=<id>` y dentro de
+`scope` en `GET /dashboard-api/sensores/v2/radar/scope?room_id=<id>`:
+
+```json
+"distance_evidence": {
+  "distance_m": 0.94,
+  "age_seconds": 3,
+  "at": "2026-11-24T15:44:52.474Z",
+  "source": "dp9_report",
+  "marker": "v1|mwm4iz83|4706|0.940|push",
+  "device_id": 1339,
+  "config_key": "f10e…2802",
+  "same_device": true,
+  "same_config": true,
+  "fresh": true,
+  "max_age_seconds": 30
+}
+```
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `distance_m` | `number \| null` | Distancia DP9 positiva del reporte |
+| `age_seconds` | `integer \| null` | Edad calculada con `received_at` del DP9 |
+| `at` | `string \| null` | Instante UTC del reporte DP9 |
+| `source` | `"dp9_report" \| null` | Origen estable de la evidencia |
+| `marker` | `string \| null` | Identidad del reporte DP9 |
+| `device_id` | `integer \| null` | Radar que midió |
+| `config_key` | `string \| null` | Configuración con la que se midió |
+| `same_device` | `boolean` | Coincide con el radar de la sala |
+| `same_config` | `boolean` | Coincide con la configuración vigente |
+| `fresh` | `boolean` | `age_seconds <= max_age_seconds` |
+| `max_age_seconds` | `integer` | Ventana aplicada (5…300) |
+
+Reglas de contrato:
+
+- `distance_m` es `null` cuando no hay DP9 válida, cuando `same_device` o
+  `same_config` son `false`, o cuando la distancia no es positiva.
+- `fresh` es `false` si la evidencia existe pero está caducada; en ese caso se
+  conservan `distance_m`, `age_seconds` y `marker` para diagnóstico, pero
+  `last_distance` (live y scope), `stats.last_distance` y `series` son `null`.
+- `settings.target_distance` sigue existiendo como telemetría del dispositivo y
+  **no** es evidencia: puede repetirse en cada república con el mismo marcador.
+- `raw`, `stats`, `presence_decision`, `range_gate` y el resto del contrato no
+  cambian de forma.
+
 ## F125.3 — Reporte inválido del radar
 
 ### `calibration` en `/radar/{live,scope,direct}`

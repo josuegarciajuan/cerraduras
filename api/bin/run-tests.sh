@@ -10420,6 +10420,55 @@ print('ok' if ok else 'bad_shape')
     fi
     rm -f /tmp/f12515-live.json
 
+    # F125.1.7: la evidencia DP9 viaja con su propia identidad y frescura.
+    curl -s -o /tmp/f12517-live.json --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/live?room_id=${RADAR_ROOM}" 2>/dev/null
+    curl -s -o /tmp/f12517-scope.json --max-time 10 "$API_BASE/dashboard-api/sensores/v2/radar/scope?room_id=${RADAR_ROOM}&window=60" 2>/dev/null
+    F12517_OK=$(python3 -c "
+import json
+def load(p):
+    try:
+        return json.load(open(p))
+    except Exception:
+        return None
+live = load('/tmp/f12517-live.json')
+scope_root = load('/tmp/f12517-scope.json')
+scope = (scope_root or {}).get('scope') or {}
+ev_live = (live or {}).get('distance_evidence')
+ev_scope = scope.get('distance_evidence')
+need = {'distance_m','age_seconds','at','source','marker','device_id','config_key',
+        'same_device','same_config','fresh','max_age_seconds'}
+problems = []
+for name, ev in (('live', ev_live), ('scope', ev_scope)):
+    if not isinstance(ev, dict):
+        problems.append(name + ':missing')
+        continue
+    missing = need - set(ev.keys())
+    if missing:
+        problems.append(name + ':keys=' + ','.join(sorted(missing)))
+# Sin frescura no puede haber distancia publicada como actual.
+for name, payload, ev in (('live', live or {}, ev_live), ('scope', scope, ev_scope)):
+    if isinstance(ev, dict) and ev.get('fresh') is not True:
+        if payload.get('last_distance') is not None:
+            problems.append(name + ':stale_distance_published')
+raw_live = (live or {}).get('raw') or {}
+raw_scope = scope.get('raw') or {}
+if raw_live.get('state') != raw_scope.get('state'):
+    problems.append('state_differs')
+if bool(raw_live.get('stale')) != bool(raw_scope.get('stale')):
+    problems.append('stale_differs')
+al = raw_live.get('age_seconds')
+as_ = raw_scope.get('age_seconds')
+if al is not None and as_ is not None and abs(int(al) - int(as_)) > 3:
+    problems.append('age_differs')
+print('ok' if not problems else ';'.join(problems))
+" 2>/dev/null)
+    if [ "$F12517_OK" = "ok" ]; then
+        pass "F125.1.7: evidencia DP9 y coherencia /live ↔ /scope"
+    else
+        fail "F125.1.7: evidencia DP9 y coherencia /live ↔ /scope" "$F12517_OK"
+    fi
+    rm -f /tmp/f12517-live.json /tmp/f12517-scope.json
+
     curl -sN --max-time 2 "$API_BASE/dashboard-api/sensores/v2/radar/event-stream?room_id=${RADAR_ROOM}" > /tmp/f12515-sse.txt 2>/dev/null || true
     if grep -qE "retry: 3000|event: connected" /tmp/f12515-sse.txt; then
         pass "F125.1.5: /radar/event-stream SSE"

@@ -96,5 +96,20 @@ same('config_key bindeado', $pdo->lastBound[':config_key'] ?? null, 'abc');
 same('límite de ventana bindeado', $pdo->lastBound[':since'] ?? null, '2026-11-12T09:59:30Z');
 same('sala bindeada', $pdo->lastBound[':room_id'] ?? null, 12);
 
+same('equivalente a latestPositiveForRoom: id', $row['id'], 77);
+same('equivalente a latestPositiveForRoom: distancia', $row['distance_m'], 0.57);
+
+// ── F125.1.7: filtro por dispositivo ─────────────────────────────────────
+$byDevice = $repo->latestPositiveForDevice(12, 1339, '2026-11-12T09:59:30Z', 'abc');
+same('por dispositivo: fila devuelta', $byDevice['id'], 77);
+check('por dispositivo: filtra por device_id', str_contains($pdo->lastSql, 'device_id = :device_id'));
+same('por dispositivo: device_id bindeado', $pdo->lastBound[':device_id'] ?? null, 1339);
+same('por dispositivo: sala bindeada', $pdo->lastBound[':room_id'] ?? null, 12);
+
+same('dispositivo inválido → null', $repo->latestPositiveForDevice(12, 0, '2026-11-12T09:59:30Z'), null);
+
+$pdo->row = false;
+same('sin filas por dispositivo → null', $repo->latestPositiveForDevice(12, 1339, '2026-11-12T09:59:30Z'), null);
+
 echo "\nTotal: {$P} passed, {$F} failed\n";
 exit($F === 0 ? 0 : 1);

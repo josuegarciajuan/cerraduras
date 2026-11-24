@@ -90,9 +90,17 @@
   }
 
   /**
-   * F125.1.6: distancia positiva que puede considerarse ACTUAL. Se descarta
-   * cualquier lectura fuera del umbral de frescura del radar.
+   * F125.1.6/F125.1.7: distancia positiva que puede considerarse ACTUAL.
+   *
+   * La edad es obligatoria: `target_distance` viaja en cada república de
+   * Zigbee2MQTT, así que una distancia sin hora propia no demuestra nada. Si el
+   * servidor envía `distance_evidence`, sólo se acepta cuando `fresh === true`.
    */
+  function evidenceOf(scope) {
+    var ev = scope && scope.distance_evidence;
+    return ev && typeof ev === 'object' ? ev : null;
+  }
+
   function freshDistance(scope) {
     if (!scope) return null;
     var maxAge = Number(scope.stale_seconds);
@@ -100,9 +108,14 @@
     function accept(value, age) {
       var d = Number(value);
       if (!isFinite(d) || d <= 0) return null;
-      var a = age != null ? Number(age) : null;
-      if (a != null && (!isFinite(a) || a < 0 || a > maxAge)) return null;
+      var a = Number(age);
+      if (!isFinite(a) || a < 0 || a > maxAge) return null;
       return { value: d, ageSeconds: a };
+    }
+    var evidence = evidenceOf(scope);
+    if (evidence) {
+      if (evidence.fresh !== true) return null;
+      return accept(evidence.distance_m, evidence.age_seconds);
     }
     var direct = accept(scope.last_distance, scope.last_distance_age_s);
     if (direct) return direct;
@@ -343,11 +356,19 @@
       };
     }
     if (visual.state === 'MOTION') {
+      // F125.1.7: un eco DP9 no confirma presencia. El texto dice la edad real
+      // del último eco y nunca presenta una medición vieja como actual.
+      var motionSubtitle;
+      if (lastDistance != null) {
+        motionSubtitle = 'Último eco a ' + lastDistance.toFixed(2) + ' m'
+          + (distanceAge != null ? ' hace ' + Math.round(distanceAge) + ' s' : '')
+          + '; el radar no confirma presencia.';
+      } else {
+        motionSubtitle = 'Hay ecos recientes, pero el radar no confirma presencia.';
+      }
       return {
-        state: 'MOTION', tone: 'warn', icon: '≈', title: 'MOVIMIENTO SIN PRESENCIA',
-        subtitle: lastDistance != null
-          ? 'El radar ve ecos a ' + lastDistance.toFixed(2) + ' m, pero no ha confirmado presencia.'
-          : 'El radar ve ecos, pero no ha confirmado presencia.',
+        state: 'MOTION', tone: 'warn', icon: '≈', title: 'ECO RECIENTE SIN PRESENCIA',
+        subtitle: motionSubtitle,
         ageSeconds: age, lastDistance: lastDistance
       };
     }
