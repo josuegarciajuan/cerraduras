@@ -12538,3 +12538,16 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 
 ## Verificación y publicación
 - [x] TSK-F149.2-12: units de interacción/encuadre, suite Playwright `plan-interaction`, fase 20 del verificador, documentación y regresión. → RF-610, RF-611
+
+# Fase 149.3 — Orientación real del plano
+
+## Plantilla
+- [x] TSK-F149.3-01: invertir el sufijo de los 20 huecos de habitación (`H01`→`20` … `H20`→`01`). → RF-612
+- [x] TSK-F149.3-02: intercambiar `camera_channels` de `C1↔C2` y `C4↔C5` en las plantas 2, 3 y 4. → RF-613
+- [x] TSK-F149.3-03: actualizar las notas de las cámaras a la numeración nueva. → RF-613
+
+## Datos
+- [x] TSK-F149.3-04: `bin/viavalentia-orientation-fix.php` recoloca salas y cámaras, recalcula vínculos (sin tocar `manual`), notas y hash, con dry-run, `--floors`, `--apply`, rollback y transacción. → RF-614, RF-615
+
+## Verificación y documentación
+- [x] TSK-F149.3-05: `MapOrientationTest`, fase 21 de `verify-f149.sh`, `docs/ops-viavalentia.md` y `AGENTS.md`. → RF-616

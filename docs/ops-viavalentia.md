@@ -194,3 +194,39 @@ bash tools/spec-trace-check.sh F149.2
 bash api/bin/verify-f149.sh --phase=20
 cd tools/map3d-e2e && ./node_modules/.bin/playwright test plan-interaction.spec.js
 ```
+
+## F149.3 — Orientación real del plano (habitaciones y cámaras)
+
+La plantilla estaba espejada en Z respecto al croquis del hotel: la 201 se dibujaba
+donde va la 220 y los pares de cámaras C1/C2 y C4/C5 llevaban el canal contrario.
+Afectaba a las tres plantas por igual.
+
+- **Habitaciones:** el sufijo de cada hueco se invierte (`H01` lleva la 20, `H20` lleva
+  la 01). La geometría, los muros y las puertas **no** cambian: solo qué número ocupa
+  cada sitio. En `NNN` se lee `H(21−NN)`.
+- **Cámaras:** en cada planta se intercambian los canales de `C1↔C2` y `C4↔C5`; la
+  `C3` del centro no cambia. El cono, la cobertura y el directo usan el mismo canal.
+- **Datos:** `bin/viavalentia-orientation-fix.php` recoloca las asignaciones de sala,
+  intercambia las cámaras y recalcula los vínculos cámara→sala. Es idempotente, tiene
+  dry-run y `--rollback=<lote>`; nunca borra vínculos `manual`.
+- **Notas:** la nota de cada sala (`F149 Vía Valentia · Hxx`) se actualiza al hueco
+  nuevo.
+
+Comprobación y corrección:
+
+```bash
+# ¿Está bien orientado?
+php api/bin/viavalentia-orientation-fix.php
+
+# Aplicar (deja el lote de rollback en api/run/)
+php api/bin/viavalentia-orientation-fix.php --apply
+
+# Deshacer un lote concreto
+php api/bin/viavalentia-orientation-fix.php --apply --rollback=api/run/viavalentia-orientation-XXX.json
+
+php api/tests/Unit/MapOrientationTest.php
+bash api/bin/verify-f149.sh --phase=21
+```
+
+Si en el editor se mueve una sala a mano, el script no la devuelve a su sitio: la
+colocación manual manda y solo la plantilla define la numeración.

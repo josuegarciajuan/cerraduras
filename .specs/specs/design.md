@@ -28496,3 +28496,34 @@ endpoints, sin datos nuevos.
   ≤900 px la escena va sin margen ni radio y la cabecera queda en 60 px (54 px en ≤560).
 - **Verificación.** Fase 20 de `api/bin/verify-f149.sh` y suite
   `tools/map3d-e2e/plan-interaction.spec.js`.
+
+# Fase 149.3 — Orientación real del plano
+
+La geometría es correcta; lo que estaba invertido era la **atribución de identidad** a
+cada posición. Se corrige en la plantilla y en los datos, sin tocar muros, puertas ni
+cámaras 3D.
+
+- **Eje del espejo.** El croquis real está reflejado en Z respecto a la planta base: los
+  huecos `H01` y `H20` (ambos en el muro E) son simétricos, igual que `H10`/`H11` en el
+  muro S y los pares `H0n`/`H(21−n)` en A y B. Por eso la corrección es `suffix' = 21 −
+  suffix`, con la clave de posición `Hxx` intacta. Así la 201 cae donde se dibujó la 220
+  y las tres plantas comparten la misma regla.
+- **Cámaras.** `C1`/`C2` son simétricas respecto a `z = 7` (muro A y muro B) y `C4`/`C5`
+  también; `C3` está en el centro. El canal real de cada posición se intercambia en
+  `camera_channels`, manteniendo `camera_slots` (posición, mira, FOV y `covers`) como
+  fuente de la geometría. `covers` sigue hablando en claves de posición, no de sufijo.
+- **Datos.** `bin/viavalentia-orientation-fix.php` compara el estado de
+  `map_slot_assignments` con el plan derivado de la plantilla y, si difieren:
+  1. desplaza temporalmente `room_id`/`hotel_camera_id` (+1 000 000) para no violar
+     `uniq_map_room`/`uniq_map_camera` al resolver la permutación;
+  2. escribe el valor final por posición (update o insert);
+  3. recalcula los vínculos `hotel_camera_rooms` con la regla de `syncCameraLinks`,
+     borrando solo los vínculos generados por la plantilla que ya no corresponden y
+     conservando siempre los `manual`;
+  4. actualiza la nota `F149 Vía Valentia · Hxx` y el `template_sha256` del layout;
+  5. sube `revision` y deja el cambio en `map_assignment_history` con origen
+     `orientation-fix`.
+  Todo va en una transacción; el lote de rollback se guarda en `api/run/`.
+- **Cliente.** No cambia código: `geometry.js` compone el código desde `slot.suffix` y la
+  asignación confirma `room_code`; `camera-map.js` resuelve `CH nn` desde
+  `camera_channels`. El editor mantiene los huecos `Hxx` como claves estables.
