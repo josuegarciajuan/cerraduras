@@ -29,9 +29,9 @@
     enableRotate: true,
     fovDeg: 42,
     settleFrames: 24,
-    // La vista general encuadra la planta con un 18 % de aire y nunca se aleja
+    // La vista general encuadra la planta con un 12 % de aire y nunca se aleja
     // más que la distancia histórica de F149.1 (42).
-    fitPadding: 0.82,
+    fitPadding: 0.88,
   };
 
   function clampDistance(value) {

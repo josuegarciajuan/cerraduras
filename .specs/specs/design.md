@@ -28485,7 +28485,7 @@ endpoints, sin datos nuevos.
 - **Ascensor (`ui/elevator.js`).** Cabina, display y botonera rotulan `String(floor)`:
   la planta baja es «2».
 - **Encuadre (`model/rig-policy.js`, `scene/rig.js`, `scene/renderer.js`).** Nueva
-  `fitDistance(dims, aspect)` (esfera de la planta / seno del semiángulo menor × 0,82)
+  `fitDistance(dims, aspect)` (esfera de la planta / seno del semiángulo menor × 0,88)
   acotada a `[12, 54]` y con **techo en la distancia histórica** (`overviewDistance`
   42): en vertical el plano ya no cabe y alejarse solo lo empequeñece.
   `overview(dims, aspect)` la usa y `rig.overview()` recibe el aspecto real del visor.
