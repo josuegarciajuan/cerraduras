@@ -227,7 +227,7 @@ el binario del otro modo en el slot inactivo.
   desde `/panel`.
 - `clearNvsIfNewFirmware()` **conserva** WiFi y credenciales en cada build
   (F97); ya no hay que re-provisionar tras un reflasheo. Para reabrir el portal
-  WiFi, mantener GPIO9 pulsado durante el arranque. El portal se llama
+  WiFi, mantener GPIO21 pulsado durante el arranque. El portal se llama
 `Cerraduras-<PACK>-<chip_id>` para identificar el pack de instalación.
 - El reinicio del OTA interrumpe brevemente el actuador (en `IMAN`, la
   retención se suelta unos segundos). Hacerlo con la puerta cerrada y sin
@@ -250,11 +250,11 @@ ARDUINO_DIRECTORIES_USER=/home/oficina/Arduino \
 Después, publicar el binario (desde el servidor, con el mismo fichero):
 
 ```bash
-php api/bin/firmware-publish.php --variant=IMAN --version=2.6-ota \
+php api/bin/firmware-publish.php --variant=IMAN --version=2.7-ota \
   --file=/tmp/fw-esp-iman.XXXX/esp-iman.ino.bin --commit=$(git rev-parse --short HEAD)
 
-# CERRADURA 2.8-ota (incluye `INSTALLATION_PACK` y el comando remoto `open`)
-php api/bin/firmware-publish.php --variant=CERRADURA --version=2.8-ota \
+# CERRADURA 2.9-ota (incluye `INSTALLATION_PACK` y el comando remoto `open`)
+php api/bin/firmware-publish.php --variant=CERRADURA --version=2.9-ota \
   --file=/tmp/fw-esp-cerradura.XXXX/esp-cerradura.ino.bin --commit=$(git rev-parse --short HEAD)
 ```
 
@@ -277,13 +277,14 @@ descarga sea `application/octet-stream` con el tamaño/SHA-256 anunciados.
 
 #### Apertura remota desde `/timbre` (F116)
 
-La variante `CERRADURA` **2.8-ota** incorpora el comando remoto `open`:
+La variante `CERRADURA` **2.9-ota** incorpora el comando remoto `open`:
 
 - `POST /almacen-api/door/open` encola un comando `open` para el RPI del pack.
 - El ESP32 consulta la cola cada **2 s** (con backoff si la API falla) y ejecuta
   `startLockSequence()`. El resultado se reporta cuando el relé vuelve a reposo.
-- El firmware anuncia `remote_open_capable:true`; sin ese anuncio (o con versión
-  `2.6-ota`) la API responde `409 remote_open_unavailable` y no encola nada.
+- El firmware anuncia `remote_open_capable:true`; sin ese anuncio (o con una
+  versión anterior a `2.7-ota`) la API responde `409 remote_open_unavailable` y
+  no encola nada.
 - La apertura **no** emite `EV_DOOR_OPEN` al motor de grabación: la visita la
   confirma el push del sensor Zigbee. Así no se crean visitas `NO_SHOW`
   fantasma si el comando no llega o el relé falla.

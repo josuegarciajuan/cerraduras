@@ -1,6 +1,6 @@
 # ESP-cerradura — OTA y flasheo directo (F100)
 
-Variante `CERRADURA`, versión `2.6-ota`. `sketch.yaml` fija
+Variante `CERRADURA`, versión `2.9-ota`. `sketch.yaml` fija
 `PartitionScheme=min_spiffs` (`ota_0` + `ota_1` + `otadata`).
 
 ## Compilar
@@ -31,13 +31,13 @@ El script imprime la ruta y el SHA-256 del `.bin`. Publica **ese mismo**
 binario para que la confirmación OTA coincida con la versión compilada:
 
 ```bash
-php api/bin/firmware-publish.php --variant=CERRADURA --version=2.6-ota \
+php api/bin/firmware-publish.php --variant=CERRADURA --version=2.9-ota \
   --file=<ruta-del-bin> --commit=$(git rev-parse --short HEAD)
 ```
 
 ## OTA desde el panel
 
-Con el equipo ya en `2.6-ota` y `ota_capable=true`, el panel puede cambiar la
+Con el equipo ya en `2.9-ota` y `ota_capable=true`, el panel puede cambiar la
 variante a `IMAN` (y volver a `CERRADURA`) sin cable. **No hace falta reiniciar
 el ESP a mano**: el firmware se reinicia solo tras escribir la imagen y confirma
 en el arranque. El reinicio interrumpe brevemente la secuencia de la cerradura;

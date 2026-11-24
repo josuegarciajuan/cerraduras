@@ -62,8 +62,8 @@ foreach (['CERRADURA' => $cerradura, 'IMAN' => $iman] as $variant => $src) {
     checkPack(str_contains($src, '\\"declared_pack\\":\\"" INSTALLATION_PACK'), "$variant anuncia declared_pack");
     checkPack(str_contains($src, '\\"installation_pack\\":\\"" INSTALLATION_PACK'), "$variant envía installation_pack en heartbeat");
 }
-checkPack(str_contains($cerradura, '#define OTA_FW_VERSION               "2.8-ota"'), 'CERRADURA 2.8-ota');
-checkPack(str_contains($iman, '#define IMAN_VERSION                 "2.6-ota"'), 'IMAN conserva 2.6-ota');
+checkPack(str_contains($cerradura, '#define OTA_FW_VERSION               "2.9-ota"'), 'CERRADURA 2.9-ota');
+checkPack(str_contains($iman, '#define IMAN_VERSION                 "2.7-ota"'), 'IMAN 2.7-ota');
 
 // Copias canónicas idénticas.
 checkPack(hash_file('sha256', $root . '/firmware/esp-cerradura/esp-cerradura.ino')
@@ -99,7 +99,7 @@ final class PackRepoStub implements FactoryDeviceRepositoryInterface
         return new FactoryDevice(
             7, '4423d19fc114', FactoryDevice::STATUS_PENDING, 'now', 'now',
             null, null, 'now', 'now', null,
-            $this->deviceDeclaredPack, 'CERRADURA', '2.8-ota', 'now'
+            $this->deviceDeclaredPack, 'CERRADURA', '2.9-ota', 'now'
         );
     }
 
@@ -123,7 +123,7 @@ final class PackRepoStub implements FactoryDeviceRepositoryInterface
 $key = str_repeat('b', 48);
 $repo = new PackRepoStub();
 $service = new FactoryDeviceService($repo);
-$service->announce('4423d19fc114', $key, 'hotel1', 'cerradura', '2.8-ota');
+$service->announce('4423d19fc114', $key, 'hotel1', 'cerradura', '2.9-ota');
 checkPack($repo->lastPack === 'HOTEL1', 'announce normaliza y guarda el pack declarado');
 
 $repo = new PackRepoStub();

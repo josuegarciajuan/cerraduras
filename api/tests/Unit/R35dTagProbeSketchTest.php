@@ -63,8 +63,8 @@ $matches  = static fn (string $pattern): bool => preg_match($pattern, $src) === 
 $contains('#define R35D_BAUD             9600')
     && $contains('#define R35D_RX_PIN           18')
     && $contains('#define R35D_TX_PIN           17')
-    && $contains('#define R35D_DIR_PIN          7')
-    ? pass('pinout UART1 9600 RX=18 TX=17 DIR=7')
+    && $contains('#define R35D_DIR_PIN          16')
+    ? pass('pinout UART1 9600 RX=18 TX=17 DIR=16')
     : fail('pinout UART1 incorrecto');
 
 $contains('Serial1.begin(R35D_BAUD, SERIAL_8N1, R35D_RX_PIN, R35D_TX_PIN)')

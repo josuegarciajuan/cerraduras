@@ -11,7 +11,7 @@
  *
  * Cambios de hardware respecto a la base prototipo:
  *   - Lector: GM65 USB-HID → R35D-B por RS-485 (UART1 9600 8N1).
- *     RX=GPIO18, TX=GPIO17, DIR=GPIO7 (LOW=lectura, HIGH=escritura).
+ *     RX=GPIO18, TX=GPIO17, DIR=GPIO16 (LOW=lectura, HIGH=escritura).
  *     Texto ASCII plano terminado en CRLF; NO es MODBUS.
  *   - Cerradura: GPIO16 activo-bajo tri-state → GPIO15 activo-alto con la
  *     secuencia del proveedor validada (≈800 ms).
@@ -19,7 +19,7 @@
  *     durante 3 s tras una apertura. El LED verde integrado de la placa está
  *     en GPIO15 (macro LED_GREEN del variant): parpadea con el relé y NO es el
  *     LED verde externo de GPIO2.
- *   - Pulsador: GPIO4 → GPIO9 (INPUT_PULLUP, LOW = pulsado).
+ *   - Pulsador: GPIO4 → GPIO21 (INPUT_PULLUP, LOW = pulsado).
  *   - Sin host USB: no se incluye ni inicializa el host USB. El variant
  *     esp32s3usbotg deja GPIO17/18 en LOW en initVariant(); Serial1 se
  *     inicializa en setup(), después de ese arranque.
@@ -39,14 +39,14 @@
  *      No exige puntos ni un formato JWT concreto: el backend valida.
  *   3. Encola el texto y hace POST /api/v1/qr/validate con device_id=chipId.
  *   4. Solo con HTTP 200 inicia la secuencia de GPIO15 y los LEDs de apertura.
- *   5. Botón GPIO9: identify; mantenido al arrancar: factory reset de WiFi.
+ *   5. Botón GPIO21: identify; mantenido al arrancar: factory reset de WiFi.
  *   6. Heartbeat cada 30 s + command-queue + announce de fábrica.
  *
  * Provisioning:
  *   - Credenciales WiFi en NVS (Preferences).
  *   - Cada build nuevo borra solo las claves WiFi y fuerza provisioning.
  *   - Portal cautivo "Cerraduras-Setup-<chipId>".
- *   - GPIO9 mantenido durante el arranque: borra WiFi y reabre el portal.
+ *   - GPIO21 mantenido durante el arranque: borra WiFi y reabre el portal.
  *
  * TLS:
  *   - CA embebida, NTP obligatorio, handshake acotado, keep-alive con
@@ -135,7 +135,7 @@ const char* API_BASE_URL = "https://cerraduras.josue.ink";
 #define R35D_BAUD                9600
 #define R35D_RX_PIN              18
 #define R35D_TX_PIN              17
-#define R35D_DIR_PIN             7     // LOW = lectura, HIGH = escritura
+#define R35D_DIR_PIN             16    // LOW = lectura, HIGH = escritura
 #define R35D_BUF_MAX             512
 #define R35D_GAP_MS              120   // fin de trama si no llega CRLF
 #define R35D_RX_BUFFER           1024  // el driver debe aguantar un JWT de ~200 B
@@ -156,9 +156,9 @@ const char* API_BASE_URL = "https://cerraduras.josue.ink";
 #define LED_GREEN_PIN            2
 
 // ── Identify button ("mírame") + factory reset de provisioning ─────────────
-// GPIO9, pulsador N.O. a GND con INPUT_PULLUP: LOW = pulsado.
+// GPIO21, pulsador N.O. a GND con INPUT_PULLUP: LOW = pulsado.
 // Mantenerlo al arrancar borra las credenciales WiFi (igual que GPIO4 antes).
-#define IDENTIFY_PIN             9
+#define IDENTIFY_PIN             21
 #define IDENTIFY_DEBOUNCE_MS     50
 
 // ── Fase 39: anuncio de inventario de fábrica ───────────────────────────────
@@ -1062,6 +1062,10 @@ static void pollFastCommand() {
 }
 
 void setup() {
+  // F151: la dirección del R35D-B queda en lectura desde el arranque.
+  pinMode(R35D_DIR_PIN, OUTPUT);
+  digitalWrite(R35D_DIR_PIN, LOW);
+
   // Cerradura en reposo desde el PRIMER instante: GPIO15 activo-alto, LOW = off.
   // Los LEDs también se fijan de inmediato (rojo ON = cerrado).
   pinMode(LOCK_PIN, OUTPUT);

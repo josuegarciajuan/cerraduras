@@ -11,7 +11,7 @@ firmware productivo:
 - Lector **R35D-B** por RS-485.
 - Relé/cerradura en **GPIO15** (activo-alto).
 - LEDs externos: **GPIO1 rojo**, **GPIO2 verde**.
-- UART1 en **GPIO18 RX / GPIO17 TX** y dirección **GPIO7**.
+- UART1 en **GPIO18 RX / GPIO17 TX** y dirección **GPIO16**.
 
 Pinout y notas eléctricas: [`docs/hardware/esp32-s3-r35d-pinmap.md`](../hardware/esp32-s3-r35d-pinmap.md).
 
@@ -24,7 +24,7 @@ Pinout y notas eléctricas: [`docs/hardware/esp32-s3-r35d-pinmap.md`](../hardwar
 | Monitor serie | 115200, DTR off, RTS off |
 | Lector | R35D-B por RS-485 (A/B) |
 | UART del lector | UART1: RX=18, TX=17 |
-| Dirección RS-485 | GPIO7: LOW=lectura, HIGH=escritura |
+| Dirección RS-485 | GPIO16: LOW=lectura, HIGH=escritura |
 | Relé/cerradura | GPIO15: HIGH=activado |
 | LEDs externos | GPIO1 rojo, GPIO2 verde |
 
@@ -89,7 +89,7 @@ el operador.
 - Es un sketch de **prueba de hardware**, no producción.
 - Token de prueba hardcodeado (`95l8bpUfThEF`).
 - Sin WiFi, TLS, API, heartbeat ni command-queue.
-- Sin pulsador GPIO9.
+- Sin pulsador (GPIO21 queda sin uso).
 - Pulso del proveedor **bloqueante** (~800 ms).
 - No debe flashearse en la placa prototipo antigua.
 
@@ -110,4 +110,4 @@ activo-alto con la secuencia del proveedor.
 - Compilación: `esp32:esp32:esp32s3usbotg`.
 - Unit estático: `php api/tests/Unit/R35dProductionSketchTest.php`.
 - Pendiente: validación física del ciclo productivo en la placa nueva (QR válido,
-  QR inválido, LEDs, GPIO9, heartbeat/command-queue, WiFi/TLS).
+  QR inválido, LEDs, GPIO21, heartbeat/command-queue, WiFi/TLS).

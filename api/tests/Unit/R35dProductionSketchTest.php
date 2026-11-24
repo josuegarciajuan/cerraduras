@@ -10,7 +10,7 @@ declare(strict_types=1);
  *   - starts from the production sketch and preserves every production feature;
  *   - removes the USB host and uses R35D-B UART1 (18/17 + DIR 7);
  *   - uses GPIO15 active-high with the vendor sequence;
- *   - uses the external LEDs (1 red / 2 green) and GPIO9 button;
+ *   - uses the external LEDs (1 red / 2 green) and GPIO21 button;
  *   - does not hardcode the local test token and leaves validation to the API.
  *
  * Run:
@@ -96,8 +96,8 @@ $contains('esp_task_wdt_init') && $contains('esp_task_wdt_reset')
     : fail('queda código del host USB');
 $contains('#define R35D_RX_PIN              18')
     && $contains('#define R35D_TX_PIN              17')
-    && $contains('#define R35D_DIR_PIN             7')
-    ? pass('pinout UART1 RX=18 TX=17 DIR=7')
+    && $contains('#define R35D_DIR_PIN             16')
+    ? pass('pinout UART1 RX=18 TX=17 DIR=16')
     : fail('pinout UART1 incorrecto');
 $contains('Serial1.begin(R35D_BAUD, SERIAL_8N1, R35D_RX_PIN, R35D_TX_PIN)')
     ? pass('inicializa Serial1 9600 8N1 en setup')
@@ -108,6 +108,10 @@ $contains('Serial1.setRxBufferSize(R35D_RX_BUFFER)')
 $contains('digitalWrite(R35D_DIR_PIN, LOW)')
     ? pass('DIR en LOW (modo lectura)')
     : fail('DIR no queda en lectura');
+$contains('// F151: la dirección del R35D-B queda en lectura desde el arranque.')
+    && $contains('pinMode(R35D_DIR_PIN, OUTPUT);')
+    ? pass('DIR queda en lectura desde el arranque (GPIO16 no flota)')
+    : fail('falta la inicialización temprana de DIR');
 $contains('digitalWrite(R35D_DIR_PIN, HIGH)')
     ? fail('el firmware productivo no debe escribir en el R35D-B')
     : pass('no escribe comandos al R35D-B en operación normal');
@@ -134,7 +138,7 @@ $contains('digitalWrite(LOCK_PIN, LOW);   // reposo garantizado')
     ? pass('no reutiliza relayOn/relayOff del prototipo')
     : fail('queda la lógica de relé del prototipo');
 
-// ── 4. LEDs externos y pulsador GPIO9 ────────────────────────────────────
+// ── 4. LEDs externos y pulsador GPIO21 ───────────────────────────────────
 $contains('#define LED_RED_PIN              1')
     && $contains('#define LED_GREEN_PIN            2')
     ? pass('LEDs externos rojo GPIO1 / verde GPIO2')
@@ -145,12 +149,12 @@ $contains('#define OPEN_LED_MS              3000')
 $contains('void setLockedLeds()') && $contains('digitalWrite(LED_RED_PIN, HIGH)')
     ? pass('estado por defecto rojo ON / verde OFF')
     : fail('estado por defecto de LEDs incorrecto');
-$contains('#define IDENTIFY_PIN             9') && $contains('INPUT_PULLUP')
-    ? pass('pulsador en GPIO9 con INPUT_PULLUP')
-    : fail('pulsador GPIO9 incorrecto');
+$contains('#define IDENTIFY_PIN             21') && $contains('INPUT_PULLUP')
+    ? pass('pulsador en GPIO21 con INPUT_PULLUP')
+    : fail('pulsador GPIO21 incorrecto');
 $contains('factoryResetProvisioning') && $contains('while (digitalRead(IDENTIFY_PIN) == LOW)')
-    ? pass('GPIO9 mantenido al arrancar reabre provisioning')
-    : fail('falta reset de provisioning por GPIO9');
+    ? pass('GPIO21 mantenido al arrancar reabre provisioning')
+    : fail('falta reset de provisioning por GPIO21');
 
 // ── 5. QR: sin token hardcodeado, sin filtro de puntos, cooldown ─────────
 !$contains('95l8bpUfThEF')

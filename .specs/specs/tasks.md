@@ -5148,7 +5148,7 @@ F85-01 (migración) ─> F85-02 (motor) ─┬─> F85-03 (servicio/evidencia) �
 - **Archivo(s)**: `scanner-relay-prod-r35d.ino`.
 - **Pasos**:
   - [x] Eliminar el host USB y sus callbacks.
-  - [x] `Serial1.begin(9600, SERIAL_8N1, 18, 17)` en `setup()`, DIR=7 LOW,
+  - [x] `Serial1.begin(9600, SERIAL_8N1, 18, 17)` en `setup()`, DIR=16 LOW,
         `setRxBufferSize(1024)`.
   - [x] Parser ASCII + CRLF, sin filtro de puntos, `QR_MIN_LEN=8`,
         cooldown de 2 s del mismo token.
@@ -5164,13 +5164,13 @@ F85-01 (migración) ─> F85-02 (motor) ─┬─> F85-03 (servicio/evidencia) �
   - [x] `checkLock` de 5 ms sin solaparse con la apertura.
   - [x] Serializar red mientras `relayPulsing`.
 
-## TSK-F89-04: LEDs externos y pulsador GPIO9
+## TSK-F89-04: LEDs externos y pulsador GPIO21
 - **Trazabilidad**: RF-128.5…RF-128.7.
 - **Archivo(s)**: `scanner-relay-prod-r35d.ino`.
 - **Pasos**:
   - [x] Rojo GPIO1 / verde GPIO2; reposo rojo ON, apertura verde 3 s.
   - [x] Diagnóstico de arranque por LED rojo, sin usar el verde.
-  - [x] Identify + factory reset de WiFi en GPIO9 (`INPUT_PULLUP`).
+  - [x] Identify + factory reset de WiFi en GPIO21 (`INPUT_PULLUP`).
 
 ## TSK-F89-05: Tests y documentación
 - **Trazabilidad**: RF-131.
@@ -5190,7 +5190,7 @@ F85-01 (migración) ─> F85-02 (motor) ─┬─> F85-03 (servicio/evidencia) �
 - [x] TSK-F89-01 sketch base + producción conservada
 - [x] TSK-F89-02 R35D-B UART1
 - [x] TSK-F89-03 cerradura GPIO15
-- [x] TSK-F89-04 LEDs + GPIO9
+- [x] TSK-F89-04 LEDs + GPIO21
 - [x] TSK-F89-05 unit estático + docs + compilación
 - [ ] Regresión completa y prueba física en la placa
 
@@ -10613,7 +10613,7 @@ F85-01 (migración) ─> F85-02 (motor) ─┬─> F85-03 (servicio/evidencia) �
 - **Archivo(s)**: `scanner-relay-prod-r35d.ino`.
 - **Pasos**:
   - [x] Eliminar el host USB y sus callbacks.
-  - [x] `Serial1.begin(9600, SERIAL_8N1, 18, 17)` en `setup()`, DIR=7 LOW,
+  - [x] `Serial1.begin(9600, SERIAL_8N1, 18, 17)` en `setup()`, DIR=16 LOW,
         `setRxBufferSize(1024)`.
   - [x] Parser ASCII + CRLF, sin filtro de puntos, `QR_MIN_LEN=8`,
         cooldown de 2 s del mismo token.
@@ -10629,13 +10629,13 @@ F85-01 (migración) ─> F85-02 (motor) ─┬─> F85-03 (servicio/evidencia) �
   - [x] `checkLock` de 5 ms sin solaparse con la apertura.
   - [x] Serializar red mientras `relayPulsing`.
 
-## TSK-F89-04: LEDs externos y pulsador GPIO9
+## TSK-F89-04: LEDs externos y pulsador GPIO21
 - **Trazabilidad**: RF-128.5…RF-128.7.
 - **Archivo(s)**: `scanner-relay-prod-r35d.ino`.
 - **Pasos**:
   - [x] Rojo GPIO1 / verde GPIO2; reposo rojo ON, apertura verde 3 s.
   - [x] Diagnóstico de arranque por LED rojo, sin usar el verde.
-  - [x] Identify + factory reset de WiFi en GPIO9 (`INPUT_PULLUP`).
+  - [x] Identify + factory reset de WiFi en GPIO21 (`INPUT_PULLUP`).
 
 ## TSK-F89-05: Tests y documentación
 - **Trazabilidad**: RF-131.
@@ -10655,7 +10655,7 @@ F85-01 (migración) ─> F85-02 (motor) ─┬─> F85-03 (servicio/evidencia) �
 - [x] TSK-F89-01 sketch base + producción conservada
 - [x] TSK-F89-02 R35D-B UART1
 - [x] TSK-F89-03 cerradura GPIO15
-- [x] TSK-F89-04 LEDs + GPIO9
+- [x] TSK-F89-04 LEDs + GPIO21
 - [x] TSK-F89-05 unit estático + docs + compilación
 - [ ] Regresión completa y prueba física en la placa
 
@@ -12551,3 +12551,12 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 
 ## Verificación y documentación
 - [x] TSK-F149.3-05: `MapOrientationTest`, fase 21 de `verify-f149.sh`, `docs/ops-viavalentia.md` y `AGENTS.md`. → RF-616
+
+# Fase 151 — Pinout definitivo de la base R35D-B
+
+- [x] TSK-F151-01: `R35D_DIR_PIN` a 16 en las cuatro variantes de la placa y sus copias canónicas. → RF-617
+- [x] TSK-F151-02: `IDENTIFY_PIN` a 21 y comentarios/mensajes de arranque alineados. → RF-618
+- [x] TSK-F151-03: DIR en LOW como salida al inicio de `setup()`; LED, UART y cerradura sin cambios. → RF-617, RF-619
+- [x] TSK-F151-04: `OTA_FW_VERSION` a `2.9-ota` e `IMAN_VERSION` a `2.7-ota`. → RF-620
+- [x] TSK-F151-05: mapa de pines, `r35d-basic-test.ino` y documentación operativa sincronizados. → RF-621
+- [x] TSK-F151-06: pruebas estáticas y de versión actualizadas; compilación de las variantes. → RF-621

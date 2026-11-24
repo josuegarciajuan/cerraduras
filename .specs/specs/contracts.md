@@ -3734,7 +3734,7 @@ GPIO15 LOW (reposo)
   reposo.
 - Diagnóstico de arranque por parpadeos del **rojo** (1 normal, 2 cuelgue SW,
   3 brownout), restaurando rojo fijo.
-- GPIO9: identify en runtime; mantenido al arrancar ejecuta
+- GPIO21: identify en runtime; mantenido al arrancar ejecuta
   `factoryResetProvisioning()` (solo WiFi) y reinicia.
 
 ## §F89.5 Diagnóstico de rechazos
@@ -7517,7 +7517,7 @@ GPIO15 LOW (reposo)
   reposo.
 - Diagnóstico de arranque por parpadeos del **rojo** (1 normal, 2 cuelgue SW,
   3 brownout), restaurando rojo fijo.
-- GPIO9: identify en runtime; mantenido al arrancar ejecuta
+- GPIO21: identify en runtime; mantenido al arrancar ejecuta
   `factoryResetProvisioning()` (solo WiFi) y reinicia.
 
 ## §F89.5 Diagnóstico de rechazos
@@ -11451,7 +11451,7 @@ GPIO15 LOW (reposo)
   reposo.
 - Diagnóstico de arranque por parpadeos del **rojo** (1 normal, 2 cuelgue SW,
   3 brownout), restaurando rojo fijo.
-- GPIO9: identify en runtime; mantenido al arrancar ejecuta
+- GPIO21: identify en runtime; mantenido al arrancar ejecuta
   `factoryResetProvisioning()` (solo WiFi) y reinicia.
 
 ## §F89.5 Diagnóstico de rechazos
@@ -15231,7 +15231,7 @@ GPIO15 LOW (reposo)
   reposo.
 - Diagnóstico de arranque por parpadeos del **rojo** (1 normal, 2 cuelgue SW,
   3 brownout), restaurando rojo fijo.
-- GPIO9: identify en runtime; mantenido al arrancar ejecuta
+- GPIO21: identify en runtime; mantenido al arrancar ejecuta
   `factoryResetProvisioning()` (solo WiFi) y reinicia.
 
 ## §F89.5 Diagnóstico de rechazos
@@ -17863,7 +17863,7 @@ Cada entrada de `snapshots` añade `mode` y `distance_consistency.status`.
   "factory_key": "<credencial>",
   "declared_pack": "HOTEL1",
   "firmware_variant": "CERRADURA",
-  "firmware_version": "2.8-ota"
+  "firmware_version": "2.9-ota"
 }
 ```
 
@@ -18231,3 +18231,20 @@ Sin endpoints nuevos, sin migraciones y sin cambios en la API HTTP.
 - Nunca borra vínculos con `coverage='manual'`.
 - Cada ejecución con cambios deja `api/run/viavalentia-orientation-<ts>-<rand>.json`
   con `kind="viavalentia-orientation"` y el estado anterior.
+
+## F151 — Pinout definitivo de la base R35D-B
+
+| GPIO | Función | Dirección / nivel |
+|---|---|---|
+| 1 | LED rojo | salida |
+| 2 | LED verde | salida |
+| 18 | UART1 RX — lectura QR | entrada |
+| 17 | UART1 TX — escritura QR | salida |
+| 16 | Dirección del puerto QR | salida, LOW = lectura |
+| 15 | Control de cerradura | salida, HIGH = activado |
+| 21 | Pulsador | entrada `INPUT_PULLUP`, LOW = pulsado |
+
+- `Serial1.begin(9600, SERIAL_8N1, 18, 17)` tras `initVariant()`.
+- DIR en LOW desde el inicio de `setup()`.
+- Versiones declaradas: `CERRADURA 2.9-ota` e `IMAN 2.7-ota`.
+- Sin cambios en contratos HTTP, migraciones ni polling.

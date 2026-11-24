@@ -8,10 +8,10 @@
  *
  * Hardware (base ESP32-S3-USB-OTG):
  *   - R35D-B por RS-485: UART1 9600 8N1, RX=GPIO18, TX=GPIO17.
- *   - Dirección RS-485: GPIO7 LOW = lectura (nunca se pone HIGH).
+ *   - Dirección RS-485: GPIO16 LOW = lectura (nunca se pone HIGH).
  *   - Cerradura: GPIO15 se deja en LOW al arrancar y NO se toca.
  *   - LEDs externos: rojo GPIO1 (reposo), verde GPIO2 (destello al leer).
- *   - Pulsador GPIO9: no se usa.
+ *   - Pulsador GPIO21: no se usa.
  *   - Monitor serie USB/UART0: 115200, DTR/RTS off.
  *
  * Comportamiento:
@@ -37,7 +37,7 @@
 #define R35D_BAUD             9600
 #define R35D_RX_PIN           18
 #define R35D_TX_PIN           17
-#define R35D_DIR_PIN          7       // LOW = lectura, HIGH = escritura
+#define R35D_DIR_PIN          16      // LOW = lectura, HIGH = escritura
 #define R35D_RX_BUFFER        1024
 #define R35D_FRAME_MAX        1024
 #define R35D_GAP_MS           120     // fin de trama si no llega LF
@@ -177,6 +177,10 @@ static void pollR35d() {
 }
 
 void setup() {
+  // F151: la dirección del R35D-B queda en lectura desde el arranque.
+  pinMode(R35D_DIR_PIN, OUTPUT);
+  digitalWrite(R35D_DIR_PIN, LOW);
+
   // Cerradura en reposo antes de cualquier otra cosa.
   pinMode(LOCK_PIN, OUTPUT);
   digitalWrite(LOCK_PIN, LOW);
@@ -192,7 +196,7 @@ void setup() {
   Serial.println();
   Serial.println("============================================================");
   Serial.println(" R35D-B TAG PROBE (solo lectura, sin WiFi, sin API)");
-  Serial.println(" UART1 9600 8N1  RX=18 TX=17 DIR=7(LOW=lectura)");
+  Serial.println(" UART1 9600 8N1  RX=18 TX=17 DIR=16(LOW=lectura)");
   Serial.println(" Cerradura GPIO15 = LOW (deshabilitada durante la prueba)");
   Serial.println(" Presenta un QR de control y luego el llavero EM.");
   Serial.println("============================================================");
