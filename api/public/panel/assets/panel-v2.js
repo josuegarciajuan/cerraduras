@@ -3838,6 +3838,7 @@
         var offlineCount = list.filter(function (a) { return !o.antennaConn(a).online; }).length;
         content = '<div class="card"><div class="card-body">'
           + '<p>Antena actual: <b>' + F.escape(pack.antenna_name || 'sin antena') + '</b>'
+          + (pack.pending_antenna_name ? ' · pendiente: <b>' + F.escape(pack.pending_antenna_name) + '</b>' : '')
           + (pack.antenna_state && pack.antenna_state !== 'STABLE' ? ' · estado <b>' + F.escape(pack.antenna_state) + '</b>' : '') + '</p>'
           + '<div class="field"><span>Antena destino <button class="btn btn-o btn-xs" @click="refreshAntennaConnectivity()">↻ Comprobar ahora</button></span><div>' + opts + '</div></div>'
           + (offlineCount

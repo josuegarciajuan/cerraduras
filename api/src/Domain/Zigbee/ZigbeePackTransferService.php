@@ -271,7 +271,7 @@ final class ZigbeePackTransferService
         // la antena no tiene; el resto no se toca y no se hace un viaje doble.
         $repairSameAntenna = ($isCurrentAntenna || $onlyPendingAntenna) && $repairInPlace;
         if ($repairSameAntenna) {
-            $warnings[] = 'Modo reparar: esta ya es la antena del pack y falta ' . $counts['repair']
+            $warnings[] = 'Modo reparar: esta es la antena donde están los dispositivos del pack y falta ' . $counts['repair']
                 . ' dispositivo(s). Solo se pedirá emparejar esos; los demás no se tocan.';
         } elseif (($isCurrentAntenna || $onlyPendingAntenna) && $allInTarget) {
             $warnings[] = 'Todos los dispositivos del pack ya están en esta antena: no hay nada que reparar.';
