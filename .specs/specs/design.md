@@ -28549,3 +28549,60 @@ cámaras 3D.
 - **Verificación**: compilación `esp32:esp32:esp32s3usbotg` y units
   `R35dProductionSketchTest`, `R35dTagProbeSketchTest`, `FirmwareOtaTest`,
   `FirmwarePackDeclarationTest`, `EspVariantTest` y `F116RemoteOpenTest`.
+
+# Fase 152 — Cámaras vinculadas a huecos
+
+## Modelo
+
+```
+rooms ──(map_slot_assignments: ROOM)──► hueco (layout, floor, slot_key)
+                                              │
+                        hotel_camera_slots ───┘  (N:M, con cobertura)
+                                              │
+                                        hotel_cameras
+```
+
+- `hotel_camera_rooms` queda **congelada**: no se lee, no se escribe; se
+  conserva para rollback.
+- La resolución habitación → hueco es `CameraTargetResolver`: una consulta a
+  `map_slot_assignments` (`kind='ROOM'`) del layout configurado, y de ahí las
+  cámaras activas de `hotel_camera_slots` ordenadas por etiqueta.
+- `slot_code` se calcula con el sufijo de la plantilla (`MapTemplate::roomSlots`).
+
+## Flujo de grabación
+
+`HotelCameraRecordingService` sustituye `repo->camerasForRoom()` por
+`CameraTargetResolver::camerasForRoom()`. `roomIsStandard()` se mantiene como
+guardia. El resto (evento, `event_targets`, clips, ocupaciones) no cambia: los
+eventos siguen guardando la foto de cámaras del momento, así que el histórico es
+inmune a cambios posteriores de hueco.
+
+## Migración de datos
+
+`CameraSlotPlanner::migrationPlan($links, $roomsByCode, $roomSlots, $slotByRoom)`
+es puro y devuelve `migrate[]` y `discarded[]`. El script
+`bin/camera-slots-migrate.php` aplica en transacción y deja
+`api/run/camera-slots-<ts>.json` con el estado anterior para `--rollback`.
+
+## Sincronización desde plantilla
+
+`CameraSlotPlanner::expectedFromTemplate($cameraAssignments, $template)` recibe
+las posiciones `CAMERA` ya asignadas en el layout y devuelve la lista
+`(camera_id, floor, slot_key, coverage)`. `MapAssignmentService::syncCameraLinks`
+compara con `hotel_camera_slots`, informa y, si se pide, inserta/borra.
+
+## Panel
+
+- `Sistema → Cámaras del hotel`: columna **Huecos** con chips `201`, botón ✕ por
+  chip y un selector con los huecos libres para añadir.
+- Detalle de habitación: tarjeta «Cámaras del hotel» en solo lectura con
+  «Cámaras del hueco 201» o «Esta habitación no está en el plano».
+- `/viavalentia` y `/panel#ro` siguen leyendo `GET /rooms/{id}/hotel-cameras`,
+  que ahora resuelve por hueco.
+
+## Riesgos
+
+- La planta 2 y 3 comparten los códigos de hueco (201…220 / 301…320): la
+  identidad es `(floor, slot_key)`, nunca el `slot_code` suelto.
+- Las habitaciones fuera del plano (DEVELOPMENTROOM, PROTO2) dejan de grabar por
+  decisión del operador; los vínculos se informan como descartados.

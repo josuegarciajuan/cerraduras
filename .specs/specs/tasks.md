@@ -12561,3 +12561,16 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [x] TSK-F151-05: mapa de pines, `r35d-basic-test.ino` y documentación operativa sincronizados. → RF-621
 - [x] TSK-F151-06: pruebas estáticas y de versión actualizadas; compilación de las variantes. → RF-621
 - [x] TSK-F151-07: release `2.9-ota` no listada y operación OTA solo para HOTEL1 (`4423d19fc114`); verificado `COMPLETED` y heartbeat estable. → RF-620
+
+# Fase 152 — Cámaras vinculadas a huecos del plano
+
+- [ ] TSK-F152-01: migración `0165_hotel_camera_slots.sql` (tabla, claves y FK). → RF-622
+- [ ] TSK-F152-02: `CameraTargetResolver` (habitación→hueco→cámaras, `slot_code`). → RF-622, RF-623
+- [ ] TSK-F152-03: `HotelCameraRepository` con operaciones por hueco; retirar lecturas de `hotel_camera_rooms`. → RF-622, RF-629
+- [ ] TSK-F152-04: grabación (entrada, movimiento, salida) por hueco. → RF-623
+- [ ] TSK-F152-05: `CameraSlotPlanner` + `bin/camera-slots-migrate.php` con dry-run, `--apply` y rollback. → RF-624
+- [ ] TSK-F152-06: rutas por hueco, `slot-cameras` y `410 assignment_moved_to_slot`. → RF-625
+- [ ] TSK-F152-07: `syncCameraLinks` desde plantilla con `prune` opcional. → RF-626
+- [ ] TSK-F152-08: `viavalentia-seed`, `viavalentia-orientation-fix` y `hotel-camera-provision --slot` sin vínculos por habitación. → RF-626, RF-627
+- [ ] TSK-F152-09: panel (huecos por cámara) y detalle de habitación en solo lectura. → RF-628
+- [ ] TSK-F152-10: units, bloque del runner, `CameraLinkSyncTest`/`verify-f149.sh` adaptados y regresión. → RF-629

@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 
 use App\Domain\HotelCameras\CameraConnectionCipher;
 use App\Domain\HotelCameras\CameraConnectionUrl;
+use App\Domain\HotelCameras\CameraTargetResolver;
 use App\Domain\HotelCameras\HotelCameraAssignmentService;
 use App\Domain\HotelCameras\HotelCameraProbe;
 use App\Domain\HotelCameras\HotelCameraRepository;
 use App\Domain\HotelCameras\HotelCameraStreamRegistry;
 use App\Http\Request;
 use App\Http\Response;
+use App\Support\Errors\GoneException;
 use App\Support\Errors\NotFoundException;
 use App\Support\Errors\UnprocessableException;
 use App\Support\Json\JsonBody;
@@ -20,19 +22,24 @@ use Throwable;
 /**
  * HotelCameraController — F141.
  *
- * Inventario global de cámaras del hotel y asignación N:M a habitaciones
- * STANDARD. La URL de conexión nunca se devuelve: solo `endpoint` enmascarado.
+ * Inventario global de cámaras del hotel y asignación N:M a **huecos** del
+ * plano (F152). La URL de conexión nunca se devuelve: solo `endpoint`
+ * enmascarado. Las rutas de escritura por habitación responden 410.
  */
 final class HotelCameraController
 {
+    private CameraTargetResolver $resolver;
+
     public function __construct(
         private PDO $pdo,
         private HotelCameraRepository $repo,
         private HotelCameraAssignmentService $assignments,
         private CameraConnectionCipher $cipher,
         private HotelCameraProbe $probe,
-        private HotelCameraStreamRegistry $streams
+        private HotelCameraStreamRegistry $streams,
+        ?CameraTargetResolver $resolver = null
     ) {
+        $this->resolver = $resolver ?? new CameraTargetResolver($pdo);
     }
 
     public function index(Request $request): Response
@@ -187,39 +194,74 @@ final class HotelCameraController
 
     // ------------------------------------------------------------ assignments
 
+    /** Huecos que cubre la cámara, con la habitación que ocupa cada uno. */
+    public function slotsForCamera(Request $request): Response
+    {
+        $id = (int) $request->routeParam('id');
+        if ($this->repo->findCamera($id) === null) {
+            throw new NotFoundException('Camera not found');
+        }
+        return Response::json(200, ['slots' => $this->resolver->slotsForCamera($id)]);
+    }
+
+    /**
+     * Compatibilidad F141: devuelve las habitaciones que ocupan los huecos de la
+     * cámara en este momento. La autoridad son los huecos (`/slots`).
+     */
     public function roomsForCamera(Request $request): Response
     {
         $id = (int) $request->routeParam('id');
         if ($this->repo->findCamera($id) === null) {
             throw new NotFoundException('Camera not found');
         }
-        return Response::json(200, ['rooms' => $this->repo->roomsForCamera($id)]);
+        $rooms = [];
+        foreach ($this->resolver->slotsForCamera($id) as $slot) {
+            if ($slot['room_id'] !== null) {
+                $rooms[] = ['id' => (int) $slot['room_id'], 'code' => (string) $slot['room_code']];
+            }
+        }
+        return Response::json(200, ['rooms' => $rooms]);
     }
 
+    /**
+     * Cámaras que cubren la habitación: se resuelven por el hueco que ocupa.
+     * Una sala fuera del plano devuelve lista vacía y `slot: null`.
+     */
     public function camerasForRoom(Request $request): Response
     {
         $roomId = (int) $request->routeParam('id');
         if ($this->repo->roomTypeCode($roomId) === null) {
             throw new NotFoundException('Room not found');
         }
-        $items = array_map(fn(array $r): array => $this->format($r), $this->repo->camerasForRoom($roomId));
-        return Response::json(200, ['items' => $items, 'meta' => ['total' => count($items)]]);
+        $slot = $this->resolver->slotForRoom($roomId);
+        $items = array_map(
+            fn(array $r): array => $this->format($r),
+            $this->resolver->camerasForRoom($roomId)
+        );
+        return Response::json(200, [
+            'items' => $items,
+            'slot' => $slot !== null ? [
+                'floor' => (int) $slot['floor'],
+                'slot_key' => (string) $slot['slot_key'],
+                'slot_code' => $slot['slot_code'],
+                'label' => $slot['slot_code'] !== null ? (string) $slot['slot_code'] : null,
+            ] : null,
+            'meta' => ['total' => count($items)],
+        ]);
     }
 
-    public function assign(Request $request): Response
+    /**
+     * F152: la asignación por habitación ya no existe. Se responde 410 con el
+     * hueco al que hay que dirigirse para no romper el diagnóstico del cliente.
+     */
+    public function assignToRoom(Request $request): Response
     {
-        $roomId = (int) $request->routeParam('id');
-        $cameraId = (int) $request->routeParam('cameraId');
-        $this->assignments->assign($cameraId, $roomId);
-        return Response::json(200, ['ok' => true]);
+        throw $this->movedToSlot((int) $request->routeParam('id'));
     }
 
-    public function unassign(Request $request): Response
+    public function unassignFromRoom(Request $request): Response
     {
-        $roomId = (int) $request->routeParam('id');
-        $cameraId = (int) $request->routeParam('cameraId');
-        $removed = $this->assignments->unassign($cameraId, $roomId);
-        return Response::json(200, ['ok' => true, 'removed' => $removed]);
+        throw $this->movedToSlot((int) $request->routeParam('id'));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -231,6 +273,7 @@ final class HotelCameraController
             return [];
         }
         $id = (int) $row['id'];
+        $slots = $this->resolver->slotsForCamera($id);
         return [
             'id' => $id,
             'code' => (string) $row['code'],
@@ -251,13 +294,32 @@ final class HotelCameraController
             'mjpeg_url' => ($row['archived_at'] === null && (int) $row['enabled'] === 1)
                 ? HotelCameraStreamRegistry::liveUrl($id)
                 : null,
-            'rooms' => array_map(
-                static fn(array $r): array => ['id' => (int) $r['id'], 'code' => (string) $r['code']],
-                $this->repo->roomsForCamera($id)
-            ),
+            // F152: los huecos son la autoridad; `rooms` se mantiene como lista
+            // de habitaciones que ocupan esos huecos en este momento.
+            'slots' => $slots,
+            'rooms' => array_values(array_map(
+                static fn(array $s): array => ['id' => (int) $s['room_id'], 'code' => (string) $s['room_code']],
+                array_filter($slots, static fn(array $s): bool => $s['room_id'] !== null)
+            )),
             'created_at' => $row['created_at'] ?? null,
             'updated_at' => $row['updated_at'] ?? null,
         ];
+    }
+
+    private function movedToSlot(int $roomId): GoneException
+    {
+        $slot = $this->resolver->slotForRoom($roomId);
+        return new GoneException(
+            'assignment_moved_to_slot',
+            'Las cámaras del hotel se asignan a huecos del plano, no a habitaciones',
+            [
+                'room_id' => $roomId,
+                'floor' => $slot['floor'] ?? null,
+                'slot_key' => $slot['slot_key'] ?? null,
+                'slot_code' => $slot['slot_code'] ?? null,
+                'hint' => 'PUT /api/v1/map/layouts/{layout}/slots/{floor}/{slot}/cameras/{cameraId}',
+            ]
+        );
     }
 
     private function safeSyncStream(int $cameraId, string $plainUrl, bool $enabled): void

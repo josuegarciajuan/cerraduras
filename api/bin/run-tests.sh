@@ -12305,6 +12305,118 @@ else
 fi
 
 # =============================================================================
+# BLOCK 113 — F152: cámaras del hotel vinculadas a huecos del plano
+# Trazabilidad: RF-622, RF-623, RF-624, RF-625, RF-626
+# =============================================================================
+block "BLOCK 113 — F152: cámaras por hueco"
+
+F152_TABLE=$($MYSQL -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='hotel_camera_slots'" 2>/dev/null)
+if [ "$F152_TABLE" = "1" ]; then
+    pass "F152: existe hotel_camera_slots"
+else
+    fail "F152: falta la tabla hotel_camera_slots" "aplica la migración 0167"
+fi
+
+F152_LEGACY=$($MYSQL -N -B -e "SELECT COUNT(*) FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='hotel_camera_rooms'" 2>/dev/null)
+if [ "$F152_LEGACY" = "1" ]; then
+    pass "F152: la tabla heredada se conserva para rollback"
+else
+    fail "F152: se perdió hotel_camera_rooms (rollback imposible)"
+fi
+
+F152_LINKS=$($MYSQL -N -B -e "SELECT COUNT(*) FROM hotel_camera_slots s
+    JOIN map_layouts l ON l.id = s.layout_id WHERE l.code='viavalentia'" 2>/dev/null)
+if [ "$F152_LINKS" = "105" ]; then
+    pass "F152: 105 vínculos cámara→hueco"
+else
+    fail "F152: vínculos cámara→hueco inesperados" "esperado 105, obtenido $F152_LINKS"
+fi
+
+F152_H303=$($MYSQL -N -B -e "SELECT GROUP_CONCAT(c.code ORDER BY c.code) FROM hotel_camera_slots s
+    JOIN hotel_cameras c ON c.id = s.camera_id
+    JOIN map_layouts l ON l.id = s.layout_id
+   WHERE l.code='viavalentia' AND s.floor=3 AND s.slot_key='H18'" 2>/dev/null)
+if [ "$F152_H303" = "hotel-realm-ch6,hotel-realm-ch9" ]; then
+    pass "F152: el hueco 303 conserva ch6 y ch9"
+else
+    fail "F152: el hueco 303 no tiene las cámaras esperadas" "$F152_H303"
+fi
+
+F152_ROOM201=$($MYSQL -N -B -e "SELECT id FROM rooms WHERE code='201' LIMIT 1" 2>/dev/null)
+F152_CAM3=$($MYSQL -N -B -e "SELECT id FROM hotel_cameras WHERE code='rf-cam-lorenzo' LIMIT 1" 2>/dev/null)
+F152_PROTO2=$($MYSQL -N -B -e "SELECT id FROM rooms WHERE code='PROTO2' LIMIT 1" 2>/dev/null)
+
+if [ -n "$F152_ROOM201" ]; then
+    http_test GET "/api/v1/rooms/$F152_ROOM201/hotel-cameras" 200 \
+        "F152: la lectura por habitación resuelve el hueco" --key ADMIN-CLI
+    if grep -q '"slot_code":201' "$TMP_BODY" 2>/dev/null; then
+        pass "F152: la 201 devuelve el hueco 201"
+    else
+        fail "F152: la 201 no devuelve el hueco 201" "$(head -c 300 "$TMP_BODY" 2>/dev/null)"
+    fi
+else
+    fail "F152: falta la sala 201" "aplica el seed del hotel"
+fi
+
+http_test GET "/api/v1/map/layouts/viavalentia/slot-cameras" 200 \
+    "F152: inventario de huecos y vínculos" --key ADMIN-CLI
+if grep -q '"links"' "$TMP_BODY" 2>/dev/null && grep -q '"slots"' "$TMP_BODY" 2>/dev/null; then
+    pass "F152: slot-cameras devuelve huecos y vínculos"
+else
+    fail "F152: slot-cameras incompleto" "$(head -c 300 "$TMP_BODY" 2>/dev/null)"
+fi
+
+if [ -n "$F152_CAM3" ]; then
+    http_test GET "/api/v1/hotel-cameras/$F152_CAM3/slots" 200 \
+        "F152: los huecos de una cámara" --key ADMIN-CLI
+fi
+
+if [ -n "$F152_ROOM201" ] && [ -n "$F152_CAM3" ]; then
+    http_test PUT "/api/v1/rooms/$F152_ROOM201/hotel-cameras/$F152_CAM3" 410 \
+        "F152: asignar por habitación responde 410" --key ADMIN-CLI --body '{}'
+    if grep -q 'assignment_moved_to_slot' "$TMP_BODY" 2>/dev/null; then
+        pass "F152: el 410 explica el cambio al hueco"
+    else
+        fail "F152: el 410 no usa assignment_moved_to_slot" "$(head -c 300 "$TMP_BODY" 2>/dev/null)"
+    fi
+    http_test DELETE "/api/v1/rooms/$F152_ROOM201/hotel-cameras/$F152_CAM3" 410 \
+        "F152: quitar por habitación responde 410" --key ADMIN-CLI
+
+    http_test PUT "/api/v1/map/layouts/viavalentia/slots/2/H09/cameras/$F152_CAM3" 200 \
+        "F152: asignar una cámara a un hueco" --key ADMIN-CLI --body '{"coverage":"manual"}'
+    F152_ADDED=$($MYSQL -N -B -e "SELECT COUNT(*) FROM hotel_camera_slots s
+        JOIN map_layouts l ON l.id = s.layout_id
+       WHERE l.code='viavalentia' AND s.floor=2 AND s.slot_key='H09' AND s.camera_id=$F152_CAM3" 2>/dev/null)
+    if [ "$F152_ADDED" = "1" ]; then
+        pass "F152: el vínculo queda en hotel_camera_slots"
+    else
+        fail "F152: el vínculo no se guardó" "$F152_ADDED"
+    fi
+    http_test DELETE "/api/v1/map/layouts/viavalentia/slots/2/H09/cameras/$F152_CAM3" 200 \
+        "F152: quitar una cámara de un hueco" --key ADMIN-CLI
+    F152_REMOVED=$($MYSQL -N -B -e "SELECT COUNT(*) FROM hotel_camera_slots s
+        JOIN map_layouts l ON l.id = s.layout_id
+       WHERE l.code='viavalentia' AND s.floor=2 AND s.slot_key='H09' AND s.camera_id=$F152_CAM3" 2>/dev/null)
+    if [ "$F152_REMOVED" = "0" ]; then
+        pass "F152: el vínculo se elimina y no deja residuo"
+    else
+        fail "F152: quedó residuo del vínculo de prueba" "$F152_REMOVED"
+    fi
+fi
+
+if [ -n "$F152_PROTO2" ]; then
+    http_test GET "/api/v1/rooms/$F152_PROTO2/hotel-cameras" 200 \
+        "F152: una sala fuera del plano se consulta sin error" --key ADMIN-CLI
+    if grep -q '"slot":null' "$TMP_BODY" 2>/dev/null && grep -q '"total":0' "$TMP_BODY" 2>/dev/null; then
+        pass "F152: PROTO2 no tiene hueco ni cámaras"
+    else
+        fail "F152: PROTO2 debería estar sin hueco ni cámaras" "$(head -c 300 "$TMP_BODY" 2>/dev/null)"
+    fi
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

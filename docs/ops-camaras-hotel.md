@@ -1,7 +1,8 @@
 # Operación — Cámaras del hotel (F141)
 
 Guía corta para dar de alta cámaras IP compartidas y revisar las grabaciones de
-entrada/salida de las habitaciones `STANDARD`.
+entrada/salida de las habitaciones `STANDARD`. Desde F152 las cámaras se
+vinculan a **huecos del plano**, no a habitaciones.
 
 ## 1. Clave de cifrado
 
@@ -56,11 +57,47 @@ ffmpeg, y el proceso se detiene 5 s después de cerrar el directo.
 Si la cámara está deshabilitada o archivada el botón aparece deshabilitado
 (`mjpeg_url: null`). El directo no graba: para eso está el recorder.
 
-## 3. Asignación
+## 3. Asignación por hueco (F152)
 
-En el detalle de una habitación `STANDARD` → tarjeta **Cámaras del hotel**.
-Una cámara puede asignarse a varias habitaciones; las salas no `STANDARD`
-rechazan la asignación con `422 room_type_not_supported`.
+La unidad de asignación es el **hueco** del plano, no la habitación. Una cámara
+puede cubrir varios huecos y un hueco puede tener varias cámaras.
+
+- `Sistema → Cámaras del hotel`: columna **Huecos** con las etiquetas `NNN`
+  (el hueco de la 201 es `201`). `✕` desvincula; el selector + **Vincular**
+  añade otro hueco.
+- El detalle de la habitación muestra en solo lectura **«Cámaras del hueco
+  NNN»**. Si la sala no está en el plano: «Esta habitación no está en el plano»
+  y no se graba vídeo.
+- Mover una habitación a otro hueco **no mueve las cámaras**: el nuevo ocupante
+  graba con las del hueco.
+- API: `GET|PUT|DELETE /api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras[/{id}]`
+  y `GET /api/v1/map/layouts/{code}/slot-cameras`. Las rutas de escritura por
+  habitación responden `410 assignment_moved_to_slot`.
+- Estado por defecto: layout `viavalentia` (`HOTEL_CAMERA_MAP_LAYOUT`).
+
+### Migración inicial
+
+```bash
+php api/bin/camera-slots-migrate.php            # dry-run
+php api/bin/camera-slots-migrate.php --apply    # deja lote en api/run/
+php api/bin/camera-slots-migrate.php --rollback=api/run/camera-slots-<ts>.json
+```
+
+Traslada cada vínculo cámara→habitación al hueco equivalente (por código `NNN`
+o por la posición actual de la sala) conservando la cobertura. Las salas fuera
+del plano (laboratorio) se informan como descartadas. `hotel_camera_rooms` se
+conserva sin uso para poder revertir.
+
+### Recalcular desde la plantilla
+
+```bash
+curl -X POST -H "X-API-Key: ..." -H 'Content-Type: application/json' \
+  -d '{"apply":true,"prune":false}' \
+  https://<host>/api/v1/map/layouts/viavalentia/camera-links/sync
+```
+
+Genera los huecos que declara `camera_slots[].covers[]`. `prune` (opcional)
+elimina solo los vínculos no `manual` que ya no declara la plantilla.
 
 ## 4. Qué se graba
 

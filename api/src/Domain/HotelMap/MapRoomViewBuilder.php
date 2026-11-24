@@ -113,12 +113,16 @@ final class MapRoomViewBuilder
             }
         }
 
+        // F152: las cámaras cuelgan del **hueco** que ocupa la sala.
         $camerasByRoom = [];
         foreach ($this->rows(
-            "SELECT h.room_id, h.camera_id, h.coverage, c.code AS camera_code, c.enabled, c.archived_at
-               FROM hotel_camera_rooms h
-               JOIN hotel_cameras c ON c.id = h.camera_id
-              WHERE h.room_id IN ({$in})"
+            "SELECT a.room_id, s.camera_id, s.coverage, c.code AS camera_code, c.enabled, c.archived_at
+               FROM hotel_camera_slots s
+               JOIN map_slot_assignments a
+                 ON a.layout_id = s.layout_id AND a.kind = 'ROOM'
+                AND a.floor = s.floor AND a.slot_key = s.slot_key
+               JOIN hotel_cameras c ON c.id = s.camera_id
+              WHERE a.room_id IN ({$in}) AND s.layout_id = {$layoutId}"
         ) as $link) {
             $camerasByRoom[(int) $link['room_id']][] = [
                 'id' => (int) $link['camera_id'],

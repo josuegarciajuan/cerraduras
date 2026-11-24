@@ -15408,3 +15408,43 @@ repetía igual en las tres plantas.
 - **RF-621. Sincronización y verificación.** Las variantes, sus copias canónicas,
   el mapa de pines y las pruebas estáticas quedan alineados; la compilación con
   `esp32:esp32:esp32s3usbotg` es obligatoria antes de publicar.
+
+# Fase 152 — Cámaras del hotel vinculadas a huecos del plano
+
+- **RF-622. La cámara se vincula al hueco, no a la habitación.** La unidad de
+  asignación es el **hueco** del layout del plano (`layout_id`, `floor`,
+  `slot_key`). La relación es N:M: una cámara puede cubrir varios huecos y un
+  hueco puede tener varias cámaras. La habitación no es dueña de ninguna cámara.
+- **RF-623. Grabación por hueco ocupado.** Al entrar, moverse o salir de una
+  habitación `STANDARD`, la evidencia se genera con las cámaras del hueco donde
+  está asignada la habitación en ese instante, dentro del layout de hotel
+  (`HOTEL_CAMERA_MAP_LAYOUT`, por defecto `viavalentia`). Si la habitación no
+  está en ningún hueco, no hay cámaras y no se crea evento.
+- **RF-624. Migración fiel de la asignación actual.** Cada vínculo
+  cámara→habitación existente se traslada al hueco equivalente:
+  1. si el código de la habitación es `NNN`, al hueco de planta `N` con sufijo
+     `NN` (la 201 → hueco 201);
+  2. si no, al hueco que ocupa esa habitación en el layout;
+  3. si no está en ningún hueco, el vínculo se descarta y se informa.
+  La cobertura (`direct`, `pillar`, `corridor`, `manual`) se conserva. El
+  proceso es idempotente, admite dry-run, `--apply` y rollback con lote.
+- **RF-625. Contrato por hueco.** Se exponen rutas para consultar y editar las
+  cámaras de un hueco y para listar todos los vínculos del layout. Las rutas por
+  habitación de escritura (`PUT`/`DELETE /rooms/{id}/hotel-cameras/{cameraId}`)
+  responden `410 assignment_moved_to_slot` indicando el hueco. La lectura
+  `GET /rooms/{id}/hotel-cameras` se mantiene y devuelve las cámaras del hueco.
+- **RF-626. Sincronización desde la plantilla.** Los vínculos hueco→cámara se
+  pueden generar desde `camera_slots[].covers[]` de la plantilla sin mirar qué
+  habitación ocupa el hueco. La sincronización nunca borra vínculos `manual` y
+  el dry-run informa de los que sobran.
+- **RF-627. Cambiar la habitación de hueco no mueve las cámaras.** Reasignar una
+  sala a otro hueco o sustituirla por otra conserva las cámaras del hueco: el
+  nuevo ocupante graba con ellas.
+- **RF-628. Panel y editor.** `Sistema → Cámaras del hotel` muestra y edita los
+  huecos de cada cámara (etiqueta `NNN`, p. ej. `201`). El detalle de la
+  habitación muestra en solo lectura «Cámaras del hueco NNN».
+- **RF-629. Compatibilidad y verificación.** `hotel_camera_rooms` deja de leerse
+  pero no se borra (rollback). Los eventos y clips históricos no cambian. Units
+  `CameraTargetResolverTest`, `CameraSlotPlannerTest` y
+  `CameraSlotContractTest`, bloque del runner y regresión completa; sin Tuya y
+  sin pollers.

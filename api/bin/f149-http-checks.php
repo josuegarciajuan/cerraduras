@@ -242,6 +242,7 @@ function phase1(string $admin): void
             'stays', 'qr_credentials', 'anomalies', 'debts', 'camera_recordings',
             'warehouse_visits', 'warehouse_state', 'timbre_movements', 'timbre_state',
             'room_sensor_state', 'hotel_camera_rooms',
+            // F152: los vínculos ya cuelgan de huecos, no de salas.
         ] as $table) {
             try {
                 if ($table === 'hotel_camera_event_targets') {
@@ -298,6 +299,7 @@ function phase2(string $admin): void
     $existing = (int) $pdo->query("SELECT COUNT(*) FROM rooms WHERE code LIKE 'T149-%'")->fetchColumn();
     if ($existing > 0) {
         // Limpieza defensiva de una corrida interrumpida.
+        $pdo->exec("DELETE FROM hotel_camera_slots WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$layout}')");
         $pdo->exec("DELETE FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%')");
         $pdo->exec("DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='{$layout}')");
         $pdo->exec("DELETE FROM map_layouts WHERE code='{$layout}'");
@@ -319,14 +321,14 @@ function phase2(string $admin): void
     check($noPack === 60, 'F149: las salas se crean sin pack', (string) $noPack);
     $assign = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='{$layout}'")->fetchColumn();
     check($assign === 75, 'F149: 75 asignaciones de posición', (string) $assign);
-    $links = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%')")->fetchColumn();
-    check($links === 105, 'F149: 105 vínculos cámara→sala', (string) $links);
-    $cov = $pdo->query("SELECT coverage, COUNT(*) c FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%') GROUP BY coverage")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $links = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_slots s JOIN map_layouts l ON l.id=s.layout_id WHERE l.code='{$layout}'")->fetchColumn();
+    check($links === 105, 'F149: 105 vínculos cámara→hueco', (string) $links);
+    $cov = $pdo->query("SELECT s.coverage, COUNT(*) c FROM hotel_camera_slots s JOIN map_layouts l ON l.id=s.layout_id WHERE l.code='{$layout}' GROUP BY s.coverage")->fetchAll(PDO::FETCH_KEY_PAIR);
     check((int) ($cov['direct'] ?? 0) === 81, 'F149: 81 vínculos directos', json_encode($cov));
     check((int) ($cov['pillar'] ?? 0) === 12, 'F149: 12 vínculos detrás de pilar', json_encode($cov));
     check((int) ($cov['corridor'] ?? 0) === 12, 'F149: 12 vínculos de pasillo', json_encode($cov));
-    $perRoom = (int) $pdo->query("SELECT COUNT(*) FROM (SELECT room_id FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%') GROUP BY room_id) t")->fetchColumn();
-    check($perRoom === 60, 'F149: toda sala tiene al menos una cámara', (string) $perRoom);
+    $perRoom = (int) $pdo->query("SELECT COUNT(*) FROM (SELECT s.floor, s.slot_key FROM hotel_camera_slots s JOIN map_layouts l ON l.id=s.layout_id WHERE l.code='{$layout}' GROUP BY s.floor, s.slot_key) t")->fetchColumn();
+    check($perRoom === 60, 'F149: todo hueco tiene al menos una cámara', (string) $perRoom);
 
     $again = seedCli(['--apply', '--code-prefix=' . $prefix, '--layout=' . $layout]);
     check($again['code'] === 0, 'F149: segunda ejecución sin errores', substr($again['out'], 0, 300));
@@ -351,8 +353,8 @@ function phase2(string $admin): void
         check($left === 0, 'F149: rollback elimina solo lo creado', (string) $left);
         $leftAssign = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='{$layout}'")->fetchColumn();
         check($leftAssign === 0, 'F149: rollback limpia las asignaciones', (string) $leftAssign);
-        $leftLinks = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms h JOIN hotel_cameras c ON c.id=h.camera_id WHERE c.code LIKE 'hotel-realm-ch%' AND h.room_id IN (SELECT id FROM rooms WHERE code LIKE 'T149-%')")->fetchColumn();
-        check($leftLinks === 0, 'F149: rollback limpia los vínculos', (string) $leftLinks);
+        $leftLinks = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_slots s JOIN map_layouts l ON l.id=s.layout_id WHERE l.code='{$layout}'")->fetchColumn();
+        check($leftLinks === 0, 'F149: rollback limpia los vínculos por hueco', (string) $leftLinks);
     }
 
     // ── Estado real del hotel (seed aplicado en producción) ──────────
@@ -364,8 +366,8 @@ function phase2(string $admin): void
     check($realNoPack === 60, 'F149: las 60 habitaciones no tienen pack', (string) $realNoPack);
     $realAssign = (int) $pdo->query("SELECT COUNT(*) FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='viavalentia'")->fetchColumn();
     check($realAssign === 75, 'F149: layout viavalentia con 75 asignaciones', (string) $realAssign);
-    $realLinks = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE room_id IN (SELECT id FROM rooms WHERE code REGEXP '^[234]0[0-9]$|^[234]1[0-9]$|^[234]20$')")->fetchColumn();
-    check($realLinks === 105, 'F149: 105 vínculos en las habitaciones reales', (string) $realLinks);
+    $realLinks = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_slots s JOIN map_layouts l ON l.id=s.layout_id WHERE l.code='viavalentia'")->fetchColumn();
+    check($realLinks === 105, 'F149: 105 vínculos cámara→hueco en el hotel real', (string) $realLinks);
     $manual = (int) $pdo->query("SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")->fetchColumn();
     check($manual === 4, 'F149: los 4 vínculos manuales previos siguen intactos', (string) $manual);
 }

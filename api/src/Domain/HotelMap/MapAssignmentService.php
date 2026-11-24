@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Domain\HotelMap;
 
+use App\Domain\HotelCameras\CameraSlotPlanner;
 use App\Support\Errors\ConflictException;
 use App\Support\Errors\NotFoundException;
 use App\Support\Errors\UnprocessableException;
@@ -238,15 +239,21 @@ final class MapAssignmentService
     }
 
     /**
-     * Vínculos cámara → habitación que faltan según la plantilla (RF-575).
+     * Vínculos cámara → **hueco** que declara la plantilla (F152 / RF-626).
      *
-     * **Nunca borra**: informa de los vínculos existentes que no vienen de la
-     * plantilla (`extra`, incluidos los manuales) y solo crea los que faltan.
+     * Los huecos son la autoridad: se generan desde `camera_slots[].covers[]`
+     * sin mirar qué habitación los ocupa. La operación **nunca borra** vínculos
+     * `manual`; con `prune` elimina los no manuales que la plantilla ya no
+     * declara.
      *
-     * @return array{to_create:list<array<string,mixed>>,extra:list<array<string,mixed>>,applied:bool,created:int}
+     * @return array{to_create:list<array<string,mixed>>,to_delete:list<array<string,mixed>>,extra:list<array<string,mixed>>,applied:bool,created:int,deleted:int}
      */
-    public function syncCameraLinks(string $layoutCode, bool $apply = false, ?int $floor = null): array
-    {
+    public function syncCameraLinks(
+        string $layoutCode,
+        bool $apply = false,
+        ?int $floor = null,
+        bool $prune = false
+    ): array {
         $template = $this->template ?? $this->loadTemplate();
         $stmt = $this->pdo->prepare('SELECT id FROM map_layouts WHERE code = :c');
         $stmt->execute([':c' => $layoutCode]);
@@ -254,116 +261,118 @@ final class MapAssignmentService
         if ($layoutId === false) {
             throw new NotFoundException('layout_not_found', ['layout' => $layoutCode]);
         }
+        $layoutId = (int) $layoutId;
 
-        $stmt = $this->pdo->prepare(
-            "SELECT floor, slot_key, kind, room_id, hotel_camera_id FROM map_slot_assignments
-              WHERE layout_id = :l" . ($floor !== null ? ' AND floor = :f' : '')
-        );
-        $params = [':l' => (int) $layoutId];
+        // Posiciones de cámara ya colocadas en el plano.
+        $sql = "SELECT floor, slot_key, hotel_camera_id
+                  FROM map_slot_assignments
+                 WHERE layout_id = :l AND kind = 'CAMERA' AND hotel_camera_id IS NOT NULL";
+        if ($floor !== null) {
+            $sql .= ' AND floor = :f';
+        }
+        $stmt = $this->pdo->prepare($sql);
+        $params = [':l' => $layoutId];
         if ($floor !== null) {
             $params[':f'] = $floor;
         }
         $stmt->execute($params);
-        $bySlot = [];
+        $cameraAssignments = [];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-            $bySlot[(int) $row['floor']][(string) $row['slot_key']] = $row;
+            $cameraAssignments[] = [
+                'floor' => (int) $row['floor'],
+                'camera_slot_key' => (string) $row['slot_key'],
+                'camera_id' => (int) $row['hotel_camera_id'],
+            ];
         }
 
-        // Posiciones de habitación de la plantilla: `covers[].slot` usa la clave
-        // de la posición (H01…H20), no el sufijo.
-        $roomSlots = [];
+        $covers = [];
+        $roomSlotKeys = [];
+        foreach ($template->cameraSlots() as $camSlot) {
+            $covers[(string) $camSlot['key']] = array_map(
+                static fn(array $c): array => [
+                    'slot' => (string) ($c['slot'] ?? ''),
+                    'coverage' => (string) ($c['coverage'] ?? 'direct'),
+                ],
+                ($camSlot['covers'] ?? [])
+            );
+        }
         foreach ($template->roomSlots() as $slot) {
-            $roomSlots[(string) $slot['key']] = true;
+            $roomSlotKeys[] = (string) $slot['key'];
         }
 
-        $expected = [];
-        foreach ($bySlot as $floorNumber => $slots) {
-            foreach ($template->cameraSlots() as $camSlot) {
-                $camKey = (string) $camSlot['key'];
-                $assignment = $slots[$camKey] ?? null;
-                if ($assignment === null || $assignment['hotel_camera_id'] === null) {
-                    continue;
-                }
-                $cameraId = (int) $assignment['hotel_camera_id'];
-                foreach (($camSlot['covers'] ?? []) as $cover) {
-                    $roomSlot = (string) ($cover['slot'] ?? '');
-                    if (!isset($roomSlots[$roomSlot])) {
-                        continue;
-                    }
-                    $roomAssignment = $slots[$roomSlot] ?? null;
-                    if ($roomAssignment === null || $roomAssignment['room_id'] === null) {
-                        continue;
-                    }
-                    $roomId = (int) $roomAssignment['room_id'];
-                    $expected[$cameraId . '|' . $roomId] = [
-                        'camera_id' => $cameraId,
-                        'room_id' => $roomId,
-                        'coverage' => (string) ($cover['coverage'] ?? 'direct'),
-                        'floor' => (int) $floorNumber,
-                        'slot' => (string) ($cover['slot'] ?? ''),
-                    ];
-                }
-            }
-        }
+        $expected = CameraSlotPlanner::expectedFromTemplate($cameraAssignments, $covers, $roomSlotKeys);
 
+        $sql = 'SELECT floor, slot_key, camera_id, coverage FROM hotel_camera_slots WHERE layout_id = :l';
+        if ($floor !== null) {
+            $sql .= ' AND floor = :f';
+        }
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
         $existing = [];
-        $stmt = $this->pdo->prepare('SELECT camera_id, room_id, coverage FROM hotel_camera_rooms');
-        $stmt->execute();
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-            $existing[(int) $row['camera_id'] . '|' . (int) $row['room_id']] = (string) $row['coverage'];
+            $existing[] = [
+                'floor' => (int) $row['floor'],
+                'slot_key' => (string) $row['slot_key'],
+                'camera_id' => (int) $row['camera_id'],
+                'coverage' => (string) $row['coverage'],
+            ];
         }
 
-        $toCreate = [];
-        foreach ($expected as $key => $link) {
-            if (!isset($existing[$key])) {
-                $toCreate[] = $link;
-            }
-        }
-        // `extra`: vínculos existentes que la plantilla no generaría para este
-        // layout. Solo se informan los que tocan a una cámara o a una sala del
-        // layout; nunca se borran.
-        $layoutCameras = [];
-        $layoutRooms = [];
-        foreach ($bySlot as $slots) {
-            foreach ($slots as $assignment) {
-                if ($assignment['hotel_camera_id'] !== null) {
-                    $layoutCameras[(int) $assignment['hotel_camera_id']] = true;
-                }
-                if ($assignment['room_id'] !== null) {
-                    $layoutRooms[(int) $assignment['room_id']] = true;
-                }
-            }
-        }
-        $extra = [];
-        foreach ($existing as $key => $coverage) {
-            if (isset($expected[$key])) {
-                continue;
-            }
-            [$cameraId, $roomId] = array_map('intval', explode('|', $key));
-            if (!isset($layoutCameras[$cameraId]) && !isset($layoutRooms[$roomId])) {
-                continue;
-            }
-            $extra[] = ['camera_id' => $cameraId, 'room_id' => $roomId, 'coverage' => $coverage];
-        }
+        $diff = CameraSlotPlanner::diff($expected, $existing);
 
         $created = 0;
-        if ($apply && $toCreate !== []) {
-            $insert = $this->pdo->prepare(
-                'INSERT IGNORE INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, :v)'
-            );
+        $deleted = 0;
+        if ($apply) {
             $this->pdo->beginTransaction();
-            foreach ($toCreate as $link) {
-                $insert->execute([':c' => $link['camera_id'], ':r' => $link['room_id'], ':v' => $link['coverage']]);
-                $created += $insert->rowCount();
+            try {
+                $insert = $this->pdo->prepare(
+                    'INSERT INTO hotel_camera_slots (layout_id, floor, slot_key, camera_id, coverage)
+                     VALUES (:l, :f, :s, :c, :v)
+                     ON DUPLICATE KEY UPDATE coverage = VALUES(coverage)'
+                );
+                foreach ($diff['to_create'] as $link) {
+                    $insert->execute([
+                        ':l' => $layoutId,
+                        ':f' => $link['floor'],
+                        ':s' => $link['slot_key'],
+                        ':c' => $link['camera_id'],
+                        ':v' => $link['coverage'],
+                    ]);
+                    $created++;
+                }
+                if ($prune) {
+                    $delete = $this->pdo->prepare(
+                        'DELETE FROM hotel_camera_slots
+                          WHERE layout_id = :l AND floor = :f AND slot_key = :s
+                            AND camera_id = :c AND coverage <> :manual'
+                    );
+                    foreach ($diff['to_delete'] as $link) {
+                        $delete->execute([
+                            ':l' => $layoutId,
+                            ':f' => $link['floor'],
+                            ':s' => $link['slot_key'],
+                            ':c' => $link['camera_id'],
+                            ':manual' => 'manual',
+                        ]);
+                        $deleted += $delete->rowCount();
+                    }
+                }
+                $this->pdo->commit();
+            } catch (\Throwable $e) {
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+                throw $e;
             }
-            $this->pdo->commit();
         }
 
         return [
-            'to_create' => $toCreate,
-            'extra' => $extra,
+            'to_create' => $diff['to_create'],
+            'to_delete' => $diff['to_delete'],
+            'extra' => $diff['extra'],
             'applied' => $apply,
             'created' => $created,
+            'deleted' => $deleted,
         ];
     }
 

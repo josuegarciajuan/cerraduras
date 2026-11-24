@@ -18248,3 +18248,58 @@ Sin endpoints nuevos, sin migraciones y sin cambios en la API HTTP.
 - DIR en LOW desde el inicio de `setup()`.
 - Versiones declaradas: `CERRADURA 2.9-ota` e `IMAN 2.7-ota`.
 - Sin cambios en contratos HTTP, migraciones ni polling.
+
+## F152 — Cámaras por hueco
+
+### Tabla `hotel_camera_slots` (migración `0165`)
+
+| Columna | Tipo | Notas |
+|---|---|---|
+| `id` | BIGINT UNSIGNED | PK |
+| `layout_id` | BIGINT UNSIGNED | FK `map_layouts(id)` |
+| `floor` | SMALLINT | planta del hueco |
+| `slot_key` | VARCHAR(16) | `H01`…`H20` |
+| `camera_id` | BIGINT UNSIGNED | FK `hotel_cameras(id)` |
+| `coverage` | ENUM | `direct`,`pillar`,`corridor`,`manual` (def. `manual`) |
+| `created_at` / `updated_at` | DATETIME(3) | |
+
+`UNIQUE (layout_id, floor, slot_key, camera_id)`, `KEY (camera_id)`.
+
+### Identidad del hueco
+
+- `slot_code` = `floor * 100 + sufijo de la plantilla`; el hueco de la 201 es
+  planta 2 `H20` → `201`.
+- `slot_label` = `NNN` (`201`). No se inventa si el `slot_key` no existe en la
+  plantilla: se rechaza con `unknown_slot`.
+
+### HTTP
+
+| Método | Ruta | Scope | Respuesta |
+|---|---|---|---|
+| GET | `/api/v1/rooms/{id}/hotel-cameras` | `rooms:read` | `{items[], slot:{floor,slot_key,slot_code}\|null}` |
+| GET | `/api/v1/hotel-cameras/{id}/slots` | `rooms:read` | `{slots:[{floor,slot_key,slot_code,room_code,coverage}]}` |
+| GET | `/api/v1/map/layouts/{code}/slot-cameras` | `map:read` | `{layout,slots[],links[]}` |
+| GET | `/api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras` | `map:read` | `{slot,items[]}` |
+| PUT | `/api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras/{cameraId}` | `map:write` + CSRF | `{ok,slot_code}` |
+| DELETE | `/api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras/{cameraId}` | `map:write` + CSRF | `{ok,removed}` |
+| PUT/DELETE | `/api/v1/rooms/{id}/hotel-cameras/{cameraId}` | `rooms:write` | `410 assignment_moved_to_slot` |
+
+`PUT` de hueco admite cuerpo opcional `{"coverage":"direct|pillar|corridor|manual"}`
+(por defecto `manual`).
+
+### Errores
+
+- `410 assignment_moved_to_slot` → `details {floor, slot_key, slot_code}`.
+- `404 layout_not_found`, `404 slot_not_found`, `404 camera_not_found`.
+- `422 unknown_slot`, `422 room_not_in_plan` (habitación sin hueco).
+
+### `POST /api/v1/map/layouts/{code}/camera-links/sync`
+
+Cuerpo `{"apply":bool,"floor":int|null,"prune":bool}`. Genera vínculos
+hueco→cámara desde `camera_slots[].covers[]`; con `prune` (solo `apply`)
+elimina los vínculos no `manual` que ya no corresponden. Devuelve
+`{to_create[],to_delete[],extra[],applied,created,deleted}`.
+
+### CLI
+
+`php api/bin/camera-slots-migrate.php [--apply] [--rollback=<lote>] [--layout=viavalentia]`.

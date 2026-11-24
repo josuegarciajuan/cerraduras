@@ -157,11 +157,16 @@ if ($rollbackFile !== '') {
         replaceRows($pdo, $layoutId, $floors, $batch['previous']['rows'] ?? [], $version);
 
         $insLink = $pdo->prepare(
-            'INSERT IGNORE INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, :v)'
+            'INSERT IGNORE INTO hotel_camera_slots (layout_id, floor, slot_key, camera_id, coverage)
+             VALUES (:l, :f, :s, :c, :v)'
         );
         foreach ($batch['previous']['deleted_links'] ?? [] as $link) {
             $insLink->execute([
-                ':c' => (int) $link['camera_id'], ':r' => (int) $link['room_id'], ':v' => (string) $link['coverage'],
+                ':l' => $layoutId,
+                ':f' => (int) $link['floor'],
+                ':s' => (string) $link['slot_key'],
+                ':c' => (int) $link['camera_id'],
+                ':v' => (string) $link['coverage'],
             ]);
         }
         $updNote = $pdo->prepare('UPDATE rooms SET notes = :n WHERE id = :id');
@@ -291,35 +296,34 @@ foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
     $current[(int) $row['floor'] . '/' . (string) $row['slot_key']] = $row;
 }
 
-// Vínculos cámara → sala esperados (misma regla que `syncCameraLinks`).
+// Vínculos cámara → hueco esperados (F152: la unidad es el hueco, no la sala).
+// Se derivan de `camera_slots[].covers[]` tras el intercambio de canales.
 $roomSlots = [];
 foreach ($template->roomSlots() as $slot) {
     $roomSlots[(string) $slot['key']] = true;
 }
-$expectedLinks = [];   // "cam|room" => ['camera_id','room_id','coverage']
+$expectedLinks = [];   // "floor|slot|cam" => ['floor','slot_key','camera_id','coverage']
 foreach ($floors as $floor) {
-    $byFloor = [];
     foreach ($template->cameraSlots() as $cam) {
         $key = (int) $floor . '/' . (string) $cam['key'];
-        $byFloor[(string) $cam['key']] = $camDesired[$key] ?? null;
+        $camRow = $camDesired[$key] ?? null;
+        if ($camRow === null) {
+            continue;
+        }
         foreach (($cam['covers'] ?? []) as $cover) {
             $roomSlot = (string) ($cover['slot'] ?? '');
             if (!isset($roomSlots[$roomSlot])) {
                 continue;
             }
-            $camRow = $camDesired[$key] ?? null;
-            $roomRow = $roomDesired[$floor . '/' . $roomSlot] ?? null;
-            if ($camRow === null || $roomRow === null) {
-                continue;
-            }
-            $expectedLinks[$camRow['camera_id'] . '|' . $roomRow['room_id']] = [
-                'camera_id' => $camRow['camera_id'],
-                'room_id' => $roomRow['room_id'],
+            $linkKey = $floor . '|' . $roomSlot . '|' . $camRow['camera_id'];
+            $expectedLinks[$linkKey] = [
+                'floor' => (int) $floor,
+                'slot_key' => $roomSlot,
+                'camera_id' => (int) $camRow['camera_id'],
                 'coverage' => (string) ($cover['coverage'] ?? 'direct'),
             ];
         }
     }
-    unset($byFloor);
 }
 
 $roomChanges = [];
@@ -353,34 +357,27 @@ foreach ($camDesired as $slotKey => $want) {
     ];
 }
 
-// Vínculos actuales de las cámaras del layout.
-$layoutCameras = [];
-foreach ($camDesired as $want) {
-    $layoutCameras[$want['camera_id']] = true;
-}
-$layoutRooms = [];
-foreach ($roomDesired as $want) {
-    $layoutRooms[$want['room_id']] = true;
-}
-$stmt = $pdo->prepare('SELECT camera_id, room_id, coverage FROM hotel_camera_rooms');
-$stmt->execute();
+// Vínculos actuales cámara → hueco de las plantas seleccionadas.
+$stmt = $pdo->prepare(
+    'SELECT floor, slot_key, camera_id, coverage FROM hotel_camera_slots
+      WHERE layout_id = :l AND floor IN (' . implode(',', array_map('intval', $floors)) . ')'
+);
+$stmt->execute([':l' => $layoutId]);
 $linksToDelete = [];
 $existingLinks = [];
 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-    $camId = (int) $row['camera_id'];
-    $roomId = (int) $row['room_id'];
+    $linkKey = (int) $row['floor'] . '|' . (string) $row['slot_key'] . '|' . (int) $row['camera_id'];
     $coverage = (string) $row['coverage'];
-    if (!isset($layoutCameras[$camId]) && !isset($layoutRooms[$roomId])) {
+    $existingLinks[$linkKey] = $coverage;
+    if (isset($expectedLinks[$linkKey]) || $coverage === 'manual') {
         continue;
     }
-    $existingLinks[$camId . '|' . $roomId] = $coverage;
-    if (isset($expectedLinks[$camId . '|' . $roomId])) {
-        continue;
-    }
-    if ($coverage === 'manual') {
-        continue;
-    }
-    $linksToDelete[] = ['camera_id' => $camId, 'room_id' => $roomId, 'coverage' => $coverage];
+    $linksToDelete[] = [
+        'floor' => (int) $row['floor'],
+        'slot_key' => (string) $row['slot_key'],
+        'camera_id' => (int) $row['camera_id'],
+        'coverage' => $coverage,
+    ];
 }
 $linksToCreate = [];
 foreach ($expectedLinks as $key => $link) {
@@ -502,14 +499,32 @@ try {
     $touchedRooms = count($roomDesired);
     $touchedCams = count($camDesired);
 
-    $delLink = $pdo->prepare('DELETE FROM hotel_camera_rooms WHERE camera_id = :c AND room_id = :r AND coverage = :v');
+    $delLink = $pdo->prepare(
+        'DELETE FROM hotel_camera_slots
+          WHERE layout_id = :l AND floor = :f AND slot_key = :s AND camera_id = :c AND coverage = :v'
+    );
     foreach ($linksToDelete as $link) {
-        $delLink->execute([':c' => $link['camera_id'], ':r' => $link['room_id'], ':v' => $link['coverage']]);
+        $delLink->execute([
+            ':l' => $layoutId,
+            ':f' => $link['floor'],
+            ':s' => $link['slot_key'],
+            ':c' => $link['camera_id'],
+            ':v' => $link['coverage'],
+        ]);
     }
-    $insLink = $pdo->prepare('INSERT IGNORE INTO hotel_camera_rooms (camera_id, room_id, coverage) VALUES (:c, :r, :v)');
+    $insLink = $pdo->prepare(
+        'INSERT IGNORE INTO hotel_camera_slots (layout_id, floor, slot_key, camera_id, coverage)
+         VALUES (:l, :f, :s, :c, :v)'
+    );
     $linksCreated = 0;
     foreach ($linksToCreate as $link) {
-        $insLink->execute([':c' => $link['camera_id'], ':r' => $link['room_id'], ':v' => $link['coverage']]);
+        $insLink->execute([
+            ':l' => $layoutId,
+            ':f' => $link['floor'],
+            ':s' => $link['slot_key'],
+            ':c' => $link['camera_id'],
+            ':v' => $link['coverage'],
+        ]);
         $linksCreated += $insLink->rowCount();
     }
 

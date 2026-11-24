@@ -24,15 +24,23 @@ use Throwable;
  * Clips are not spawned in the request. The service materialises the event and
  * a snapshot of the cameras assigned right now (hotel_camera_event_targets);
  * the background worker performs the coalescing and the ffmpeg process.
+ *
+ * F152: «assigned right now» significa las cámaras del **hueco** que ocupa la
+ * habitación en el plano (CameraTargetResolver). Una habitación sin hueco no
+ * tiene cámaras y no genera evento.
  */
 final class HotelCameraRecordingService
 {
     private const STANDARD_CODE = 'STANDARD';
 
+    private CameraTargetResolver $resolver;
+
     public function __construct(
         private PDO $pdo,
-        private HotelCameraRepository $repo
+        private HotelCameraRepository $repo,
+        ?CameraTargetResolver $resolver = null
     ) {
+        $this->resolver = $resolver ?? new CameraTargetResolver($pdo);
     }
 
     /** Clip length in seconds after the last trigger (15 s by default). */
@@ -64,7 +72,7 @@ final class HotelCameraRecordingService
         if (!$this->roomIsStandard($roomId)) {
             return;
         }
-        $cameras = $this->repo->camerasForRoom($roomId, true);
+        $cameras = $this->resolver->camerasForRoom($roomId, true);
         if ($cameras === []) {
             return;
         }
@@ -110,7 +118,7 @@ final class HotelCameraRecordingService
         if (!$this->roomIsStandard($roomId)) {
             return;
         }
-        $cameras = $this->repo->camerasForRoom($roomId, true);
+        $cameras = $this->resolver->camerasForRoom($roomId, true);
         if ($cameras === []) {
             return;
         }
@@ -154,7 +162,7 @@ final class HotelCameraRecordingService
         if (!$this->roomIsStandard($roomId) || $cycleKey === '') {
             return;
         }
-        $cameras = $this->repo->camerasForRoom($roomId, true);
+        $cameras = $this->resolver->camerasForRoom($roomId, true);
         if ($cameras === []) {
             return;
         }

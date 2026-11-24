@@ -108,53 +108,64 @@ final class HotelCameraRepository
         ]);
     }
 
-    /** @return list<array<string,mixed>> */
-    public function roomsForCamera(int $cameraId): array
-    {
-        $stmt = $this->pdo->prepare(
-            'SELECT r.id, r.code, r.status, rt.code AS room_type_code
-               FROM hotel_camera_rooms hcr
-               JOIN rooms r ON r.id = hcr.room_id
-               JOIN room_types rt ON rt.id = r.room_type_id
-              WHERE hcr.camera_id = :cid
-              ORDER BY r.code ASC'
-        );
-        $stmt->execute([':cid' => $cameraId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    }
+    // -------------------------------------------------------------- slot links
+    // F152: la cámara se vincula al **hueco** del plano, nunca a la habitación.
+    // La lectura (habitación → hueco → cámaras) es responsabilidad de
+    // CameraTargetResolver. `hotel_camera_rooms` no se lee ni se escribe.
 
-    // ------------------------------------------------------------- assignment
-
-    /** @return list<array<string,mixed>> cameras assigned to a room */
-    public function camerasForRoom(int $roomId, bool $onlyEnabled = false): array
-    {
-        $sql = 'SELECT c.*
-                  FROM hotel_camera_rooms hcr
-                  JOIN hotel_cameras c ON c.id = hcr.camera_id
-                 WHERE hcr.room_id = :rid AND c.archived_at IS NULL';
-        if ($onlyEnabled) {
-            $sql .= ' AND c.enabled = 1';
-        }
-        $sql .= ' ORDER BY c.label ASC, c.id ASC';
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute([':rid' => $roomId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-    }
-
-    public function assign(int $cameraId, int $roomId): void
-    {
+    public function assignSlot(
+        int $layoutId,
+        int $floor,
+        string $slotKey,
+        int $cameraId,
+        string $coverage = 'manual'
+    ): void {
         $this->pdo->prepare(
-            'INSERT IGNORE INTO hotel_camera_rooms (camera_id, room_id) VALUES (:cid, :rid)'
-        )->execute([':cid' => $cameraId, ':rid' => $roomId]);
+            'INSERT INTO hotel_camera_slots (layout_id, floor, slot_key, camera_id, coverage)
+             VALUES (:l, :f, :s, :c, :v)
+             ON DUPLICATE KEY UPDATE coverage = VALUES(coverage)'
+        )->execute([
+            ':l' => $layoutId,
+            ':f' => $floor,
+            ':s' => $slotKey,
+            ':c' => $cameraId,
+            ':v' => CameraSlotPlanner::normalizeCoverage($coverage),
+        ]);
     }
 
-    public function unassign(int $cameraId, int $roomId): bool
+    public function unassignSlot(int $layoutId, int $floor, string $slotKey, int $cameraId): bool
     {
         $stmt = $this->pdo->prepare(
-            'DELETE FROM hotel_camera_rooms WHERE camera_id = :cid AND room_id = :rid'
+            'DELETE FROM hotel_camera_slots
+              WHERE layout_id = :l AND floor = :f AND slot_key = :s AND camera_id = :c'
         );
-        $stmt->execute([':cid' => $cameraId, ':rid' => $roomId]);
+        $stmt->execute([':l' => $layoutId, ':f' => $floor, ':s' => $slotKey, ':c' => $cameraId]);
         return $stmt->rowCount() > 0;
+    }
+
+    /**
+     * Vínculos hueco→cámara del layout (para el editor y el diagnóstico).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function slotLinks(int $layoutId, ?int $floor = null): array
+    {
+        $sql = 'SELECT s.layout_id, s.floor, s.slot_key, s.camera_id, s.coverage,
+                       c.code AS camera_code, c.label AS camera_label, c.enabled
+                  FROM hotel_camera_slots s
+                  JOIN hotel_cameras c ON c.id = s.camera_id
+                 WHERE s.layout_id = :l';
+        if ($floor !== null) {
+            $sql .= ' AND s.floor = :f';
+        }
+        $sql .= ' ORDER BY s.floor ASC, s.slot_key ASC, c.label ASC';
+        $stmt = $this->pdo->prepare($sql);
+        $params = [':l' => $layoutId];
+        if ($floor !== null) {
+            $params[':f'] = $floor;
+        }
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     }
 
     /** Room type code (`STANDARD`, `ALMACEN_BEBIDAS`, ...) or null. */

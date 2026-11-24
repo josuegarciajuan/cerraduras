@@ -2502,3 +2502,37 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   BLOCK 112H del runner, fase 20 de `verify-f149.sh` (unit + greps +
   Playwright `plan-interaction`, que añade el caso `303 → HOTEL1` con `skip` si
   el entorno no tiene la asignación).
+
+### F152 — Cámaras del hotel vinculadas a huecos del plano
+
+- **Modelo**: la cámara se vincula al **hueco** (`layout_id`, `floor`,
+  `slot_key`), no a la habitación. N:M con cobertura `direct|pillar|corridor|manual`
+  en `hotel_camera_slots` (migración `0167`). `hotel_camera_rooms` deja de leerse
+  y **no se borra** (rollback).
+- **Identidad del hueco**: `slot_code = planta·100 + sufijo de la plantilla`; el
+  hueco de la 201 es planta 2 `H20` → `201`. Se calcula con `MapTemplate`.
+- **Resolución**: `CameraTargetResolver` es la única autoridad
+  habitación → hueco → cámaras. La usan la grabación (entrada, movimiento y
+  salida), `MapRoomViewBuilder`, `GET /api/v1/rooms/{id}/hotel-cameras` y
+  `roomsForCamera`. Una sala sin hueco no tiene cámaras ni grabación.
+- **Camino por defecto**: layout `viavalentia` (`HOTEL_CAMERA_MAP_LAYOUT`).
+- **Migración de datos**: `bin/camera-slots-migrate.php` (dry-run, `--apply`,
+  `--rollback=<lote>`; lote en `api/run/`). Regla: código `NNN` → hueco `NNN`;
+  si no, el hueco que ocupa la sala; si no está en el plano, se descarta. La
+  cobertura se conserva. Aplicado: 105 vínculos, 4 descartados (laboratorio).
+- **Contrato**: `GET /api/v1/hotel-cameras/{id}/slots`,
+  `GET /api/v1/map/layouts/{code}/slot-cameras`,
+  `GET|PUT|DELETE /api/v1/map/layouts/{code}/slots/{floor}/{slot}/cameras[/{id}]`.
+  `PUT`/`DELETE /api/v1/rooms/{id}/hotel-cameras/{cameraId}` responden
+  **410 `assignment_moved_to_slot`** con el hueco en `details`.
+- **Plantilla**: `syncCameraLinks` genera huecos desde `camera_slots[].covers[]`
+  sin mirar la sala; `prune` opcional y **nunca** borra `manual`.
+- **Mover sala ≠ mover cámaras**: reasignar la habitación a otro hueco conserva
+  las cámaras del hueco; el nuevo ocupante graba con ellas.
+- **Panel**: `Sistema → Cámaras del hotel` edita los huecos (chips `NNN`,
+  `✕` y selector) y el detalle de la sala muestra «Cámaras del hueco NNN» en
+  solo lectura.
+- **Verificación**: units `CameraTargetResolverTest`, `CameraSlotPlannerTest`,
+  `CameraSlotContractTest` y `CameraLinkSyncTest`; BLOCK 113 del runner;
+  `verify-f149.sh` y `f149-http-checks.php` adaptados a huecos. Sin Tuya, sin
+  pollers y sin cambios en cerradura/QR/ocupación/luz.
