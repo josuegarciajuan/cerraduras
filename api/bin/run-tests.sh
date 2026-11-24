@@ -12522,6 +12522,15 @@ else
     fail "F153: faltan recheck_at/recheck_count" "obtenido $F153_RECHECK"
 fi
 
+F153_ATTEMPTS=$($MYSQL -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='zigbee_pack_transfer_devices'
+      AND COLUMN_NAME='source_cleanup_attempts'" 2>/dev/null)
+if [ "$F153_ATTEMPTS" = "1" ]; then
+    pass "F153.1: tope de intentos de limpieza"
+else
+    fail "F153.1: falta source_cleanup_attempts" "aplica la migración 0169"
+fi
+
 F153_PACK=$($MYSQL -N -B -e "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='device_packs'
       AND COLUMN_NAME='antenna_state'" 2>/dev/null)

@@ -195,6 +195,28 @@ check('reverificación: falta prueba física → PENDING_VERIFICATION', $post['s
 
 $post = P::decidePostCheck([$row('ADOPTED', ['verify_state' => 'AWAITING_PHYSICAL'])], true);
 check('reverificación: gracia agotada → PARTIAL', $post['status'] === 'PARTIAL' && $post['unverified'] === 1);
+
+// ── F153.1: limpieza del origen ──────────────────────────────────────────
+$c = P::decideCleanup(false, false, 0);
+check('origen sin el dispositivo → DONE aunque no confirme el remove', $c['state'] === 'DONE');
+check('se explica que no hubo confirmación', str_contains($c['message'], 'no confirmó'));
+
+$c = P::decideCleanup(false, true, 0);
+check('origen sin el dispositivo y remove confirmado → DONE', $c['state'] === 'DONE' && $c['error'] === null);
+
+$c = P::decideCleanup(true, true, 0);
+check('origen todavía lo lista → UNCONFIRMED', $c['state'] === 'UNCONFIRMED');
+
+$c = P::decideCleanup(null, true, 1);
+check('no se pudo releer el origen → UNCONFIRMED', $c['state'] === 'UNCONFIRMED');
+
+$c = P::decideCleanup(true, false, 5, 5);
+check('tras el tope de intentos → FAILED', $c['state'] === 'FAILED');
+check('el tope queda escrito en el motivo', str_contains((string) $c['error'], '5 intentos'));
+
+$c = P::decideCleanup(null, false, 4, 5);
+check('por debajo del tope se sigue reintentando', $c['state'] === 'UNCONFIRMED');
+
 check('fase inicial con adoptado', P::initialPhase([$row('ADOPTED')]) === P::PHASE_ADOPTING);
 
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";

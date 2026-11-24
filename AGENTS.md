@@ -2653,3 +2653,24 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `409 recent_transfer` salvo `confirm_recent`.
 - **Migración** `0168_zigbee_transfer_truth.sql` (aditiva).
 - **Verificación**: units F153 + BLOCK 114 del runner. Sin Tuya y sin pollers.
+
+### F153.1 — Limpieza del origen sin bucles (RF-640…RF-642)
+
+- **Motivo**: al mover HOTEL1 de vuelta a `oficina-1` (2026-11-24 12:23) la
+  retirada del origen quedó `UNCONFIRMED` porque Zigbee2MQTT no confirmaba el
+  `device:remove`, aunque el dispositivo ya no estaba en la antena. El motor lo
+  reintentaba cada ~9 s sin fin: ~120 avisos en 6 min, la transferencia no
+  cerraba y el pack quedaba `IN_PROGRESS`.
+- **Regla**: si la antena de origen ya no lista el IEEE, la limpieza es `DONE`
+  (con nota si no hubo confirmación). Solo queda `UNCONFIRMED` si sigue
+  listándolo o no se puede releer.
+- **Tope**: `source_cleanup_attempts` (migración `0169`), máximo 5; al agotarse
+  queda `FAILED`, sin más llamadas. `pendingSourceCleanup` filtra por intentos y
+  30 s entre reintentos.
+- **Auditoría**: solo se escribe un evento cuando cambia el estado.
+- **Radar**: el umbral de `SILENT` para `PRESENCE` sube a 900 s (en reposo y con
+  ingreso selectivo apenas publica).
+- **Verificación**: `decideCleanup` puro + ampliaciones de
+  `ZigbeePackTransferEnginePlannerTest` y `ZigbeeTransferEngineContractTest`;
+  BLOCK 114 comprueba la columna.
+

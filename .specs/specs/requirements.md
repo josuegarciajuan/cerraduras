@@ -15515,3 +15515,13 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   `ZigbeePackTransferEnginePlannerTest` y `ZigbeeTransferEngineContractTest`,
   `bin/zigbee-consistency.php`, endpoint de coherencia, BLOCK 114 y regresión
   completa. Sin Tuya y sin migración destructiva.
+
+- **RF-640. Limpieza confirmada por ausencia.** Si la antena de origen ya no
+  lista el IEEE, la retirada es `DONE` aunque no llegue la confirmación del
+  `device:remove`; se anota el motivo. Solo es `UNCONFIRMED` si sigue listándolo
+  o no se puede releer.
+- **RF-641. Reintentos acotados.** La limpieza tiene un máximo de 5 intentos
+  separados al menos 30 s; al agotarlos queda `FAILED` y no se vuelve a intentar.
+  Se registra un evento solo cuando cambia el estado.
+- **RF-642. Silencio del radar.** El umbral de `SILENT` de `PRESENCE` es de
+  900 s para no marcar como caído un radar en reposo.

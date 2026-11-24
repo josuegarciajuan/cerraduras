@@ -33,6 +33,7 @@ $service = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTran
 $client = (string) file_get_contents($root . '/src/Infrastructure/Zigbee/ZigbeeBridgeClient.php');
 $controller = (string) file_get_contents($root . '/src/Http/Controllers/ZigbeePackTransferController.php');
 $antennaController = (string) file_get_contents($root . '/src/Http/Controllers/ZigbeeAntennaController.php');
+$planner = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferEnginePlanner.php');
 
 // ── Rutas ──────────────────────────────────────────────────────────────────
 check('ruta preview', str_contains($routes, "/api/v1/device-packs/{id}/antenna-preview"));
@@ -92,6 +93,9 @@ check('ya no basta con aparecer en el bridge', !str_contains($service, 'private 
 check('lee las salidas de red de la antena', str_contains($service, 'private function bridgeLeavesSince('));
 check('registra el dispositivo perdido', str_contains($service, "'device_lost'"));
 check('reverificación diferida', str_contains($service, 'public function recheck('));
+check('la limpieza del origen tiene tope', str_contains($service, 'MAX_CLEANUP_ATTEMPTS'));
+check('el veredicto de la limpieza es puro', str_contains($planner, 'public static function decideCleanup('));
+check('no se audita cada reintento igual', str_contains($service, "'changed' => \$verdict['state'] !== \$previous"));
 check('estado verificado', str_contains($service, "'device_verified'"));
 check('verificación con datos reales', str_contains($service, "'VERIFIED_LIVE'"));
 check('aviso sin verificar', str_contains($service, "'device_unverified'"));
