@@ -51,6 +51,10 @@ final class ZigbeePackTransferEnginePlanner
      *   window_expired?:bool,
      *   force_close?:bool,
      *   device_seen?:bool,
+     *   live?:bool,
+     *   listed?:bool,
+     *   left?:bool,
+     *   physical_required?:bool,
      *   verify_expired?:bool,
      *   bridge_ok?:bool
      * } $opts
@@ -83,17 +87,66 @@ final class ZigbeePackTransferEnginePlanner
         }
 
         if (in_array($status, ['ADOPTED', 'SKIPPED'], true)) {
-            if ($verifyState !== 'PENDING') {
+            // F153: la verificación deja de ser "apareció" y pasa a ser "la
+            // antena lo lista y el dispositivo ha hablado de verdad". Una
+            // ausencia posterior (`device_leave`) manda sobre todo lo demás.
+            $listed = (bool) ($opts['listed'] ?? false);
+            $live = (bool) ($opts['live'] ?? $deviceSeen);
+            $left = (bool) ($opts['left'] ?? false);
+            $physical = (bool) ($opts['physical_required'] ?? false);
+
+            if ($verifyState === 'LOST') {
                 return $base;
             }
-            if ($deviceSeen) {
+            if ($left) {
                 return [
-                    'action' => 'verify',
+                    'action' => 'lost',
+                    'phase' => self::D_ADOPTED,
+                    'status' => null,
+                    'error_code' => 'device_lost',
+                    'error_message' => 'salió de la red después de vincularse',
+                    'verify_state' => 'LOST',
+                ];
+            }
+            if (in_array($verifyState, ['VERIFIED_LIVE', 'VERIFIED'], true)) {
+                return $base;
+            }
+            if ($live) {
+                return [
+                    'action' => 'verify_live',
                     'phase' => self::D_VERIFIED,
                     'status' => null,
                     'error_code' => null,
                     'error_message' => null,
-                    'verify_state' => 'VERIFIED',
+                    'verify_state' => 'VERIFIED_LIVE',
+                ];
+            }
+            if ($listed && $physical) {
+                // Dispositivo que duerme: no puede demostrarse por push. Se pide
+                // una acción física y se queda esperando, sin darlo por bueno.
+                if ($verifyState === 'AWAITING_PHYSICAL') {
+                    return $base;
+                }
+                return [
+                    'action' => 'await_physical',
+                    'phase' => self::D_ADOPTED,
+                    'status' => null,
+                    'error_code' => 'awaiting_physical_proof',
+                    'error_message' => 'abre y cierra el imán para confirmar que sigue emparejado',
+                    'verify_state' => 'AWAITING_PHYSICAL',
+                ];
+            }
+            if ($listed) {
+                if ($verifyState === 'LISTED') {
+                    return $base;
+                }
+                return [
+                    'action' => 'listed',
+                    'phase' => self::D_ADOPTED,
+                    'status' => null,
+                    'error_code' => null,
+                    'error_message' => null,
+                    'verify_state' => 'LISTED',
                 ];
             }
             if ($verifyExpired) {
@@ -221,9 +274,10 @@ final class ZigbeePackTransferEnginePlanner
      *   window_expired?:bool,
      *   force_close?:bool,
      *   cleanup_pending?:bool,
-     *   window_close_pending?:bool
+     *   window_close_pending?:bool,
+     *   verify_grace_expired?:bool
      * } $opts
-     * @return array{status:string,phase:string,adopted:int,skipped:int,failed:int,pending:int}
+     * @return array{status:string,phase:string,adopted:int,skipped:int,failed:int,pending:int,lost:int}
      */
     public static function decideTransfer(array $devices, array $opts): array
     {
@@ -232,17 +286,25 @@ final class ZigbeePackTransferEnginePlanner
         $failed = 0;
         $open = 0;
         $verifyPending = 0;
+        $lost = 0;
 
         foreach ($devices as $row) {
             $status = strtoupper((string) ($row['status'] ?? 'PENDING'));
             $verify = strtoupper((string) ($row['verify_state'] ?? 'PENDING'));
             if ($status === 'ADOPTED') {
                 $adopted++;
-                if ($verify === 'PENDING') {
+                if ($verify === 'LOST') {
+                    $lost++;
+                } elseif (!in_array($verify, ['VERIFIED_LIVE', 'VERIFIED'], true)) {
                     $verifyPending++;
                 }
             } elseif ($status === 'SKIPPED') {
                 $skipped++;
+                if ($verify === 'LOST') {
+                    $lost++;
+                } elseif (!in_array($verify, ['VERIFIED_LIVE', 'VERIFIED'], true)) {
+                    $verifyPending++;
+                }
             } elseif (in_array($status, ['FAILED', 'NOT_SEEN'], true)) {
                 $failed++;
             } else {
@@ -254,6 +316,7 @@ final class ZigbeePackTransferEnginePlanner
         $forceClose = (bool) ($opts['force_close'] ?? false);
         $cleanupPending = (bool) ($opts['cleanup_pending'] ?? false);
         $closePending = (bool) ($opts['window_close_pending'] ?? false);
+        $graceExpired = (bool) ($opts['verify_grace_expired'] ?? false);
 
         // Con dispositivos aún abiertos y ventana vigente, se sigue esperando.
         if ($open > 0 && !$expired && !$forceClose) {
@@ -264,6 +327,7 @@ final class ZigbeePackTransferEnginePlanner
                 'skipped' => $skipped,
                 'failed' => $failed,
                 'pending' => $open,
+                'lost' => $lost,
             ];
         }
 
@@ -271,6 +335,19 @@ final class ZigbeePackTransferEnginePlanner
         if ($open > 0) {
             $failed += $open;
             $open = 0;
+        }
+
+        // F153: un dispositivo que salió de la red ya no está "vinculado".
+        if ($lost > 0) {
+            return [
+                'status' => 'PARTIAL',
+                'phase' => $closePending ? self::PHASE_DONE : self::PHASE_WINDOW_CLOSING,
+                'adopted' => $adopted,
+                'skipped' => $skipped,
+                'failed' => $failed + $lost,
+                'pending' => 0,
+                'lost' => $lost,
+            ];
         }
 
         if ($failed > 0) {
@@ -281,6 +358,7 @@ final class ZigbeePackTransferEnginePlanner
                 'skipped' => $skipped,
                 'failed' => $failed,
                 'pending' => 0,
+                'lost' => 0,
             ];
         }
 
@@ -292,17 +370,21 @@ final class ZigbeePackTransferEnginePlanner
                 'skipped' => $skipped,
                 'failed' => 0,
                 'pending' => 0,
+                'lost' => 0,
             ];
         }
 
         if ($verifyPending > 0) {
+            // F153: sin dato real no se cierra como completado. Se queda
+            // "pendiente de verificación" y la reverificación diferida decide.
             return [
-                'status' => 'IN_PROGRESS',
-                'phase' => self::PHASE_VERIFYING,
+                'status' => $graceExpired ? 'PARTIAL' : 'PENDING_VERIFICATION',
+                'phase' => $graceExpired ? self::PHASE_DONE : self::PHASE_VERIFYING,
                 'adopted' => $adopted,
                 'skipped' => $skipped,
                 'failed' => 0,
                 'pending' => 0,
+                'lost' => 0,
             ];
         }
 
@@ -313,6 +395,49 @@ final class ZigbeePackTransferEnginePlanner
             'skipped' => $skipped,
             'failed' => 0,
             'pending' => 0,
+            'lost' => 0,
+        ];
+    }
+
+    /**
+     * F153: estado global tras una reverificación diferida.
+     *
+     * Se basa solo en las filas del dispositivo (puro). Un `LOST` manda:
+     * la transferencia queda degradada aunque el resto esté perfecto.
+     *
+     * @param list<array<string,mixed>> $devices
+     * @return array{status:string,phase:string,lost:int,unverified:int,total:int}
+     */
+    public static function decidePostCheck(array $devices, bool $graceExpired): array
+    {
+        $lost = 0;
+        $unverified = 0;
+        $total = 0;
+        foreach ($devices as $row) {
+            $status = strtoupper((string) ($row['status'] ?? ''));
+            if (!in_array($status, ['ADOPTED', 'SKIPPED'], true)) {
+                continue;
+            }
+            $total++;
+            $verify = strtoupper((string) ($row['verify_state'] ?? 'PENDING'));
+            if ($verify === 'LOST') {
+                $lost++;
+            } elseif (!in_array($verify, ['VERIFIED_LIVE', 'VERIFIED'], true)) {
+                $unverified++;
+            }
+        }
+        if ($lost > 0) {
+            return ['status' => 'DEGRADED', 'phase' => self::PHASE_DONE, 'lost' => $lost, 'unverified' => $unverified, 'total' => $total];
+        }
+        if ($total > 0 && $unverified === 0) {
+            return ['status' => 'COMPLETED', 'phase' => self::PHASE_DONE, 'lost' => 0, 'unverified' => 0, 'total' => $total];
+        }
+        return [
+            'status' => $graceExpired ? 'PARTIAL' : 'PENDING_VERIFICATION',
+            'phase' => $graceExpired ? self::PHASE_DONE : self::PHASE_VERIFYING,
+            'lost' => 0,
+            'unverified' => $unverified,
+            'total' => $total,
         ];
     }
 
@@ -321,8 +446,7 @@ final class ZigbeePackTransferEnginePlanner
      *
      * @param list<array<string,mixed>> $devices
      */
-    public static function initialPhase(array $devices): string
-    {
+    public static function initialPhase(array $devices): string    {
         foreach ($devices as $row) {
             $status = strtoupper((string) ($row['status'] ?? 'PENDING'));
             if (in_array($status, ['ADOPTED', 'SKIPPED'], true)) {

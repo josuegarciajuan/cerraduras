@@ -28606,3 +28606,48 @@ compara con `hotel_camera_slots`, informa y, si se pide, inserta/borra.
   identidad es `(floor, slot_key)`, nunca el `slot_code` suelto.
 - Las habitaciones fuera del plano (DEVELOPMENTROOM, PROTO2) dejan de grabar por
   decisión del operador; los vínculos se informan como descartados.
+
+## Fase 153 — Verdad del cambio de antena
+
+**Problema.** `deviceSeenSince()` daba por verificado un dispositivo con
+cualquier `device_joined`, `device_interview` o `device_announce` del log del
+bridge. En el incidente del 2026-11-24 eso bastó para marcar `VERIFIED` y
+`COMPLETED` un sensor que salió de la red 12 s después. Además
+`cleanupSource()` devolvía `DONE` aunque el `device:remove` no se confirmara, y
+nadie comparaba nunca la BD con `bridge/devices`.
+
+**Diseño.**
+
+1. `ZigbeeBridgeEvents` (infraestructura) lee el JSONL de eventos del ingreso y
+   expone `joins()` y `leaves()` por IEEE.
+2. `ZigbeePackTransferEnginePlanner::decideDevice()` recibe `listed`, `live`,
+   `left` y `physical_required`:
+   - `left` ⇒ `LOST` (manda sobre todo);
+   - `live` ⇒ `VERIFIED_LIVE`;
+   - `listed` + `PROXIMITY` ⇒ `AWAITING_PHYSICAL`;
+   - `listed` ⇒ `LISTED`;
+   - sin nada ⇒ `UNVERIFIED` al vencer la ventana.
+   `device_seen` se conserva como alias de `live` para no romper llamadas.
+3. `decideTransfer()` solo devuelve `COMPLETED` si todos están
+   `VERIFIED_LIVE`; si falta alguno devuelve `PENDING_VERIFICATION` y, pasada la
+   gracia de 180 s, `PARTIAL`. Un `LOST` da `PARTIAL` con `lost`.
+4. `decidePostCheck()` decide el estado tras la reverificación: `DEGRADED` si
+   hay algún `LOST`, `COMPLETED` si todo tiene datos reales, si no
+   `PENDING_VERIFICATION`/`PARTIAL`.
+5. El servicio, en `advance()`, calcula `listed/live/left` por dispositivo y
+   guarda `listed_at`/`live_at`/`left_at`. `recheck()` repite la lectura a los
+   20/60/180 s (`recheck_at`, `recheck_count`) y degrada si corresponde.
+6. `cleanupSource()` relee la antena de origen y solo marca `DONE` si el IEEE ya
+   no está; si no, `UNCONFIRMED` (se reintenta).
+7. `ZigbeeAntennaConsistency` compara BD ↔ `bridge/devices` ↔ `device_leave`,
+   con caché en `api/run/zigbee-consistency/antenna-<id>.json` refrescada por el
+   worker (60 s) y disponible en CLI, endpoint y `health/deep`.
+8. `recentTransfer()` bloquea con 409 `recent_transfer` un cambio de antena del
+   mismo pack en menos de 5 minutos salvo `confirm_recent`.
+
+**Migración 0168** (aditiva): `listed_at`, `live_at`, `left_at`, valores nuevos
+de `verify_state` (`LISTED`, `AWAITING_PHYSICAL`, `VERIFIED_LIVE`, `LOST`) y de
+`source_cleanup_state` (`UNCONFIRMED`), `recheck_at`/`recheck_count`, estados
+`PENDING_VERIFICATION`/`DEGRADED` y `device_packs.antenna_state=DEGRADED`.
+
+**Sin Tuya, sin pollers y sin cambios de contrato existentes.**

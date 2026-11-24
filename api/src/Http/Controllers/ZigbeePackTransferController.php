@@ -43,9 +43,20 @@ final class ZigbeePackTransferController
         $antennaId = JsonBody::int($body, 'antenna_id');
         $confirmed = ($body['pairing_confirmed'] ?? false) === true
             || (string) ($body['pairing_confirmed'] ?? '') === '1';
+        $recentConfirmed = ($body['confirm_recent'] ?? false) === true
+            || (string) ($body['confirm_recent'] ?? '') === '1';
         $client = $request->attr('api_client');
         $createdBy = $client instanceof ApiClient ? $client->code : null;
-        return Response::json(201, $this->service->start($packId, $antennaId, $createdBy, $confirmed));
+        return Response::json(201, $this->service->start($packId, $antennaId, $createdBy, $confirmed, $recentConfirmed));
+    }
+
+    /**
+     * F153: reverificación bajo demanda (botón «Comprobar ahora» del panel).
+     */
+    public function recheck(Request $request): Response
+    {
+        $transfer = $this->service->recheck((int) $request->routeParam('id'));
+        return Response::json(200, $this->service->status($transfer->id));
     }
 
     public function status(Request $request): Response

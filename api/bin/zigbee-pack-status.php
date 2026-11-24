@@ -106,6 +106,7 @@ $devStmt = $pdo->prepare(
 );
 
 $out = [];
+$consistencyService = new \App\Domain\Zigbee\ZigbeeAntennaConsistency($pdo);
 foreach ($packs as $pack) {
     $devStmt->execute([':pid' => (int) $pack['id']]);
     $devices = [];
@@ -145,12 +146,39 @@ foreach ($packs as $pack) {
         ? $profiles[(int) $pack['antenna_id']]->code : null;
     $pending = $pack['pending_antenna_id'] !== null && isset($profiles[(int) $pack['pending_antenna_id']])
         ? $profiles[(int) $pack['pending_antenna_id']]->code : null;
+
+    // F153: qué dice la antena de verdad de cada dispositivo del pack.
+    $consistency = null;
+    $states = [];
+    if ($pack['antenna_id'] !== null && isset($profiles[(int) $pack['antenna_id']])) {
+        $antenna = $profiles[(int) $pack['antenna_id']];
+        try {
+            $consistency = $probe
+                ? $consistencyService->forAntenna($antenna)
+                : $consistencyService->cachedForAntenna($antenna);
+            foreach (($consistency['devices'] ?? []) as $entry) {
+                $states[strtolower((string) $entry['ieee'])] = (string) $entry['state'];
+            }
+        } catch (Throwable $e) {
+            $consistency = ['ok' => null, 'error' => $e->getMessage()];
+        }
+    }
+    foreach ($devices as &$d) {
+        $d['consistency'] = $states[$d['ieee']] ?? null;
+    }
+    unset($d);
     $out[] = [
         'pack' => $pack['code'],
         'room' => $pack['room_code'],
         'antenna' => $assigned,
         'pending_antenna' => $pending,
         'state' => $pack['antenna_state'],
+        'consistency' => $consistency !== null ? [
+            'ok' => $consistency['ok'] ?? null,
+            'checked_at' => $consistency['checked_at'] ?? null,
+            'cached' => $consistency['cached'] ?? false,
+            'warning' => $consistency['error'] ?? null,
+        ] : null,
         'devices' => $devices,
     ];
 }
@@ -171,14 +199,15 @@ foreach ($out as $pack) {
     );
     foreach ($pack['devices'] as $d) {
         printf(
-            "  %-10s %-20s %-24s antena=%-10s mapas=%-20s brokers=%s %s\n",
+            "  %-10s %-20s %-24s antena=%-10s mapas=%-20s brokers=%-10s %s%s\n",
             $d['kind'],
             $d['ieee'],
             (string) $d['friendly'],
             (string) $d['antenna'],
             implode(',', $d['maps']),
             implode(',', $d['brokers']),
-            $d['consistent'] ? 'OK' : 'REVISAR'
+            $d['consistent'] ? 'OK' : 'REVISAR',
+            $d['consistency'] !== null ? ' · antena=' . $d['consistency'] : ''
         );
     }
 }

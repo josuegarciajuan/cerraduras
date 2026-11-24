@@ -12481,6 +12481,91 @@ if [ -n "$F152_PROTO2" ]; then
 fi
 
 # =============================================================================
+# BLOCK 114 — F153: feedback real del cambio de antena
+# Trazabilidad: RF-606…RF-618
+# =============================================================================
+block "BLOCK 114 — F153: feedback real del cambio de antena"
+
+F153_COLS=$($MYSQL -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='zigbee_pack_transfer_devices'
+      AND COLUMN_NAME IN ('listed_at','live_at','left_at')" 2>/dev/null)
+if [ "$F153_COLS" = "3" ]; then
+    pass "F153: columnas listed_at/live_at/left_at"
+else
+    fail "F153: faltan columnas de verificación" "aplica la migración 0168 (obtenido $F153_COLS)"
+fi
+
+F153_ENUM=$($MYSQL -N -B -e "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='zigbee_pack_transfer_devices'
+      AND COLUMN_NAME='verify_state'" 2>/dev/null)
+if printf '%s' "$F153_ENUM" | grep -q 'VERIFIED_LIVE' && printf '%s' "$F153_ENUM" | grep -q 'LOST'; then
+    pass "F153: verify_state admite VERIFIED_LIVE y LOST"
+else
+    fail "F153: verify_state sin los estados nuevos" "$F153_ENUM"
+fi
+
+F153_STATUS=$($MYSQL -N -B -e "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='zigbee_pack_transfers'
+      AND COLUMN_NAME='status'" 2>/dev/null)
+if printf '%s' "$F153_STATUS" | grep -q 'DEGRADED' && printf '%s' "$F153_STATUS" | grep -q 'PENDING_VERIFICATION'; then
+    pass "F153: estado de transferencia DEGRADED/PENDING_VERIFICATION"
+else
+    fail "F153: falta el estado DEGRADED" "$F153_STATUS"
+fi
+
+F153_RECHECK=$($MYSQL -N -B -e "SELECT COUNT(*) FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='zigbee_pack_transfers'
+      AND COLUMN_NAME IN ('recheck_at','recheck_count')" 2>/dev/null)
+if [ "$F153_RECHECK" = "2" ]; then
+    pass "F153: columnas de reverificación diferida"
+else
+    fail "F153: faltan recheck_at/recheck_count" "obtenido $F153_RECHECK"
+fi
+
+F153_PACK=$($MYSQL -N -B -e "SELECT COLUMN_TYPE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='device_packs'
+      AND COLUMN_NAME='antenna_state'" 2>/dev/null)
+if printf '%s' "$F153_PACK" | grep -q 'DEGRADED'; then
+    pass "F153: antenna_state admite DEGRADED"
+else
+    fail "F153: antenna_state sin DEGRADED" "$F153_PACK"
+fi
+
+for UNIT in ZigbeeAntennaConsistencyTest.php ZigbeePackTransferEnginePlannerTest.php \
+            ZigbeeTransferEngineContractTest.php; do
+    OUT=$(cd "$PROJECT_DIR" && php "tests/Unit/$UNIT" 2>&1)
+    if [ $? -eq 0 ] && printf '%s' "$OUT" | grep -q '^OK'; then
+        pass "F153: $UNIT"
+    else
+        fail "F153: $UNIT falla" "$(printf '%s' "$OUT" | tail -3)"
+    fi
+done
+
+F153_CLI=$(cd "$PROJECT_DIR" && php bin/zigbee-consistency.php --json 2>/dev/null)
+if printf '%s' "$F153_CLI" | grep -q '"antennas"'; then
+    pass "F153: la CLI de coherencia devuelve JSON"
+else
+    fail "F153: la CLI de coherencia no devuelve JSON" "$(printf '%s' "$F153_CLI" | head -c 200)"
+fi
+
+http_test GET "/api/v1/zigbee/antennas/consistency" 200 \
+    "F153: endpoint de coherencia" --key ADMIN-CLI
+if grep -q '"antennas"' "$TMP_BODY" 2>/dev/null; then
+    pass "F153: el endpoint lista las antenas"
+else
+    fail "F153: el endpoint no devuelve antenas" "$(head -c 300 "$TMP_BODY" 2>/dev/null)"
+fi
+
+http_test POST "/api/v1/zigbee/transfers/999999/recheck" 404 \
+    "F153: reverificación de una transferencia inexistente" --key ADMIN-CLI --body '{}'
+
+if grep -q 'private function deviceLiveSince(' "$PROJECT_DIR/src/Domain/Zigbee/ZigbeePackTransferService.php"; then
+    pass "F153: el motor usa la verificación por datos reales"
+else
+    fail "F153: el motor sigue con la verificación antigua"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

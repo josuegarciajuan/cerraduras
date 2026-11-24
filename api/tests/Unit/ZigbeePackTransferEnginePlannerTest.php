@@ -89,8 +89,30 @@ $d = P::decideDevice($row('DETECTED'), $plan(Planner::WAIT), ['in_bridge' => fal
 check('detectado que se perdió y ventana caducada → no apareció', $d['action'] === 'not_seen');
 
 $d = P::decideDevice($row('ADOPTED', ['verify_state' => 'PENDING', 'adopted_at' => '2026-11-24 10:00:00.000']), null, ['device_seen' => true]);
-check('adoptado con tráfico → verificado', $d['action'] === 'verify' && $d['verify_state'] === 'VERIFIED');
+check('adoptado con datos reales → verificado en vivo', $d['action'] === 'verify_live' && $d['verify_state'] === 'VERIFIED_LIVE');
 check('fase VERIFIED', $d['phase'] === P::D_VERIFIED);
+
+// ── F153: listado en la antena ≠ datos reales ≠ perdido ───────────────────
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'PENDING']), null, ['listed' => true]);
+check('listado sin datos → LISTED', $d['action'] === 'listed' && $d['verify_state'] === 'LISTED');
+
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'LISTED']), null, ['listed' => true]);
+check('ya listado → nada', $d['action'] === 'none');
+
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'PENDING', 'kind' => 'PROXIMITY']), null, ['listed' => true, 'physical_required' => true]);
+check('sensor que duerme → espera prueba física', $d['action'] === 'await_physical' && $d['verify_state'] === 'AWAITING_PHYSICAL');
+
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'AWAITING_PHYSICAL', 'kind' => 'PROXIMITY']), null, ['listed' => true, 'physical_required' => true]);
+check('esperando prueba física → nada', $d['action'] === 'none');
+
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'VERIFIED_LIVE']), null, ['left' => true]);
+check('salió de la red → LOST', $d['action'] === 'lost' && $d['verify_state'] === 'LOST');
+
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'LOST']), null, ['left' => true, 'live' => true]);
+check('perdido no revive solo', $d['action'] === 'none');
+
+$d = P::decideDevice($row('ADOPTED', ['verify_state' => 'UNVERIFIED']), null, ['live' => true]);
+check('sin datos y llega un dato real → verificado en vivo', $d['action'] === 'verify_live');
 
 $d = P::decideDevice($row('ADOPTED', ['verify_state' => 'PENDING']), null, ['verify_expired' => true]);
 check('sin tráfico tras la espera → sin verificar', $d['action'] === 'unverified' && $d['verify_state'] === 'UNVERIFIED');
@@ -126,7 +148,10 @@ check('ventana caducada con pendiente → PARTIAL', $r['status'] === 'PARTIAL');
 check('fallo contado', $r['failed'] === 1 && $r['pending'] === 0);
 
 $r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'PENDING'])], []);
-check('todos adoptados, verificando → IN_PROGRESS', $r['status'] === 'IN_PROGRESS' && $r['phase'] === P::PHASE_VERIFYING);
+check('todos adoptados, sin datos → pendiente de verificar', $r['status'] === 'PENDING_VERIFICATION' && $r['phase'] === P::PHASE_VERIFYING);
+
+$r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'AWAITING_PHYSICAL'])], ['verify_grace_expired' => true]);
+check('sin prueba física pasada la gracia → PARTIAL', $r['status'] === 'PARTIAL');
 
 $r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'PENDING'])], ['cleanup_pending' => true]);
 check('limpieza pendiente manda sobre verificación', $r['phase'] === P::PHASE_SOURCE_CLEANUP);
@@ -141,13 +166,35 @@ check('cerrando ventana → IN_PROGRESS', $r['status'] === 'IN_PROGRESS' && $r['
 $r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'VERIFIED']), $row('NOT_SEEN')], []);
 check('uno no apareció → PARTIAL', $r['status'] === 'PARTIAL' && $r['failed'] === 1);
 
+$r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'UNVERIFIED'])], ['verify_grace_expired' => true]);
+check('sin datos reales no se cierra como completado', $r['status'] === 'PARTIAL');
+
 $r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'UNVERIFIED'])], []);
-check('unverified no bloquea el cierre', $r['status'] === 'COMPLETED');
+check('sin datos reales y con gracia → pendiente de verificar', $r['status'] === 'PENDING_VERIFICATION');
+
+$r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'LOST'])], []);
+check('un dispositivo perdido degrada la transferencia', $r['status'] === 'PARTIAL' && $r['lost'] === 1);
+
+$r = P::decideTransfer([$row('ADOPTED', ['verify_state' => 'VERIFIED_LIVE'])], []);
+check('verificado en vivo → COMPLETED', $r['status'] === 'COMPLETED');
 
 $r = P::decideTransfer([$row('SKIPPED', ['verify_state' => 'VERIFIED'])], []);
 check('solo ya estaba → COMPLETED', $r['status'] === 'COMPLETED' && $r['skipped'] === 1);
 
 check('fase inicial sin adoptados', P::initialPhase([$row('PENDING')]) === P::PHASE_WAITING);
+
+// ── F153: estado tras la reverificación diferida ─────────────────────────
+$post = P::decidePostCheck([$row('ADOPTED', ['verify_state' => 'VERIFIED_LIVE'])], false);
+check('reverificación: todo con datos reales → COMPLETED', $post['status'] === 'COMPLETED');
+
+$post = P::decidePostCheck([$row('ADOPTED', ['verify_state' => 'VERIFIED_LIVE']), $row('ADOPTED', ['verify_state' => 'LOST'])], false);
+check('reverificación: uno perdido → DEGRADED', $post['status'] === 'DEGRADED' && $post['lost'] === 1);
+
+$post = P::decidePostCheck([$row('ADOPTED', ['verify_state' => 'AWAITING_PHYSICAL'])], false);
+check('reverificación: falta prueba física → PENDING_VERIFICATION', $post['status'] === 'PENDING_VERIFICATION');
+
+$post = P::decidePostCheck([$row('ADOPTED', ['verify_state' => 'AWAITING_PHYSICAL'])], true);
+check('reverificación: gracia agotada → PARTIAL', $post['status'] === 'PARTIAL' && $post['unverified'] === 1);
 check('fase inicial con adoptado', P::initialPhase([$row('ADOPTED')]) === P::PHASE_ADOPTING);
 
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";

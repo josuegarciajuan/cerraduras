@@ -87,8 +87,13 @@ check(
 );
 
 // ── Verificación real ─────────────────────────────────────────────────────
-check('verifica tráfico en la antena nueva', str_contains($service, 'private function deviceSeenSince('));
+check('verifica tráfico en la antena nueva', str_contains($service, 'private function deviceLiveSince('));
+check('ya no basta con aparecer en el bridge', !str_contains($service, 'private function deviceSeenSince('));
+check('lee las salidas de red de la antena', str_contains($service, 'private function bridgeLeavesSince('));
+check('registra el dispositivo perdido', str_contains($service, "'device_lost'"));
+check('reverificación diferida', str_contains($service, 'public function recheck('));
 check('estado verificado', str_contains($service, "'device_verified'"));
+check('verificación con datos reales', str_contains($service, "'VERIFIED_LIVE'"));
 check('aviso sin verificar', str_contains($service, "'device_unverified'"));
 check('usa last_seen_at', str_contains($service, 'SELECT last_seen_at FROM devices'));
 

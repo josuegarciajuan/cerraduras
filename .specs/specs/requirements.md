@@ -15469,3 +15469,49 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   `CameraTargetResolverTest`, `CameraSlotPlannerTest` y
   `CameraSlotContractTest`, bloque del runner y regresión completa; sin Tuya y
   sin pollers.
+
+## Fase 153 — Feedback real del cambio de antena y coherencia de dispositivos
+
+- **RF-606. Motivo.** El 2026-11-24 una transferencia marcó el sensor de puerta
+  de HOTEL1 como verificado y `COMPLETED`; 12 s después el sensor salió de la
+  red (`device_leave`) y el asistente de `/sensores` se quedó esperando una
+  apertura que nunca llegó. La base de datos, el panel y el health seguían
+  diciendo que todo estaba bien.
+- **RF-607. Verificación por datos reales.** Un dispositivo adoptado solo se da
+  por verificado cuando existe tráfico real suyo (`devices.last_seen_at`)
+  posterior a la adopción. Aparecer en `bridge/devices`, unirse o anunciarse no
+  demuestra que siga emparejado.
+- **RF-608. Verificación estructural.** Además debe estar en `bridge/devices`
+  de la antena destino, con la entrevista completada y soportado por
+  Zigbee2MQTT. Estados: `LISTED` (estructural), `VERIFIED_LIVE` (ambas),
+  `AWAITING_PHYSICAL`, `UNVERIFIED`, `LOST`.
+- **RF-609. Dispositivos que duermen.** Para `PROXIMITY` se pide una prueba
+  física (abrir y cerrar) y no se dan por buenos solos.
+- **RF-610. Salida de red.** Un `device_leave` posterior a la adopción convierte
+  el dispositivo en `LOST`, la transferencia en `DEGRADED` y el pack en
+  `PARTIAL`.
+- **RF-611. Cierre honesto.** La transferencia solo termina `COMPLETED` con
+  todos los dispositivos en `VERIFIED_LIVE`. Sin datos reales queda
+  `PENDING_VERIFICATION` hasta un máximo de 180 s y después `PARTIAL`.
+- **RF-612. Limpieza del origen verificada.** La retirada solo es `DONE` cuando
+  la antena de origen ya no lista el IEEE. En caso contrario es `UNCONFIRMED` y
+  se reintenta; no cuenta como éxito.
+- **RF-613. Reverificación diferida.** Tras terminar se relee la antena a los
+  20, 60 y 180 s. Un dispositivo que desaparece pasa la transferencia a
+  `DEGRADED` y el pack a `PARTIAL`.
+- **RF-614. Coherencia BD ↔ antena.** Se puede consultar, por antena, qué
+  dispositivos asigna la BD y cuáles lista realmente Zigbee2MQTT, incluidos
+  `MISSING_IN_ANTENNA`, `LEFT_NETWORK`, `INTERVIEW_INCOMPLETE`, `UNSUPPORTED`,
+  `SILENT` y `EXTRA_IN_ANTENNA`.
+- **RF-615. Sin polling nuevo.** La coherencia se calcula en el worker de
+  transferencias y se cachea 60 s; ni el panel ni el health abren MQTT por
+  petición.
+- **RF-616. Freno a cambios seguidos.** Otra transferencia del mismo pack en
+  menos de 5 minutos exige confirmación explícita (`confirm_recent`).
+- **RF-617. Panel.** El panel muestra por dispositivo si está listado, si hay
+  datos reales, si espera prueba física, si está perdido y si el origen quedó
+  sin confirmar; avisa de `DEGRADED` y permite «Comprobar ahora».
+- **RF-618. Verificación.** Units `ZigbeeAntennaConsistencyTest`,
+  `ZigbeePackTransferEnginePlannerTest` y `ZigbeeTransferEngineContractTest`,
+  `bin/zigbee-consistency.php`, endpoint de coherencia, BLOCK 114 y regresión
+  completa. Sin Tuya y sin migración destructiva.

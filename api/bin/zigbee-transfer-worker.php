@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../src/Support/Autoload.php';
 
+use App\Domain\Zigbee\ZigbeeAntennaConsistency;
 use App\Domain\Zigbee\ZigbeePackTransferService;
 use App\Infrastructure\Db\PdoFactory;
 use App\Support\Config;
@@ -34,7 +35,16 @@ try {
 try {
     $service = new ZigbeePackTransferService($pdo);
     $report = $service->tick();
-    if (($report['transfers'] ?? 0) > 0 || ($report['cleanups'] ?? 0) > 0 || ($report['errors'] ?? 0) > 0) {
+    // F153: mantiene fresca la comprobación de coherencia BD ↔ antena. Un
+    // proceso Node por antena cada 60 s, nunca por petición del panel.
+    try {
+        $report['consistency'] = (new ZigbeeAntennaConsistency($pdo))->refreshCache(60);
+    } catch (Throwable $e) {
+        $report['consistency_error'] = mb_substr($e->getMessage(), 0, 160);
+    }
+    if (($report['transfers'] ?? 0) > 0 || ($report['cleanups'] ?? 0) > 0 || ($report['errors'] ?? 0) > 0
+        || ($report['rechecks'] ?? 0) > 0
+    ) {
         echo gmdate('c') . ' ' . json_encode($report, JSON_UNESCAPED_UNICODE) . "\n";
     }
     exit(($report['errors'] ?? 0) > 0 ? 2 : 0);

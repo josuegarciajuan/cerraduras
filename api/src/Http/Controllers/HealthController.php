@@ -206,6 +206,42 @@ final class HealthController
                 'pipelines' => $pipelines,
                 'warnings' => $warnings,
             ];
+            // F153: dispositivos que la BD asigna a una antena y que la antena
+            // no lista. Sale de la caché que refresca el worker de transferencias
+            // (sin abrir MQTT aquí).
+            try {
+                $consistency = (new \App\Domain\Zigbee\ZigbeeAntennaConsistency(PdoFactory::make()))
+                    ->all(['cache' => true]);
+                $orphans = [];
+                foreach ($consistency['antennas'] as $item) {
+                    foreach (\App\Domain\Zigbee\ZigbeeAntennaConsistency::orphans($item) as $device) {
+                        $orphans[] = [
+                            'antenna' => (string) ($item['antenna']['code'] ?? ''),
+                            'label' => (string) ($device['label'] ?? ''),
+                            'ieee' => (string) ($device['ieee'] ?? ''),
+                            'state' => (string) ($device['state'] ?? ''),
+                        ];
+                    }
+                }
+                $checks['zigbee']['consistency'] = [
+                    'status' => $orphans === [] ? 'ok' : 'warning',
+                    'orphans' => $orphans,
+                    'antennas' => array_map(static function (array $item): array {
+                        return [
+                            'code' => (string) ($item['antenna']['code'] ?? ''),
+                            'ok' => $item['ok'] ?? null,
+                            'checked_at' => $item['checked_at'] ?? null,
+                            'counts' => $item['counts'] ?? [],
+                        ];
+                    }, $consistency['antennas']),
+                ];
+                if ($orphans !== []) {
+                    $checks['zigbee']['status'] = $checks['zigbee']['status'] === 'ok' ? 'warning' : $checks['zigbee']['status'];
+                    $checks['zigbee']['warnings'][] = count($orphans) . ' dispositivo(s) sin antena real';
+                }
+            } catch (\Throwable $e) {
+                $checks['zigbee']['consistency'] = ['status' => 'unknown', 'message' => $e->getMessage()];
+            }
         } catch (\Throwable $e) {
             $checks['zigbee'] = ['status' => 'error', 'message' => $e->getMessage()];
             $allOk = false;

@@ -9,6 +9,7 @@ use App\Infrastructure\Zigbee\AntennaRuntimeConfig;
 use App\Infrastructure\Zigbee\DeviceMapFile;
 use App\Infrastructure\Zigbee\ZigbeeAntennaConnectivityService;
 use App\Infrastructure\Zigbee\ZigbeeBridgeClient;
+use App\Infrastructure\Zigbee\ZigbeeBridgeEvents;
 use App\Support\Errors\ApiException;
 use PDO;
 use Throwable;
@@ -35,6 +36,17 @@ final class ZigbeePackTransferService
     private const PAIRING_SECONDS = 240;
     private const VERIFY_SECONDS = 60;
     private const ZIGBEE_KINDS = ['PROXIMITY', 'PRESENCE', 'SWITCH'];
+    /**
+     * F153: dispositivos que duermen y no pueden demostrar por push que siguen
+     * emparejados. Se les pide una acción física y no se dan por buenos solos.
+     */
+    private const PHYSICAL_PROOF_KINDS = ['PROXIMITY'];
+    /** F153: margen total para conseguir el dato real antes de dar por parcial. */
+    private const VERIFY_GRACE_SECONDS = 180;
+    /** F153: reverificación diferida tras terminar (segundos desde la adopción). */
+    private const RECHECK_DELAYS = [20, 60, 180];
+    /** F153: aviso de transferencias seguidas sobre el mismo pack. */
+    private const RECENT_TRANSFER_SECONDS = 300;
 
     private PDO $pdo;
     private ZigbeeAntennaRepository $antennas;
@@ -63,6 +75,33 @@ final class ZigbeePackTransferService
         $this->apiDir = dirname(__DIR__, 3);
         $this->restartUnit = $restartUnit;
         $this->connectivity = $connectivity ?? new ZigbeeAntennaConnectivityService($this->apiDir);
+    }
+
+    /**
+     * F153: transferencia recién terminada sobre el mismo pack.
+     *
+     * @return array{id:int,status:string,finished_at:?string,age_seconds:int}|null
+     */
+    private function recentTransfer(int $packId): ?array
+    {
+        $last = $this->transfers->lastFinishedByPack($packId);
+        if ($last === null || $last->finishedAt === null || $last->finishedAt === '') {
+            return null;
+        }
+        $ts = (int) (strtotime($last->finishedAt . ' UTC') ?: 0);
+        if ($ts <= 0) {
+            return null;
+        }
+        $age = time() - $ts;
+        if ($age >= self::RECENT_TRANSFER_SECONDS) {
+            return null;
+        }
+        return [
+            'id' => $last->id,
+            'status' => $last->status,
+            'finished_at' => $last->finishedAt,
+            'age_seconds' => max(0, $age),
+        ];
     }
 
     public function pdo(): PDO
@@ -199,6 +238,14 @@ final class ZigbeePackTransferService
             $warnings[] = 'La antena destino es la misma red que la actual: no hay nada que emparejar.';
         }
 
+        $recent = $this->recentTransfer($packId);
+        $requiresRecentConfirmation = false;
+        if ($recent !== null) {
+            $requiresRecentConfirmation = true;
+            $warnings[] = 'Este pack cambió de antena hace ' . $recent['age_seconds'] . ' s (transferencia #'
+                . $recent['id'] . ', ' . $recent['status'] . '). Espera unos minutos o confirma el cambio.';
+        }
+
         $blocked = [];
         if (!$connectivity['online']) {
             $blocked[] = ['code' => 'antenna_offline', 'message' => (string) ($connectivity['detail'] ?? 'Antena no conectada')];
@@ -227,6 +274,8 @@ final class ZigbeePackTransferService
             'requires_confirmation' => $zigbee !== [],
             'assign_only' => $zigbee === [],
             'active_transfer_id' => $active?->id,
+            'requires_recent_confirmation' => $requiresRecentConfirmation,
+            'recent_transfer' => $recent,
             'can_start' => $active === null
                 && (bool) $connectivity['online']
                 && ($counts['ready'] + $counts['waiting'] + $counts['already'] > 0 || $zigbee === []),
@@ -241,12 +290,26 @@ final class ZigbeePackTransferService
         int $packId,
         int $targetAntennaId,
         ?string $createdBy = null,
-        bool $pairingConfirmed = false
+        bool $pairingConfirmed = false,
+        bool $recentConfirmed = false
     ): array {
         $pack = $this->packOrFail($packId);
         $target = $this->antennaOrFail($targetAntennaId);
         if (!$target->enabled) {
             throw new ApiException(409, 'antenna_disabled', 'La antena destino está deshabilitada');
+        }
+
+        if (!$recentConfirmed) {
+            $recent = $this->recentTransfer($packId);
+            if ($recent !== null) {
+                throw new ApiException(
+                    409,
+                    'recent_transfer',
+                    'Este pack cambió de antena hace ' . $recent['age_seconds']
+                    . ' s; espera o confirma el cambio (confirm_recent)',
+                    ['recent_transfer' => $recent]
+                );
+            }
         }
 
         $connectivity = $this->connectivity->forAntenna($target);
@@ -430,7 +493,7 @@ final class ZigbeePackTransferService
         if ($transfer === null) {
             throw new ApiException(404, 'not_found', 'Transferencia no encontrada');
         }
-        if (!in_array($transfer->status, ['PARTIAL', 'FAILED'], true)) {
+        if (!in_array($transfer->status, ['PARTIAL', 'FAILED', 'DEGRADED'], true)) {
             throw new ApiException(409, 'transfer_not_retryable', 'La transferencia no se puede reintentar');
         }
         $target = $this->antennaOrFail($transfer->toAntennaId);
@@ -576,7 +639,7 @@ final class ZigbeePackTransferService
      */
     public function tick(): array
     {
-        $report = ['transfers' => 0, 'completed' => 0, 'partial' => 0, 'cleanups' => 0, 'errors' => 0];
+        $report = ['transfers' => 0, 'completed' => 0, 'partial' => 0, 'cleanups' => 0, 'rechecks' => 0, 'errors' => 0];
         foreach ($this->transfers->listActive() as $transfer) {
             $report['transfers']++;
             try {
@@ -586,6 +649,14 @@ final class ZigbeePackTransferService
                 } elseif ($advanced->status === 'PARTIAL') {
                     $report['partial']++;
                 }
+            } catch (Throwable $e) {
+                $report['errors']++;
+            }
+        }
+        foreach ($this->transfers->dueForRecheck() as $transfer) {
+            try {
+                $this->recheck($transfer->id);
+                $report['rechecks']++;
             } catch (Throwable $e) {
                 $report['errors']++;
             }
@@ -605,10 +676,195 @@ final class ZigbeePackTransferService
     }
 
     /**
+     * F153: reverificación diferida de una transferencia ya terminada.
+     *
+     * Motivo: el 2026-11-24 el sensor de puerta de HOTEL1 se marcó `VERIFIED` y
+     * `COMPLETED` y salió de la red 12 s después. El motor ahora relee la antena
+     * a los 20/60/180 s: si un dispositivo ya no está (o hay un `device_leave`
+     * posterior a su adopción), la transferencia pasa a `DEGRADED` y el pack a
+     * `PARTIAL` en lugar de seguir diciendo que todo está bien.
+     */
+    public function recheck(int $transferId): ZigbeePackTransfer
+    {
+        $transfer = $this->transfers->findById($transferId);
+        if ($transfer === null) {
+            throw new ApiException(404, 'not_found', 'Transferencia no encontrada');
+        }
+        if (!in_array($transfer->status, ['COMPLETED', 'DEGRADED', 'PENDING_VERIFICATION', 'PARTIAL'], true)) {
+            return $transfer;
+        }
+        $target = $this->antennas->findById($transfer->toAntennaId);
+        if ($target === null) {
+            return $transfer;
+        }
+        try {
+            $lock = $this->lock($transfer->id);
+        } catch (ApiException $e) {
+            return $transfer;
+        }
+
+        try {
+            $byIeee = [];
+            $bridgeOk = true;
+            try {
+                foreach ($this->bridge->devices($target) as $entry) {
+                    $ieee = strtolower((string) ($entry['ieee_address'] ?? ''));
+                    if ($ieee !== '') {
+                        $byIeee[$ieee] = $entry;
+                    }
+                }
+            } catch (Throwable $e) {
+                $bridgeOk = false;
+            }
+            if (!$bridgeOk) {
+                // Sin lectura fiable no se degrada nada.
+                $this->transfers->update($transfer->id, [
+                    'recheck_at' => gmdate('Y-m-d H:i:s.v', time() + 60),
+                    'recheck_count' => min(9, $transfer->recheckCount + 1),
+                ]);
+                return $this->transfers->findById($transfer->id) ?? $transfer;
+            }
+
+            $leaves = $this->bridgeLeavesSince($target, $transfer);
+            foreach ($transfer->devices as $row) {
+                if (!in_array(strtoupper((string) $row['status']), ['ADOPTED', 'SKIPPED'], true)) {
+                    continue;
+                }
+                if (strtoupper((string) ($row['verify_state'] ?? '')) === 'LOST') {
+                    continue;
+                }
+                $ieee = strtolower((string) $row['ieee']);
+                $adoptedAt = (string) ($row['adopted_at'] ?? '');
+                $adoptedTs = $adoptedAt !== '' ? (int) (strtotime($adoptedAt . ' UTC') ?: 0) : 0;
+                $entry = $byIeee[$ieee] ?? null;
+                $left = $this->deviceLeftSince($ieee, $leaves, $adoptedTs);
+                $live = $this->deviceLiveSince((int) $row['device_id'], $row);
+
+                if ($left !== null) {
+                    $this->transfers->updateDevice((int) $row['id'], [
+                        'verify_state' => 'LOST',
+                        'left_at' => (string) ($row['left_at'] ?? '') !== '' ? $row['left_at'] : gmdate('Y-m-d H:i:s.v'),
+                        'error_code' => 'device_lost',
+                        'error_message' => 'salió de la red después de vincularse',
+                    ]);
+                    $this->eventOnce($transfer->id, 'lost:' . (int) $row['device_id'], [
+                        'device_id' => (int) $row['device_id'],
+                        'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                        'level' => 'error',
+                        'code' => 'device_lost',
+                        'message' => 'el dispositivo salió de la red después de vincularse',
+                        'data' => ['ieee' => $ieee, 'left_at' => $left, 'source' => 'recheck'],
+                    ]);
+                    continue;
+                }
+                if ($live) {
+                    if (!in_array(strtoupper((string) ($row['verify_state'] ?? '')), ['VERIFIED_LIVE', 'VERIFIED'], true)) {
+                        $this->transfers->updateDevice((int) $row['id'], [
+                            'verify_state' => 'VERIFIED_LIVE',
+                            'verified_at' => gmdate('Y-m-d H:i:s.v'),
+                            'live_at' => (string) ($row['live_at'] ?? '') !== '' ? $row['live_at'] : gmdate('Y-m-d H:i:s.v'),
+                            'error_code' => null,
+                            'error_message' => null,
+                        ]);
+                        $this->event($transfer->id, [
+                            'device_id' => (int) $row['device_id'],
+                            'phase' => ZigbeePackTransferEnginePlanner::D_VERIFIED,
+                            'level' => 'ok',
+                            'code' => 'device_verified_live',
+                            'message' => 'confirmado con datos reales en la reverificación',
+                        ]);
+                    }
+                    continue;
+                }
+                if ($entry === null) {
+                    // Estaba dado por bueno y ha desaparecido de la antena.
+                    if (in_array(strtoupper((string) ($row['verify_state'] ?? '')), ['VERIFIED_LIVE', 'VERIFIED', 'LISTED', 'AWAITING_PHYSICAL'], true)) {
+                        $this->transfers->updateDevice((int) $row['id'], [
+                            'verify_state' => 'LOST',
+                            'left_at' => (string) ($row['left_at'] ?? '') !== '' ? $row['left_at'] : gmdate('Y-m-d H:i:s.v'),
+                            'error_code' => 'device_vanished',
+                            'error_message' => 'la antena ya no lo lista',
+                        ]);
+                        $this->eventOnce($transfer->id, 'vanished:' . (int) $row['device_id'], [
+                            'device_id' => (int) $row['device_id'],
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                            'level' => 'error',
+                            'code' => 'device_vanished',
+                            'message' => 'la antena ya no lista el dispositivo tras vincularlo',
+                            'data' => ['ieee' => $ieee],
+                        ]);
+                    }
+                }
+            }
+
+            $fresh = $this->transfers->findById($transfer->id) ?? $transfer;
+            $lastAdoptedTs = 0;
+            foreach ($fresh->devices as $row) {
+                if (in_array(strtoupper((string) $row['status']), ['ADOPTED', 'SKIPPED'], true)
+                    && (string) ($row['adopted_at'] ?? '') !== ''
+                ) {
+                    $lastAdoptedTs = max($lastAdoptedTs, (int) (strtotime((string) $row['adopted_at'] . ' UTC') ?: 0));
+                }
+            }
+            $grace = $lastAdoptedTs > 0 && (time() - $lastAdoptedTs) > self::VERIFY_GRACE_SECONDS;
+            $post = ZigbeePackTransferEnginePlanner::decidePostCheck($fresh->devices, $grace);
+            $nextCount = $fresh->recheckCount + 1;
+            $nextDelay = self::RECHECK_DELAYS[$nextCount] ?? null;
+
+            $fields = [
+                'recheck_count' => min(9, $nextCount),
+                'recheck_at' => $nextDelay !== null ? gmdate('Y-m-d H:i:s.v', time() + $nextDelay) : null,
+            ];
+            if ($post['status'] !== $fresh->status) {
+                $fields['status'] = $post['status'];
+                $fields['phase'] = $post['phase'];
+                $fields['finished_at'] = $fresh->finishedAt ?? gmdate('Y-m-d H:i:s.v');
+                if ($post['status'] === 'COMPLETED') {
+                    $this->setPackAntenna($fresh->packId, $target->id);
+                } else {
+                    $this->pdo->prepare(
+                        "UPDATE device_packs SET pending_antenna_id = :a, antenna_state = :s WHERE id = :id"
+                    )->execute([
+                        ':a' => $target->id,
+                        ':s' => $post['status'] === 'DEGRADED' ? 'DEGRADED' : 'PARTIAL',
+                        ':id' => $fresh->packId,
+                    ]);
+                }
+                $this->event($fresh->id, [
+                    'phase' => $post['phase'],
+                    'level' => $post['status'] === 'COMPLETED' ? 'ok'
+                        : ($post['status'] === 'DEGRADED' ? 'error' : 'warn'),
+                    'code' => match ($post['status']) {
+                        'COMPLETED' => 'transfer_completed',
+                        'DEGRADED' => 'transfer_degraded',
+                        'PARTIAL' => 'transfer_partial',
+                        default => 'transfer_pending_verification',
+                    },
+                    'message' => match ($post['status']) {
+                        'COMPLETED' => 'verificación diferida: todo confirmado con datos reales',
+                        'DEGRADED' => 'verificación diferida: ' . $post['lost'] . ' dispositivo(s) ya no están en la antena',
+                        'PARTIAL' => 'verificación diferida: ' . $post['unverified'] . ' dispositivo(s) sin confirmar',
+                        default => 'verificación diferida: esperando datos reales',
+                    },
+                ]);
+            }
+            $this->transfers->update($fresh->id, $fields);
+
+            $updated = $this->transfers->findById($fresh->id) ?? $fresh;
+            $summary = $this->resultSummary($updated, $target, $updated->status);
+            $this->transfers->update($fresh->id, [
+                'result_json' => json_encode($summary, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ]);
+            return $this->transfers->findById($fresh->id) ?? $updated;
+        } finally {
+            $this->unlock($lock);
+        }
+    }
+
+    /**
      * Avanza una transferencia. Debe ser idempotente y seguro entre procesos.
      */
-    private function advance(ZigbeePackTransfer $transfer, bool $forceClose = false): ZigbeePackTransfer
-    {
+    private function advance(ZigbeePackTransfer $transfer, bool $forceClose = false): ZigbeePackTransfer    {
         if (!in_array($transfer->status, ['IN_PROGRESS', 'PARTIAL'], true)) {
             return $transfer;
         }
@@ -650,6 +906,7 @@ final class ZigbeePackTransferService
             }
 
             $joined = $this->bridgeEventsSince($target, $transfer);
+            $leaves = $this->bridgeLeavesSince($target, $transfer);
             $byIeee = [];
             foreach ($bridgeDevices as $entry) {
                 $ieee = strtolower((string) ($entry['ieee_address'] ?? ''));
@@ -693,8 +950,14 @@ final class ZigbeePackTransferService
                 $interviewComplete = $inBridge
                     && (bool) ($byIeee[$ieee]['interview_completed'] ?? false);
                 $adoptedAt = (string) ($row['adopted_at'] ?? '');
-                $verifyExpired = $adoptedAt !== ''
-                    && (time() - (int) (strtotime($adoptedAt . ' UTC') ?: time())) > self::VERIFY_SECONDS;
+                $adoptedTs = $adoptedAt !== '' ? (int) (strtotime($adoptedAt . ' UTC') ?: 0) : 0;
+                $verifyExpired = $adoptedTs > 0 && (time() - $adoptedTs) > self::VERIFY_SECONDS;
+                $graceExpired = $adoptedTs > 0 && (time() - $adoptedTs) > self::VERIFY_GRACE_SECONDS;
+                $left = $this->deviceLeftSince($ieee, $leaves, $adoptedTs);
+                $listed = $inBridge
+                    && $interviewComplete
+                    && (!array_key_exists('supported', $byIeee[$ieee]) || (bool) $byIeee[$ieee]['supported']);
+                $live = $this->deviceLiveSince($deviceId, $row);
                 $decision = ZigbeePackTransferEnginePlanner::decideDevice(
                     $row,
                     $planByDevice[$deviceId] ?? null,
@@ -703,11 +966,23 @@ final class ZigbeePackTransferService
                         'interview_complete' => $interviewComplete,
                         'window_expired' => $windowExpired,
                         'force_close' => $forceClose,
-                        'device_seen' => $this->deviceSeenSince($deviceId, $row, $joined, $ieee),
+                        'device_seen' => $live,
+                        'live' => $live,
+                        'listed' => $listed,
+                        'left' => $left !== null,
+                        'physical_required' => in_array(strtoupper((string) ($row['kind'] ?? '')), self::PHYSICAL_PROOF_KINDS, true),
                         'verify_expired' => $verifyExpired,
                         'bridge_ok' => $bridgeOk,
                     ]
                 );
+                if ($listed && (string) ($row['listed_at'] ?? '') === '') {
+                    $this->transfers->updateDevice((int) $row['id'], ['listed_at' => gmdate('Y-m-d H:i:s.v')]);
+                    $row['listed_at'] = gmdate('Y-m-d H:i:s.v');
+                }
+                if ($left !== null && (string) ($row['left_at'] ?? '') === '') {
+                    $this->transfers->updateDevice((int) $row['id'], ['left_at' => gmdate('Y-m-d H:i:s.v')]);
+                    $row['left_at'] = gmdate('Y-m-d H:i:s.v');
+                }
 
                 switch ($decision['action']) {
                     case 'detected':
@@ -816,17 +1091,68 @@ final class ZigbeePackTransferService
                         ]);
                         break;
                     case 'verify':
+                    case 'verify_live':
                         $this->transfers->updateDevice((int) $row['id'], [
-                            'verify_state' => 'VERIFIED',
+                            'verify_state' => 'VERIFIED_LIVE',
                             'verified_at' => gmdate('Y-m-d H:i:s.v'),
+                            'live_at' => (string) ($row['live_at'] ?? '') !== ''
+                                ? $row['live_at'] : gmdate('Y-m-d H:i:s.v'),
                             'phase' => ZigbeePackTransferEnginePlanner::D_VERIFIED,
+                            'error_code' => null,
+                            'error_message' => null,
                         ]);
                         $this->event($transfer->id, [
                             'device_id' => $deviceId,
                             'phase' => ZigbeePackTransferEnginePlanner::D_VERIFIED,
                             'level' => 'ok',
                             'code' => 'device_verified',
-                            'message' => 'la antena nueva ya recibe datos del dispositivo',
+                            'message' => 'la antena nueva lo lista y ya recibe datos reales del dispositivo',
+                        ]);
+                        break;
+                    case 'listed':
+                        $this->transfers->updateDevice((int) $row['id'], [
+                            'verify_state' => 'LISTED',
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                        ]);
+                        $this->event($transfer->id, [
+                            'device_id' => $deviceId,
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                            'level' => 'info',
+                            'code' => 'device_listed',
+                            'message' => 'la antena nueva lo lista y está entrevistado; falta tráfico real',
+                        ]);
+                        break;
+                    case 'await_physical':
+                        $this->transfers->updateDevice((int) $row['id'], [
+                            'verify_state' => 'AWAITING_PHYSICAL',
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                            'error_code' => null,
+                            'error_message' => null,
+                        ]);
+                        $this->eventOnce($transfer->id, 'await_physical:' . $deviceId, [
+                            'device_id' => $deviceId,
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                            'level' => 'warn',
+                            'code' => 'awaiting_physical_proof',
+                            'message' => 'abre y cierra el sensor para confirmar que sigue emparejado',
+                        ]);
+                        break;
+                    case 'lost':
+                        $this->transfers->updateDevice((int) $row['id'], [
+                            'verify_state' => 'LOST',
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                            'left_at' => (string) ($row['left_at'] ?? '') !== ''
+                                ? $row['left_at'] : gmdate('Y-m-d H:i:s.v'),
+                            'error_code' => 'device_lost',
+                            'error_message' => 'salió de la red después de vincularse',
+                        ]);
+                        $this->event($transfer->id, [
+                            'device_id' => $deviceId,
+                            'phase' => ZigbeePackTransferEnginePlanner::D_ADOPTED,
+                            'level' => 'error',
+                            'code' => 'device_lost',
+                            'message' => 'el dispositivo salió de la red después de vincularse',
+                            'data' => ['ieee' => $ieee, 'left_at' => $left],
                         ]);
                         break;
                     case 'unverified':
@@ -933,11 +1259,22 @@ final class ZigbeePackTransferService
             }
 
             // 6) Decisión global.
+            $lastAdoptedTs = 0;
+            foreach ($transfer->devices as $row) {
+                if (in_array(strtoupper((string) $row['status']), ['ADOPTED', 'SKIPPED'], true)
+                    && (string) ($row['adopted_at'] ?? '') !== ''
+                ) {
+                    $lastAdoptedTs = max($lastAdoptedTs, (int) (strtotime((string) $row['adopted_at'] . ' UTC') ?: 0));
+                }
+            }
+            $graceExpired = $lastAdoptedTs > 0 && (time() - $lastAdoptedTs) > self::VERIFY_GRACE_SECONDS;
+
             $decision = ZigbeePackTransferEnginePlanner::decideTransfer($transfer->devices, [
                 'window_expired' => $windowExpired,
                 'force_close' => $closeRequested,
                 'cleanup_pending' => $cleanupPending,
                 'window_close_pending' => $closePending,
+                'verify_grace_expired' => $graceExpired,
             ]);
 
             $this->transfers->update($transfer->id, [
@@ -945,7 +1282,7 @@ final class ZigbeePackTransferService
                 'adopted_count' => $decision['adopted'] + $decision['skipped'],
             ]);
 
-            if ($decision['status'] === 'COMPLETED' || $decision['status'] === 'PARTIAL') {
+            if (in_array($decision['status'], ['COMPLETED', 'PARTIAL', 'PENDING_VERIFICATION', 'DEGRADED'], true)) {
                 $this->finalize($transfer->id, $decision['status'], $target, $decision);
             }
 
@@ -1121,6 +1458,21 @@ final class ZigbeePackTransferService
             ];
         }
 
+        // F153: el `ok` del request no demuestra nada. Se relee la antena de
+        // origen y solo se da por limpio si el IEEE ya no está en su lista.
+        $stillListed = null;
+        try {
+            $stillListed = false;
+            foreach ($this->bridge->devices($source) as $entry) {
+                if (strtolower((string) ($entry['ieee_address'] ?? '')) === $ieee) {
+                    $stillListed = true;
+                    break;
+                }
+            }
+        } catch (Throwable) {
+            $stillListed = null;
+        }
+
         if ($oldFriendly !== '') {
             try {
                 DeviceMapFile::removeMany($this->mapPath($source), [
@@ -1132,13 +1484,36 @@ final class ZigbeePackTransferService
             }
         }
 
+        if ($stillListed === true) {
+            return [
+                'state' => 'UNCONFIRMED',
+                'error' => 'la antena de origen todavía lista el dispositivo',
+                'changed' => true,
+                'message' => 'no se pudo confirmar la retirada: la antena anterior aún lo lista',
+            ];
+        }
+        if ($stillListed === null) {
+            return [
+                'state' => 'UNCONFIRMED',
+                'error' => 'no se pudo releer la antena de origen',
+                'changed' => true,
+                'message' => 'retirada sin confirmar: no se pudo releer la antena anterior',
+            ];
+        }
+        if (!$removed) {
+            return [
+                'state' => 'UNCONFIRMED',
+                'error' => 'device/remove no confirmado por la antena de origen',
+                'changed' => true,
+                'message' => 'la antena anterior ya no lo lista, pero no confirmó la retirada',
+            ];
+        }
+
         return [
             'state' => 'DONE',
-            'error' => $removed ? null : 'device/remove no confirmado por la antena de origen',
+            'error' => null,
             'changed' => true,
-            'message' => $removed
-                ? 'retirado de la antena anterior'
-                : 'mapa limpiado; la antena anterior no confirmó la retirada',
+            'message' => 'retirado de la antena anterior (confirmado)',
         ];
     }
 
@@ -1153,6 +1528,11 @@ final class ZigbeePackTransferService
         if ($transfer === null) {
             return;
         }
+        $recheckAt = null;
+        if (in_array($status, ['PENDING_VERIFICATION', 'COMPLETED', 'DEGRADED'], true)) {
+            $delay = self::RECHECK_DELAYS[min(max(0, $transfer->recheckCount), count(self::RECHECK_DELAYS) - 1)] ?? 60;
+            $recheckAt = gmdate('Y-m-d H:i:s.v', time() + $delay);
+        }
         if ($transfer->status !== $status) {
             $this->transfers->update($transferId, [
                 'status' => $status,
@@ -1160,15 +1540,24 @@ final class ZigbeePackTransferService
                 'finished_at' => gmdate('Y-m-d H:i:s.v'),
                 'window_closed' => 1,
                 'phase' => ZigbeePackTransferEnginePlanner::PHASE_DONE,
+                'recheck_at' => $recheckAt,
             ]);
+        } elseif ($recheckAt !== null) {
+            $this->transfers->update($transferId, ['recheck_at' => $recheckAt]);
         }
 
         if ($status === 'COMPLETED') {
             $this->setPackAntenna($transfer->packId, $target->id);
         } else {
             $this->pdo->prepare(
-                "UPDATE device_packs SET pending_antenna_id = :a, antenna_state = 'PARTIAL' WHERE id = :id"
-            )->execute([':a' => $target->id, ':id' => $transfer->packId]);
+                "UPDATE device_packs
+                    SET pending_antenna_id = :a, antenna_state = :s
+                  WHERE id = :id"
+            )->execute([
+                ':a' => $target->id,
+                ':s' => $status === 'DEGRADED' ? 'DEGRADED' : 'PARTIAL',
+                ':id' => $transfer->packId,
+            ]);
         }
 
         $fresh = $this->transfers->findById($transferId) ?? $transfer;
@@ -1177,13 +1566,28 @@ final class ZigbeePackTransferService
             'result_json' => json_encode($summary, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
+        $level = match ($status) {
+            'COMPLETED' => 'ok',
+            'PENDING_VERIFICATION' => 'warn',
+            'DEGRADED' => 'error',
+            default => 'warn',
+        };
+        $message = match ($status) {
+            'COMPLETED' => 'pack vinculado a la antena nueva y verificado con datos reales',
+            'PENDING_VERIFICATION' => 'vinculado, pendiente de confirmar con datos reales',
+            'DEGRADED' => 'algún dispositivo dejó de estar en la antena después de vincularlo',
+            default => $summary['failed'] . ' dispositivo(s) no se vincularon',
+        };
         $this->event($transferId, [
             'phase' => ZigbeePackTransferEnginePlanner::PHASE_DONE,
-            'level' => $status === 'COMPLETED' ? 'ok' : 'warn',
-            'code' => $status === 'COMPLETED' ? 'transfer_completed' : 'transfer_partial',
-            'message' => $status === 'COMPLETED'
-                ? 'pack vinculado a la antena nueva'
-                : $summary['failed'] . ' dispositivo(s) no se vincularon',
+            'level' => $level,
+            'code' => match ($status) {
+                'COMPLETED' => 'transfer_completed',
+                'PENDING_VERIFICATION' => 'transfer_pending_verification',
+                'DEGRADED' => 'transfer_degraded',
+                default => 'transfer_partial',
+            },
+            'message' => $message,
         ]);
     }
 
@@ -1201,6 +1605,9 @@ final class ZigbeePackTransferService
         $unverified = 0;
         $cleanupDone = 0;
         $cleanupPending = 0;
+        $cleanupUnconfirmed = 0;
+        $lost = 0;
+        $awaiting = 0;
         foreach ($transfer->devices as $row) {
             $rowStatus = strtoupper((string) $row['status']);
             if ($rowStatus === 'ADOPTED') {
@@ -1210,12 +1617,20 @@ final class ZigbeePackTransferService
             } elseif (in_array($rowStatus, ['FAILED', 'NOT_SEEN'], true)) {
                 $failed++;
             }
-            if (strtoupper((string) ($row['verify_state'] ?? '')) === 'UNVERIFIED') {
+            $verifyState = strtoupper((string) ($row['verify_state'] ?? ''));
+            if ($verifyState === 'UNVERIFIED') {
                 $unverified++;
+            } elseif ($verifyState === 'LOST') {
+                $lost++;
+            } elseif ($verifyState === 'AWAITING_PHYSICAL') {
+                $awaiting++;
             }
             $cleanup = strtoupper((string) ($row['source_cleanup_state'] ?? 'PENDING'));
             if ($cleanup === 'DONE') {
                 $cleanupDone++;
+            } elseif ($cleanup === 'UNCONFIRMED') {
+                // F153: no se puede decir "origen limpio" sin confirmación.
+                $cleanupUnconfirmed++;
             } elseif (in_array($cleanup, ['PENDING', 'DEFERRED', 'FAILED'], true)
                 && $rowStatus !== 'FAILED' && $rowStatus !== 'NOT_SEEN'
             ) {
@@ -1229,6 +1644,9 @@ final class ZigbeePackTransferService
                 'status' => $rowStatus,
                 'phase' => (string) ($row['phase'] ?? ''),
                 'verify_state' => (string) ($row['verify_state'] ?? ''),
+                'listed_at' => $row['listed_at'] ?? null,
+                'live_at' => $row['live_at'] ?? null,
+                'left_at' => $row['left_at'] ?? null,
                 'source_cleanup_state' => $cleanup,
                 'error_code' => $row['error_code'] ?? null,
                 'error_message' => $row['error_message'] ?? null,
@@ -1242,9 +1660,15 @@ final class ZigbeePackTransferService
             'skipped' => $skipped,
             'failed' => $failed,
             'unverified' => $unverified,
+            'lost' => $lost,
+            'awaiting_physical' => $awaiting,
             'window_closed' => $transfer->windowClosed,
             'window_closed_confirmed_at' => $transfer->windowClosedConfirmedAt,
-            'source_cleanup' => ['done' => $cleanupDone, 'pending' => $cleanupPending],
+            'source_cleanup' => [
+                'done' => $cleanupDone,
+                'pending' => $cleanupPending,
+                'unconfirmed' => $cleanupUnconfirmed,
+            ],
             'from_antenna_id' => $transfer->fromAntennaId,
             'to_antenna_id' => $target->id,
             'to_antenna_name' => $target->externalName,
@@ -1282,16 +1706,17 @@ final class ZigbeePackTransferService
     }
 
     /**
-     * ¿Hay evidencia de que el dispositivo ya habla con la antena nueva?
+     * F153: ¿ha enviado el dispositivo datos reales después de adoptarlo?
+     *
+     * Antes bastaba con que apareciera un `device_joined`/`announce` en el log
+     * del bridge (…) y eso daba por verificado un sensor que 12 s después había
+     * salido de la red. Ahora solo cuenta `devices.last_seen_at`, que únicamente
+     * se actualiza con tráfico de datos del propio dispositivo.
      *
      * @param array<string,mixed> $row
-     * @param array<string,string> $joined ieee => instante (ms) de unión/entrevista
      */
-    private function deviceSeenSince(int $deviceId, array $row, array $joined, string $ieee): bool
+    private function deviceLiveSince(int $deviceId, array $row): bool
     {
-        if (isset($joined[$ieee])) {
-            return true;
-        }
         $adoptedAt = (string) ($row['adopted_at'] ?? '');
         if ($adoptedAt === '') {
             return false;
@@ -1312,49 +1737,51 @@ final class ZigbeePackTransferService
      */
     private function bridgeEventsSince(ZigbeeAntenna $target, ZigbeePackTransfer $transfer): array
     {
-        $path = ZigbeeAntennaConnectivityService::eventsFileFor($target->ingressStatusFile);
+        return ZigbeeBridgeEvents::joins($this->bridgeEventsPath($target), $this->windowSinceMs($transfer));
+    }
+
+    /**
+     * F153: salidas de red vistas en la antena desde que empezó la ventana.
+     *
+     * @return array<string,array{ms:int,at:string}>
+     */
+    private function bridgeLeavesSince(ZigbeeAntenna $target, ZigbeePackTransfer $transfer): array
+    {
+        return ZigbeeBridgeEvents::leaves($this->bridgeEventsPath($target), $this->windowSinceMs($transfer));
+    }
+
+    private function bridgeEventsPath(ZigbeeAntenna $antenna): string
+    {
+        $path = ZigbeeAntennaConnectivityService::eventsFileFor($antenna->ingressStatusFile);
         if ($path === '') {
-            return [];
+            return '';
         }
-        $absolute = $path[0] === '/' ? $path : $this->apiDir . '/' . ltrim($path, '/');
-        if (!is_file($absolute)) {
-            return [];
-        }
-        $since = $transfer->windowOpenedAt !== null
+        return $path[0] === '/' ? $path : $this->apiDir . '/' . ltrim($path, '/');
+    }
+
+    private function windowSinceMs(ZigbeePackTransfer $transfer): int
+    {
+        return $transfer->windowOpenedAt !== null
             ? (int) (strtotime($transfer->windowOpenedAt . ' UTC') ?: 0) * 1000
             : 0;
-        $raw = @file_get_contents($absolute);
-        if (!is_string($raw) || $raw === '') {
-            return [];
+    }
+
+    /**
+     * F153: ¿hay constancia de que el dispositivo salió de la red después de
+     * adoptarlo? Devuelve el instante de la salida o null.
+     *
+     * @param array<string,array{ms:int,at:string}> $leaves
+     */
+    private function deviceLeftSince(string $ieee, array $leaves, int $adoptedTs): ?string
+    {
+        $leave = $leaves[$ieee] ?? null;
+        if ($leave === null) {
+            return null;
         }
-        $out = [];
-        foreach (explode("\n", $raw) as $line) {
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-            $decoded = json_decode($line, true);
-            if (!is_array($decoded)) {
-                continue;
-            }
-            $ms = (int) ($decoded['ms'] ?? 0);
-            if ($ms < $since) {
-                continue;
-            }
-            $type = (string) ($decoded['type'] ?? '');
-            $ieee = strtolower((string) ($decoded['ieee'] ?? ''));
-            if ($ieee === '') {
-                continue;
-            }
-            $status = strtolower((string) ($decoded['status'] ?? ''));
-            if ($type === 'device_joined'
-                || ($type === 'device_interview' && in_array($status, ['successful', 'started'], true))
-                || $type === 'device_announce'
-            ) {
-                $out[$ieee] = (string) ($decoded['at'] ?? '');
-            }
+        if ($adoptedTs > 0 && (int) floor($leave['ms'] / 1000) < $adoptedTs) {
+            return null;
         }
-        return $out;
+        return (string) $leave['at'];
     }
 
     private function event(int $transferId, array $fields): void
@@ -1784,8 +2211,13 @@ final class ZigbeePackTransferService
             'pending' => 0,
             'failed' => 0,
             'verified' => 0,
+            'verified_live' => 0,
+            'listed' => 0,
+            'awaiting_physical' => 0,
+            'lost' => 0,
             'unverified' => 0,
             'cleanup_pending' => 0,
+            'cleanup_unconfirmed' => 0,
         ];
         foreach ($transfer->devices as $row) {
             $status = (string) $row['status'];
@@ -1799,12 +2231,24 @@ final class ZigbeePackTransferService
                 $counts['pending']++;
             }
             $verify = strtoupper((string) ($row['verify_state'] ?? ''));
-            if ($verify === 'VERIFIED') {
+            if ($verify === 'VERIFIED_LIVE') {
+                $counts['verified_live']++;
                 $counts['verified']++;
+            } elseif ($verify === 'VERIFIED') {
+                $counts['verified']++;
+            } elseif ($verify === 'LISTED') {
+                $counts['listed']++;
+            } elseif ($verify === 'AWAITING_PHYSICAL') {
+                $counts['awaiting_physical']++;
+            } elseif ($verify === 'LOST') {
+                $counts['lost']++;
             } elseif ($verify === 'UNVERIFIED') {
                 $counts['unverified']++;
             }
             $cleanup = strtoupper((string) ($row['source_cleanup_state'] ?? 'PENDING'));
+            if ($cleanup === 'UNCONFIRMED') {
+                $counts['cleanup_unconfirmed']++;
+            }
             if (in_array($cleanup, ['PENDING', 'DEFERRED', 'FAILED'], true)
                 && in_array($status, ['ADOPTED', 'SKIPPED'], true)
             ) {
@@ -1822,11 +2266,12 @@ final class ZigbeePackTransferService
             'pairing_instructions' => self::pairingInstructions(),
             'events' => $this->transfers->listEvents($transfer->id, 200),
             'actions' => [
-                'can_retry' => in_array($transfer->status, ['PARTIAL', 'FAILED'], true)
-                    && ($counts['pending'] + $counts['failed']) > 0,
+                'can_retry' => in_array($transfer->status, ['PARTIAL', 'FAILED', 'DEGRADED'], true)
+                    && ($counts['pending'] + $counts['failed'] + $counts['lost']) > 0,
                 'can_cancel' => $transfer->status === 'IN_PROGRESS' && $counts['adopted'] + $counts['skipped'] === 0,
                 'can_finish' => $transfer->status === 'IN_PROGRESS',
-                'can_view_report' => $transfer->status === 'COMPLETED' || $transfer->status === 'PARTIAL',
+                'can_recheck' => in_array($transfer->status, ['COMPLETED', 'DEGRADED', 'PENDING_VERIFICATION'], true),
+                'can_view_report' => in_array($transfer->status, ['COMPLETED', 'PARTIAL', 'DEGRADED', 'PENDING_VERIFICATION'], true),
             ],
         ];
     }

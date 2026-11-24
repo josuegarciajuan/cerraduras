@@ -18303,3 +18303,33 @@ elimina los vínculos no `manual` que ya no corresponden. Devuelve
 ### CLI
 
 `php api/bin/camera-slots-migrate.php [--apply] [--rollback=<lote>] [--layout=viavalentia]`.
+
+### Fase 153 — Coherencia y verificación real
+
+`GET /api/v1/zigbee/antennas/consistency[?probe=1]` (scope `rooms:read`)
+devuelve `{antennas:[{antenna,reachable,error,ok,checked_at,cached,counts,warnings,devices[]}]}`.
+Cada dispositivo trae `state` (`OK`, `MISSING_IN_ANTENNA`, `LEFT_NETWORK`,
+`INTERVIEW_INCOMPLETE`, `UNSUPPORTED`, `SILENT`, `EXTRA_IN_ANTENNA`,
+`UNKNOWN`), `in_antenna`, `interview_completed`, `supported`,
+`last_seen_age_seconds` y `left_at`. Sin `probe` se sirve la caché de 60 s.
+
+`GET /api/v1/zigbee/antennas/{id}/consistency` devuelve el mismo objeto para una
+antena.
+
+`POST /api/v1/zigbee/transfers/{id}/recheck` (scope `zigbee:write`) fuerza la
+reverificación y devuelve el estado de la transferencia.
+
+`POST /api/v1/device-packs/{id}/antenna-preview` añade
+`requires_recent_confirmation` y `recent_transfer{id,status,finished_at,age_seconds}`.
+`POST /api/v1/device-packs/{id}/antenna-transfer` acepta
+`confirm_recent: bool`; sin él, una transferencia del mismo pack en menos de
+300 s responde `409 recent_transfer` con `error.details.recent_transfer`.
+
+Estados nuevos de la transferencia: `PENDING_VERIFICATION` y `DEGRADED`. Campos
+aditivos por dispositivo en el estado: `listed_at`, `live_at`, `left_at`,
+`verify_state` ampliado y `source_cleanup_state=UNCONFIRMED`.
+`summary` añade `verified_live`, `listed`, `awaiting_physical`, `lost` y
+`cleanup_unconfirmed`. `health/deep` añade `checks.zigbee.consistency`.
+
+CLI: `php api/bin/zigbee-consistency.php [--probe] [--antenna=<code>] [--refresh] [--json]`
+(salida 0 coherente, 3 incoherente).

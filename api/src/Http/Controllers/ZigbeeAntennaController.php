@@ -224,9 +224,31 @@ final class ZigbeeAntennaController
         return Response::json(200, ['ok' => true, 'seconds' => $seconds, 'raw' => $res['raw']]);
     }
 
-    public function devices(Request $request): Response
+    /**
+     * F153: coherencia entre la BD y lo que la antena lista de verdad.
+     *
+     * ?probe=1 fuerza una lectura del broker; sin él se devuelve la última
+     * lectura hecha por el worker (caché de 60 s), para no abrir un proceso
+     * Node por cada refresco del panel.
+     */
+    public function consistency(Request $request): Response
     {
-        $id = (int) $request->routeParam('id');
+        $service = new \App\Domain\Zigbee\ZigbeeAntennaConsistency($this->pdo);
+        $probe = in_array(strtolower((string) $request->query('probe', '0')), ['1', 'true', 'yes'], true);
+        $id = $request->routeParam('id');
+        if ($id !== null && $id !== '') {
+            $antenna = $this->antennas->findById((int) $id);
+            if ($antenna === null) {
+                throw new ApiException(404, 'not_found', 'Antena no encontrada');
+            }
+            $payload = $probe ? $service->forAntenna($antenna) : $service->cachedForAntenna($antenna);
+            return Response::json(200, $payload);
+        }
+        return Response::json(200, $service->all(['cache' => !$probe]));
+    }
+
+    public function devices(Request $request): Response
+    {        $id = (int) $request->routeParam('id');
         $antenna = $this->antennas->findById($id);
         if ($antenna === null) {
             throw new ApiException(404, 'not_found', 'Antena no encontrada');
