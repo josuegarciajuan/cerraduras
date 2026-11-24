@@ -28451,3 +28451,47 @@ local no recibe `api`, por lo que no puede emitir red.
 
 Sin migraciones, sin endpoints nuevos, sin cambios en cerradura/QR/ocupación/luz, sin
 Tuya, sin pollers de sistema y sin abrir puertos.
+
+# Fase 149.2 — Mejoras de uso del plano
+
+Todo ocurre en el cliente 3D (`api/public/assets/viavalentia/`). Sin migración, sin
+endpoints, sin datos nuevos.
+
+- **Habitación (`scene/room-lantern.js`).** El volumen pasa a un vidrio tintado más
+  opaco (0,55–0,75 según estado) y gana una arista `EdgesGeometry` con color por estado
+  (azul tinta apagada, ámbar encendida, gris sin datos, gris claro sin dispositivos).
+  El abanico de luz, el anillo y la chincheta no cambian. El volumen, el abanico y el
+  anillo llevan `userData.pick` de tipo `room`.
+- **Cámara (`scene/camera-dome.js`).** El cono se coloca con la base a `coneLen` en el
+  sentido de `directionOf()` y la punta en el domo: `quaternion.setFromUnitVectors(
+  (0,1,0), -dir)`. Color azul corporativo con opacidad 0,34, arista propia y
+  `userData.pick` de tipo `camera`. La esfera de clic crece a 0,62 m. La etiqueta
+  `CH nn` se marca `data-vv-camera`, con `pointer-events:auto`, `role="button"`,
+  `tabindex` y `aria-label`; Enter y Espacio disparan su propio `click`.
+- **Rótulo de habitación (`scene/building.js`).** Se marca `data-vv-room` y
+  `data-vv-floor` con la misma semántica de botón. No se añade ninguna capa DOM nueva:
+  se reutiliza la del `CSS2DRenderer`.
+- **Picking (`scene/picking.js`).** `pickMeta()` resuelve `camera` y ahora también
+  `room`; el nombre del volumen es `room-shell-<code>` (el grupo conserva `room-<code>`).
+- **Interacción (`ui/interaction.js`).** `openRoom(hit, event, visual)` abre ficha y
+  menú; `openSheet()` sin `roomId` pinta la ficha vacía y no toca la API; `openMenu()`
+  acota el arco al viewport y propaga `visual.unassigned`. `run('info')` resalta la
+  ficha abierta (`sheet.focus()`) en lugar de recargarla.
+- **Ficha (`ui/sheet.js`).** `renderUnassigned()` pinta código, planta, posición, filas
+  «—», nota «Hueco sin habitación asignada» y acciones desactivadas; `focus()`/`isOpen()`
+  apoyan el resalte.
+- **Acciones (`ui/commands.js`).** `actionsFor()` acepta `visual.unassigned` y desactiva
+  las cuatro acciones con el motivo «Hueco sin habitación asignada».
+- **Ascensor (`ui/elevator.js`).** Cabina, display y botonera rotulan `String(floor)`:
+  la planta baja es «2».
+- **Encuadre (`model/rig-policy.js`, `scene/rig.js`, `scene/renderer.js`).** Nueva
+  `fitDistance(dims, aspect)` (esfera de la planta / seno del semiángulo menor × 0,82)
+  acotada a `[12, 54]`; `overview(dims, aspect)` la usa y `rig.overview()` recibe el
+  aspecto real del visor. `minDistance` 12, `focusDistance` 18 y
+  `overviewDistance` 34 como respaldo sin aspecto.
+- **Estilos (`viavalentia.css`).** `.vv-label--interactive` (cursor, foco, hover sin
+  `transform` porque el `CSS2DRenderer` lo escribe en línea), `.vv-sheet__note`,
+  `.vv-sheet--focus`, cabecera de 78 px y panel Explorar de 312 px en escritorio; en
+  ≤900 px la escena va sin margen ni radio y la cabecera queda en 60 px (54 px en ≤560).
+- **Verificación.** Fase 20 de `api/bin/verify-f149.sh` y suite
+  `tools/map3d-e2e/plan-interaction.spec.js`.

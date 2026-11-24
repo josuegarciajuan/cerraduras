@@ -12514,3 +12514,27 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 ## Fase 19 — Cierre
 - [x] TSK-F149.1-35: unidades nuevas (floor/camera/demo/rig) y E2E nuevas. → RF-599
 - [x] TSK-F149.1-36: verificación `--all`, regresión global y publicación. → RF-599
+
+# Fase 149.2 — Mejoras de uso del plano
+
+## Volumen de habitación y picking
+- [x] TSK-F149.2-01: vidrio tintado más opaco y arista por estado en `room-lantern.js`. → RF-600
+- [x] TSK-F149.2-02: volumen, abanico y anillo con `pick` de tipo `room`; `picking.js` resuelve habitaciones por metadatos. → RF-604
+
+## Cámaras
+- [x] TSK-F149.2-03: cono con la base en el sentido de la mirada, más opaco y con arista. → RF-601, RF-602
+- [x] TSK-F149.2-04: cono y esfera de clic seleccionables; etiqueta `CH nn` con delegación de clic y teclado. → RF-602, RF-607
+
+## Selección de habitación
+- [x] TSK-F149.2-05: rótulo del número con `data-vv-room`, `role=button` y teclado. → RF-604, RF-607
+- [x] TSK-F149.2-06: `interaction.openRoom()` abre ficha y menú; el arco se acota al viewport. → RF-604
+- [x] TSK-F149.2-07: hueco sin asignar con `renderUnassigned()`, sin API y sin error. → RF-605
+- [x] TSK-F149.2-08: `actionsFor()` con `unassigned` y «Info» que resalta la ficha abierta. → RF-605, RF-606
+
+## Ascensor, encuadre y responsive
+- [x] TSK-F149.2-09: cabina, display y botonera rotulan 2/3/4. → RF-603
+- [x] TSK-F149.2-10: `fitDistance(dims, aspect)`, `rig.overview(aspect)` y zoom mínimo 12. → RF-608
+- [x] TSK-F149.2-11: estilos de escritorio y móvil a sangre con cabecera compacta. → RF-608, RF-609
+
+## Verificación y publicación
+- [x] TSK-F149.2-12: units de interacción/encuadre, suite Playwright `plan-interaction`, fase 20 del verificador, documentación y regresión. → RF-610, RF-611

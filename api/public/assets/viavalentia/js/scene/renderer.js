@@ -108,6 +108,7 @@ export function createViewport(container) {
     labelRenderer,
     requestRender,
     resize,
+    aspect: () => (Number(camera.aspect) > 0 ? Number(camera.aspect) : 1),
     stats: () => ({
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

@@ -41,7 +41,7 @@ export function buildCameraDome(camera, roomBySlot) {
   group.userData.camera = camera;
 
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: 0x30363d, roughness: 0.4, metalness: 0.3 })
   );
   dome.rotation.x = Math.PI;
@@ -49,9 +49,10 @@ export function buildCameraDome(camera, roomBySlot) {
   dome.userData.pick = { kind: 'camera', camera };
   group.add(dome);
 
-  // Zona de clic algo mayor que el domo. Material invisible pero raycastable.
+  // Zona de clic generosa: el domo es pequeño a distancia de plano general.
+  // Material invisible pero raycastable.
   const hitbox = new THREE.Mesh(
-    new THREE.SphereGeometry(0.34, 10, 8),
+    new THREE.SphereGeometry(0.62, 10, 8),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
   hitbox.name = 'camera-hit-' + camera.slot;
@@ -60,24 +61,46 @@ export function buildCameraDome(camera, roomBySlot) {
 
   const dir = directionOf(camera);
 
-  // Cono corto de orientación (2,5 m), no un frustum completo.
+  // Cono de orientación (2,5 m). La punta nace en el domo y la base ancha
+  // queda hacia donde mira la cámara (F149.2: antes estaba invertido).
   const coneLen = 2.5;
   const cone = new THREE.Mesh(
-    new THREE.ConeGeometry(0.55, coneLen, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.ConeGeometry(0.62, coneLen, 20, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x2f6fb8, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false })
   );
   cone.position.copy(dir.clone().multiplyScalar(coneLen / 2));
-  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().negate());
+  cone.name = 'camera-cone-' + camera.slot;
+  cone.userData.pick = { kind: 'camera', camera };
+  // Arista del cono: da volumen a un material translúcido muy claro.
+  cone.add(new THREE.LineSegments(
+    new THREE.EdgesGeometry(cone.geometry),
+    new THREE.LineBasicMaterial({ color: 0x1d4b86, transparent: true, opacity: 0.55 })
+  ));
   group.add(cone);
 
   // Etiqueta con el canal real (`CH 09`). Se escalona en vertical para que dos
-  // domos enfrentados (C1/C5, C2/C4) no se pisen en pantalla.
+  // domos enfrentados (C1/C5, C2/C4) no se pisen en pantalla. F149.2: la
+  // etiqueta es clicable (abre el directo) y accesible por teclado.
   const stagger = camera.slot === 'C1' || camera.slot === 'C3' || camera.slot === 'C4' ? 0.55 : 0.95;
-  const tag = label(camera.channelLabel || 'CH —', 'vv-label vv-label--camera'
+  const tag = label(camera.channelLabel || 'CH —', 'vv-label vv-label--camera vv-label--interactive'
     + (camera.assigned === false ? ' vv-label--unassigned' : ''));
   tag.position.set(dir.x * 0.32, stagger, dir.z * 0.32);
   tag.center.set(0.5, 0.5);
   tag.userData = { kind: 'camera-label', camera: camera.slot };
+  const tagEl = tag.element;
+  tagEl.dataset.vvCamera = camera.slot;
+  tagEl.style.pointerEvents = 'auto';
+  tagEl.style.cursor = 'pointer';
+  tagEl.setAttribute('role', 'button');
+  tagEl.setAttribute('tabindex', '0');
+  tagEl.setAttribute('aria-label', 'Abrir el directo de la cámara ' + (camera.channelLabel || camera.slot));
+  tagEl.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      tagEl.click();
+    }
+  });
   group.add(tag);
 
   // Marca en cada puerta cubierta.

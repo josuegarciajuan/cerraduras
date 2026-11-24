@@ -256,7 +256,7 @@ async function setFloor(nextFloor, options) {
   }
 
   const plan = state.floors.find((f) => f.floor === target);
-  if (plan && state.rig) state.rig.overview(plan.dimensions);
+  if (plan && state.rig) state.rig.overview(plan.dimensions, state.viewport ? state.viewport.aspect() : undefined);
   if (state.navUi) state.navUi.renderRoomsList();
   applyFilter(state.navUi ? state.navUi.filter() : '');
   updateStatus();
@@ -475,7 +475,7 @@ function build(floors, layout) {
   });
 
   const activePlan = floors.find((f) => f.floor === state.floor) || floors[0];
-  rig.overview(activePlan.dimensions);
+  rig.overview(activePlan.dimensions, viewport.aspect());
 
   state.transition = VVFloorTransition
     ? VVFloorTransition.createTransition({
@@ -545,6 +545,16 @@ function build(floors, layout) {
     readOnly: false,
     actionExecutor: state.demo.enabled ? state.demo.actions : null,
     roomIdFor,
+    // F149.2: planta y posición de un hueco de la plantilla (aunque no tenga sala).
+    floorFor: (code) => {
+      const found = (state.floors || []).find((f) => (f.rooms || []).some((r) => r.code === code));
+      return found ? found.floor : null;
+    },
+    slotFor: (code) => {
+      const found = (state.floors || []).map((f) => (f.rooms || []).find((r) => r.code === code)).find(Boolean);
+      return found ? found.slot : null;
+    },
+    focusSheet: () => { state.sheet && state.sheet.focus && state.sheet.focus(); },
     viewFor: (code) => state.views[code] || null,
     visualFor: (code) => state.visuals[code] || null,
     capabilitiesFor: (code) => {
@@ -580,21 +590,62 @@ function build(floors, layout) {
   state.sheet = sheet;
 
   state.picking = createPicking(viewport.camera, viewport.renderer.domElement, viewport.scene, {
-    onClick: (hit) => {
+    onClick: (hit, event) => {
       if (hit.kind === 'elevator') {
         state.elevator.open();
         return;
       }
       if (hit.kind === 'camera') {
-        interaction.openCamera(hit.camera || hit.slot, hit.channelLabel || null);
+        openCameraAt(hit.camera || hit.slot, hit.channelLabel || null);
         return;
       }
-      if (hit.kind === 'room') {
-        state.selected = hit.code;
-        interaction.setVisual(state.visuals[hit.code] || { noDevices: false });
-        interaction.openSheet(hit.code, roomIdFor(hit.code));
-      }
+      if (hit.kind === 'room') openRoomFromCode(hit.code, event);
     },
+  });
+
+  /**
+   * F149.2: selección de una habitación (volumen, número o puerta). Abre la
+   * ficha lateral y el menú en el punto pulsado; un hueco sin sala asignada
+   * abre la ficha vacía y el menú con todo desactivado.
+   */
+  function openRoomFromCode(code, event) {
+    if (!code) return;
+    const id = roomIdFor(code);
+    const visual = state.visuals[code] || { noDevices: true, unassigned: !id, light: {}, ring: { kind: 'none' }, monigote: {} };
+    state.selected = code;
+    interaction.setVisual(visual);
+    interaction.openRoom({ code }, event, visual);
+    viewport.requestRender();
+  }
+
+  /** Directo de cámara por slot (etiqueta `CH nn` clicable). */
+  function openCameraAt(cameraOrSlot, label) {
+    const cam = typeof cameraOrSlot === 'object' && cameraOrSlot
+      ? cameraOrSlot
+      : (state.camerasByFloor[state.floor] || []).find((c) => c.slot === cameraOrSlot);
+    if (!cam) {
+      interaction.showToast('Esta posición no tiene cámara asignada', 'warn');
+      return;
+    }
+    // El emergente informa por sí mismo si el canal no tiene cámara vinculada.
+    interaction.openCamera(cam, label || cam.channelLabel || null);
+  }
+
+  // Rótulos CSS2D: número de habitación y canal de cámara (delegación única).
+  document.addEventListener('click', (ev) => {
+    const target = ev.target && ev.target.closest ? ev.target : null;
+    if (!target) return;
+    const roomEl = target.closest('[data-vv-room]');
+    if (roomEl) {
+      ev.preventDefault();
+      openRoomFromCode(roomEl.dataset.vvRoom, ev);
+      return;
+    }
+    const camEl = target.closest('[data-vv-camera]');
+    if (camEl) {
+      ev.preventDefault();
+      openCameraAt(camEl.dataset.vvCamera);
+    }
   });
 
   // ── Navegación: panel Explorar, ascensor, teclado y enlaces ──────
@@ -683,6 +734,9 @@ function build(floors, layout) {
     interaction: () => state.interaction,
     openMenu: (code) => state.interaction && state.interaction.openMenu({ code }, null, state.visuals[code] || { noDevices: false }),
     openSheet: (code) => state.interaction && state.interaction.openSheet(code, roomIdFor(code)),
+    // F149.2: misma ruta que un clic real (ficha + menú), sin coordenadas.
+    openRoom: (code) => openRoomFromCode(code, null),
+    openCamera: (slot) => openCameraAt(slot),
     select: (code) => {
       const plan = floors.find((f) => String(f.floor) === String(code).substring(0, 1)) || activePlan;
       const room = plan.rooms.find((r) => r.code === code);

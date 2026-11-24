@@ -18152,3 +18152,55 @@ rectángulo real del canvas** (el escenario no ocupa toda la ventana).
 
 Endpoints, migraciones, esquemas de BD, nuevas variables de entorno de backend, cambios
 de gate o de `ufw`.
+
+# Fase 149.2 — Contratos de presentación e interacción del plano
+
+No hay cambios en la API HTTP, en la base de datos, en el gate ni en `ufw`. Los
+contratos nuevos son del cliente y se mantienen aditivos.
+
+## DOM (rótulos CSS2D)
+
+| Atributo | Elemento | Semántica |
+|---|---|---|
+| `data-vv-room="<code>"` | rótulo del número de habitación | abre ficha + menú de esa sala |
+| `data-vv-floor="<n>"` | rótulo del número de habitación | planta del hueco (informativo) |
+| `data-vv-camera="<slot>"` | rótulo `CH nn` | abre el directo de la cámara de ese slot |
+
+Los dos son `role="button"`, `tabindex="0"` y `aria-label` explícito; Enter y
+Espacio disparan el mismo `click`. La delegación es única en `main.js`
+(`document.addEventListener('click')`), para no duplicar manejadores por planta.
+
+## Escena 3D
+
+| Objeto | Nombre | `userData.pick` |
+|---|---|---|
+| volumen de habitación | `room-shell-<code>` | `{kind:'room', code, slot}` |
+| abanico/anillo | `room-fan-<code>`, `room-ring-<code>` | `{kind:'room', code, slot}` |
+| domo de cámara | `camera-<slot>` | `{kind:'camera', camera}` |
+| esfera de clic | `camera-hit-<slot>` | `{kind:'camera', camera}` (radio 0,62 m) |
+| cono de orientación | `camera-cone-<slot>` | `{kind:'camera', camera}` |
+
+`picking.js` devuelve `{kind:'room', code, slot}` o `{kind:'camera', camera,
+cameraId, channelLabel}`. La base ancha del cono queda en el sentido de
+`VVCameraMap.direction(camera)`.
+
+## API del cliente (`window.__vv`)
+
+- `openRoom(code)` — misma ruta que un clic real: ficha + menú. Un código sin
+  sala asignada produce ficha vacía y menú desactivado.
+- `openCamera(slot)` — abre el directo del slot de la planta activa.
+- `openSheet(code)` y `openMenu(code)` se conservan sin cambios de firma.
+
+`VVRigPolicy.fitDistance(dims, aspect)` y `overview(dims, aspect)` son aditivas:
+sin `aspect` se mantiene la distancia general de la política.
+
+## Acciones del menú
+
+`VVCommands.actionsFor(visual, opts)` acepta `visual.unassigned = true`: las cuatro
+acciones quedan `enabled:false` con `reason` «Hueco sin habitación asignada». Con la
+ficha ya abierta, `info` resalta la ficha y no vuelve a pedir estado a la API.
+
+## Verificación
+
+- Fase 20 de `api/bin/verify-f149.sh` (estática + units + E2E).
+- `tools/spec-trace-check.sh F149.2` debe dar `RESULT: PASS`.

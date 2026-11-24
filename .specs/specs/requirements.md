@@ -15327,3 +15327,40 @@ los contratos de backend (no hay endpoints ni migraciones nuevos).
   12–19 (spec, identidad, exploración/cámara, plantas/ascensor, cámaras/directo, demo,
   responsive y cierre) y se detiene en el primer fallo. La regresión global no debe
   introducir fallos nuevos.
+
+# Fase 149.2 — Mejoras de uso del plano (Vía Valentia)
+
+Petición del operador sobre `https://cerraduras.duckdns.org/viavalentia`. No hay
+cambios de datos ni de API: todo es presentación e interacción del cliente.
+
+- **RF-600. Habitaciones que resaltan.** El volumen de cada habitación tiene un relleno
+  más opaco y una arista oscura propia. Se distingue del fondo fotográfico, del yeso de
+  los muros y del suelo en los cinco estados: apagada, encendida, sin confirmar, sin
+  datos y sin dispositivos. El código de la habitación y el estado de luz no cambian.
+- **RF-601. Cono de cámara orientado.** La punta del cono nace en el domo y la base
+  ancha queda en el sentido de la mirada. La dirección de negocio no cambia: C3 sigue
+  apuntando al ascensor en las tres plantas.
+- **RF-602. Cono y etiqueta de cámara visibles y clicables.** El cono tiene opacidad
+  suficiente y arista propia; la zona de clic del domo es mayor; el cono y la etiqueta
+  `CH nn` abren el directo de la cámara de esa posición.
+- **RF-603. Ascensor numerado 2/3/4.** La cabina, el display y la botonera rotulan la
+  planta baja como «2»; no queda ningún «PB».
+- **RF-604. Un clic de habitación abre ficha y menú.** El volumen, el número y la puerta
+  abren a la vez la ficha lateral y el menú de acciones en el punto pulsado.
+- **RF-605. Hueco sin habitación asignada.** Un hueco de la plantilla sin sala asignada
+  abre la ficha con los datos vacíos («—») y el menú con todas las acciones
+  desactivadas y su motivo. No se llama a la API ni se muestra un error.
+- **RF-606. «Info» no duplica la ficha.** Con la ficha ya abierta, la acción «Info» la
+  resalta y no la recarga.
+- **RF-607. Rótulos accesibles.** El número de habitación y el canal de cámara son
+  botones (role, tabindex, `aria-label`) y responden a Enter y Espacio.
+- **RF-608. Plano más grande en escritorio.** El encuadre depende del aspecto del visor,
+  el panel Explorar y los márgenes se reducen y el zoom mínimo baja a 12. La distancia
+  de vista general es menor que la de F149.1 sin recortar la planta.
+- **RF-609. Plano casi a pantalla completa en móvil.** Cabecera compacta de una línea,
+  sin margen alrededor de la escena, que ocupa al menos el 88 % de la altura útil.
+- **RF-610. Sin regresiones.** Directo por `hotel_camera_id`, demo 320, editor de
+  posiciones, panel embebido y accesibilidad se mantienen. Sin Tuya, sin polling nuevo,
+  sin endpoints ni migraciones.
+- **RF-611. Verificación acumulativa.** `api/bin/verify-f149.sh` incorpora la fase 20
+  (estática, units y E2E F149.2) y la trazabilidad RF ⇄ TSK de F149.2 pasa.

@@ -159,12 +159,38 @@ Para comprobar que la demo no escribe:
 | Una cámara dice «sin vincular» | `php api/bin/viavalentia-seed.php --dry-run` y revisa `map_slot_assignments` (kind=CAMERA, `hotel_camera_id`). |
 | El directo no carga | `systemctl status cerraduras-cameras-live` y el alias go2rtc de la cámara. |
 | El ascensor no viaja | Consola del navegador: `window.__vv.floor`, `window.__vv.transition().isBusy()`. |
+| No se distingue una habitación | F149.2: el volumen lleva vidrio tintado y arista propia; si se ve plano, revisa caché del `.js`/`.css`. |
+| Un cono de cámara apunta al revés | F149.2: la base ancha debe quedar en el sentido de la mirada; comprueba `camera-cone-<slot>` en la escena. |
+| Un hueco no abre la ficha | Un hueco sin asignación abre ficha vacía y menú desactivado; si no, revisa `data-vv-room` en el rótulo. |
 
 ## Comprobaciones de cierre
 
 ```bash
 bash tools/spec-trace-check.sh F149
 bash tools/spec-trace-check.sh F149.1
-bash api/bin/verify-f149.sh --all        # fases 0..19
+bash tools/spec-trace-check.sh F149.2
+bash api/bin/verify-f149.sh --all        # fases 0..20
 bash api/bin/run-tests.sh                # regresión completa
+```
+
+## F149.2 — Mejoras de uso del plano
+
+- **Habitaciones:** volumen de vidrio tintado más opaco y arista oscura por estado. Se
+  distinguen del fondo, del yeso y del suelo.
+- **Cámaras:** el cono lleva la base ancha en el sentido de la mirada y la punta en el
+  domo; es más opaco, tiene arista y es clicable. La etiqueta `CH nn` también abre el
+  directo.
+- **Selección:** pulsar el volumen, el número o la puerta abre **ficha lateral y menú**
+  en el mismo clic. Un hueco sin sala asignada abre la ficha vacía y el menú con todas
+  las acciones desactivadas.
+- **Ascensor:** las plantas se rotulan 2, 3 y 4 (ya no hay «PB»).
+- **Tamaño:** el encuadre depende del aspecto del visor y el zoom mínimo baja a 12. En
+  móvil la escena va sin margen y la cabecera queda compacta (≥ 88 % de alto).
+
+Verificación:
+
+```bash
+bash tools/spec-trace-check.sh F149.2
+bash api/bin/verify-f149.sh --phase=20
+cd tools/map3d-e2e && ./node_modules/.bin/playwright test plan-interaction.spec.js
 ```

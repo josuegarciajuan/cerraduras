@@ -83,24 +83,42 @@
     var caps = visual.capabilities || {};
     var readOnly = options.readOnly === true;
     var noDevices = visual.noDevices === true;
+    // F149.2: hueco de la planta sin habitación asignada. Se abre el menú, pero
+    // todas las acciones quedan desactivadas con su motivo.
+    var unassigned = visual.unassigned === true;
+    var blocked = function (reason) { return unassigned ? reason : ''; };
     var list = [];
 
     list.push({
       id: 'unlock',
       label: 'Abrir',
       icon: '🔓',
-      enabled: !readOnly && !noDevices && caps.lock !== false,
-      reason: noDevices ? 'Sala sin dispositivos' : (readOnly ? 'Sin permiso para abrir' : ''),
+      enabled: !readOnly && !noDevices && !unassigned && caps.lock !== false,
+      reason: blocked('Hueco sin habitación asignada')
+        || (noDevices ? 'Sala sin dispositivos' : (readOnly ? 'Sin permiso para abrir' : '')),
     });
     list.push({
       id: 'light',
       label: 'Luz',
       icon: '💡',
-      enabled: !readOnly && !noDevices && caps.light !== false,
-      reason: noDevices ? 'Sala sin luz instalada' : (readOnly ? 'Sin permiso para cambiar la luz' : ''),
+      enabled: !readOnly && !noDevices && !unassigned && caps.light !== false,
+      reason: blocked('Hueco sin habitación asignada')
+        || (noDevices ? 'Sala sin luz instalada' : (readOnly ? 'Sin permiso para cambiar la luz' : '')),
     });
-    list.push({ id: 'info', label: 'Info', icon: 'ℹ️', enabled: true });
-    list.push({ id: 'occupations', label: 'Ocupaciones', icon: '👥', enabled: true });
+    list.push({
+      id: 'info',
+      label: 'Info',
+      icon: 'ℹ️',
+      enabled: !unassigned,
+      reason: blocked('Hueco sin habitación asignada'),
+    });
+    list.push({
+      id: 'occupations',
+      label: 'Ocupaciones',
+      icon: '👥',
+      enabled: !unassigned,
+      reason: blocked('Hueco sin habitación asignada'),
+    });
     return list;
   }
 

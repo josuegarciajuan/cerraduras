@@ -51,10 +51,53 @@ export function createInteraction(deps) {
   let currentVisual = null;
   let closeArc = null;
 
+  /** Hueco de la planta sin habitación asignada en el plano. */
+  function isUnassigned(code) {
+    const id = deps.roomIdFor ? deps.roomIdFor(code) : null;
+    return !id;
+  }
+
+  /** Visual de reserva para un hueco: todo desactivado, sin datos. */
+  function unassignedVisual() {
+    return { noDevices: true, unassigned: true, light: {}, ring: { kind: 'none' }, monigote: {} };
+  }
+
+  /** Posición del arco dentro del viewport (móvil incluido). */
+  function arcPoint(event) {
+    const margin = 12;
+    const halfW = Math.min(210, window.innerWidth / 2 - margin);
+    const halfH = Math.min(110, window.innerHeight / 2 - margin);
+    const cx = event ? event.clientX : window.innerWidth / 2;
+    const cy = event ? event.clientY : window.innerHeight / 2;
+    return {
+      x: Math.min(window.innerWidth - halfW, Math.max(halfW, cx)),
+      y: Math.min(window.innerHeight - halfH, Math.max(halfH, cy)),
+    };
+  }
+
+  /**
+   * F149.2: un clic sobre una habitación (volumen, número o puerta) abre a la
+   * vez la ficha lateral y el menú de acciones en el punto pulsado.
+   */
+  function openRoom(hit, event, visual) {
+    const code = hit && hit.code;
+    if (!code) return;
+    const roomId = deps.roomIdFor ? deps.roomIdFor(code) : null;
+    const v = visual || (deps.visualFor && deps.visualFor(code)) || (roomId ? null : unassignedVisual());
+    openSheet(code, roomId);
+    openMenu({ code }, event, v || unassignedVisual());
+  }
+
+  /** Resalta la ficha abierta (acción «Info» del menú). */
+  function focusSheet() {
+    if (sheet && typeof sheet.focus === 'function') sheet.focus();
+  }
+
   /** Menú en arco alrededor del punto pulsado. */
   function openMenu(hit, event, visual) {
     currentVisual = visual;
     closeArc && closeArc();
+    const unassigned = Boolean(visual.unassigned);
     const actions = commands.actionsFor({ noDevices: visual.noDevices, capabilities: {
       lock: visual.light || true, // placeholder; se ajusta abajo
     } }, { readOnly });
@@ -63,13 +106,13 @@ export function createInteraction(deps) {
     const caps = (deps.capabilitiesFor ? deps.capabilitiesFor(hit.code) : null) || { lock: true, light: true };
     const list = commands.actionsFor({
       noDevices: visual.noDevices,
+      unassigned: unassigned,
       capabilities: { lock: caps.lock !== false, light: caps.light !== false },
     }, { readOnly });
 
-    const x = event ? event.clientX : window.innerWidth / 2;
-    const y = event ? event.clientY : window.innerHeight / 2;
-    arc.style.left = x + 'px';
-    arc.style.top = y + 'px';
+    const point = arcPoint(event);
+    arc.style.left = point.x + 'px';
+    arc.style.top = point.y + 'px';
     arc.innerHTML = list.map((a) => `
       <button class="vv-arc__item${a.enabled ? '' : ' vv-arc__item--off'}"
               data-action="${a.id}"
@@ -193,6 +236,16 @@ export function createInteraction(deps) {
   }
 
   async function openSheet(code, roomId) {
+    // F149.2: un hueco sin habitación asignada abre la ficha vacía, sin API.
+    if (!roomId) {
+      sheet.renderUnassigned({
+        code,
+        floor: deps.floorFor ? deps.floorFor(code) : null,
+        slot: deps.slotFor ? deps.slotFor(code) : null,
+      });
+      onRoomAction('sheet', { code, roomId: null, unassigned: true });
+      return;
+    }
     sheet.renderLoading();
     // La vista agregada del plano ya trae planta, tipo, cámaras, reserva,
     // ocupación y último acceso: se usa como base y se completa con el estado
@@ -290,9 +343,15 @@ export function createInteraction(deps) {
         toggleLight(hit);
         break;
       case 'info':
-        openSheet(hit.code, deps.roomIdFor ? deps.roomIdFor(hit.code) : null);
+        // La ficha ya está abierta al pulsar la sala (F149.2): solo se resalta.
+        if (sheet && typeof sheet.isOpen === 'function' && sheet.isOpen()) focusSheet();
+        else openSheet(hit.code, deps.roomIdFor ? deps.roomIdFor(hit.code) : null);
         break;
       case 'occupations':
+        if (isUnassigned(hit.code)) {
+          showToast('Hueco sin habitación asignada', 'warn');
+          break;
+        }
         openOccupations(deps.roomIdFor ? deps.roomIdFor(hit.code) : null, hit.code);
         break;
       default:
@@ -336,12 +395,14 @@ export function createInteraction(deps) {
 
   return {
     openMenu,
+    openRoom,
     openSheet,
     openOccupations,
     openCamera,
     toggleLight,
     doUnlock,
     showToast,
+    focusSheet,
     setVisual: (v) => { currentVisual = v; },
     closeMenu: () => closeArc && closeArc(),
     toastEl,

@@ -67,6 +67,7 @@ export function createPicking(camera, domElement, scene, options) {
     const obj = hits[0].object;
 
     // F149.1: la cámara se resuelve por metadatos (canal + hotel_camera_id).
+    // F149.2: el volumen de la habitación también declara su código.
     const meta = pickMeta(obj);
     if (meta && meta.pick && meta.pick.kind === 'camera' && meta.pick.camera) {
       const cam = meta.pick.camera;
@@ -78,6 +79,9 @@ export function createPicking(camera, domElement, scene, options) {
         channelLabel: cam.channelLabel,
         object: meta.node,
       };
+    }
+    if (meta && meta.pick && meta.pick.kind === 'room' && meta.pick.code) {
+      return { kind: 'room', code: meta.pick.code, slot: meta.pick.slot || null, object: meta.node };
     }
 
     let node = obj;
