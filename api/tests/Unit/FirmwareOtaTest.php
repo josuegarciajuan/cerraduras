@@ -111,8 +111,8 @@ checkOta(hash('sha256', $iman) === hash('sha256', $imanCanonical),
     'copia canónica de ESP-imán sincronizada');
 
 // ── F100.1: endurecimiento del cliente OTA ───────────────────────────────
-checkOta(str_contains($iman, '"2.7-ota"') && str_contains($cerradura, '"2.9-ota"'),
-    'versiones 2.7-ota (IMAN) y 2.9-ota (CERRADURA)');
+checkOta(str_contains($iman, '"2.7-ota"') && str_contains($cerradura, '"2.9-ota-r2"'),
+    'versiones 2.7-ota (IMAN) y 2.9-ota-r2 (CERRADURA)');
 checkOta(str_contains($iman, 'code == 200 && isJsonResponse(resp)')
     && str_contains($cerradura, 'code == 200 && isJsonResponse(resp)'),
     'la confirmación solo limpia la operación con respuesta JSON de la API');
