@@ -39,16 +39,30 @@ final class ZigbeeAntennaNaming
         return rtrim($prefix, '/') . '/' . ltrim($friendly, '/');
     }
 
-    /** @return array<string,mixed> */
-    public static function mapEntry(string $ieee, string $kind): array
-    {
+    /**
+     * Entrada del mapa de una antena.
+     *
+     * F142/F147.1: un radar necesita el modelo para que el mapper traduzca los
+     * nombres del fabricante (`sensitivity` → `radar_sensitivity`). Sin
+     * `radar_model` el ingreso usa el modelo por defecto y descarta el reporte
+     * como `settings_missing`. Por eso el modelo del pack se escribe al adoptar
+     * en la antena destino.
+     *
+     * @return array<string,mixed>
+     */
+    public static function mapEntry(
+        string $ieee,
+        string $kind,
+        ?string $radarModel = null,
+        ?string $radarProfile = null
+    ): array {
         $entity = match (strtoupper($kind)) {
             'PROXIMITY' => ['contact', 'PROXIMITY', ['true' => 'OPEN', 'false' => 'CLOSED']],
             'PRESENCE' => ['presence', 'PRESENCE', ['true' => 'PRESENT', 'false' => 'ABSENT']],
             'SWITCH' => ['state', 'SWITCH', ['ON' => 'ON', 'OFF' => 'OFF']],
             default => throw new \InvalidArgumentException('kind no soportado: ' . $kind),
         };
-        return [
+        $entry = [
             'external_id' => strtolower($ieee),
             'entities' => [
                 $entity[0] => [
@@ -57,5 +71,14 @@ final class ZigbeeAntennaNaming
                 ],
             ],
         ];
+        $model = $radarModel !== null ? trim($radarModel) : '';
+        if (strtoupper($kind) === 'PRESENCE' && $model !== '') {
+            $entry['radar_model'] = $model;
+            $profile = $radarProfile !== null ? trim($radarProfile) : '';
+            if ($profile !== '') {
+                $entry['radar_profile'] = $profile;
+            }
+        }
+        return $entry;
     }
 }

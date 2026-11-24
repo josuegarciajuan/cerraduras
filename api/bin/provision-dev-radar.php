@@ -23,6 +23,7 @@ declare(strict_types=1);
 require __DIR__ . '/../src/Support/Autoload.php';
 
 use App\Domain\Devices\Device;
+use App\Domain\Zigbee\ZigbeeAntennaNaming;
 use App\Infrastructure\Db\PdoFactory;
 use App\Infrastructure\Zigbee\DeviceMapFile;
 use App\Support\Config;
@@ -107,15 +108,11 @@ $already = strtolower((string) $row['external_id']) === $ieee;
 $log('dispositivo ' . $deviceId . ' (' . $row['external_id'] . ') -> ' . $ieee . ($already ? ' [ya aplicado]' : ''));
 
 $topic = 'zigbee2mqtt/' . $friendly;
-$mapEntry = [
-    'external_id' => $ieee,
-    'entities' => [
-        'presence' => [
-            'sensor' => 'PRESENCE',
-            'values' => ['true' => 'PRESENT', 'false' => 'ABSENT'],
-        ],
-    ],
-];
+// F147.1: el mapa debe declarar el modelo del radar; sin `radar_model` el
+// mapper no traduce `sensitivity` y el reporte se descarta como
+// `settings_missing`.
+$radarModel = strtolower($model) !== '' ? strtolower($model) : null;
+$mapEntry = ZigbeeAntennaNaming::mapEntry($ieee, 'PRESENCE', $radarModel, $radarModel);
 $currentMap = DeviceMapFile::load($mapPath);
 $log('mapa ' . $mapPath . ': ' . (is_array($currentMap) && isset($currentMap['devices'][$topic]) ? 'entrada existente' : 'añadir ' . $topic));
 

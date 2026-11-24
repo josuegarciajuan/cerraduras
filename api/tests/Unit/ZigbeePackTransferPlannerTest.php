@@ -35,6 +35,15 @@ check('topic con prefijo', ZigbeeAntennaNaming::topic('h-zb-puerta', 'zigbee2mqt
 $entry = ZigbeeAntennaNaming::mapEntry('0xABC', 'PRESENCE');
 check('map entry external_id normalizado', $entry['external_id'] === '0xabc');
 check('map entry presence', $entry['entities']['presence']['values']['true'] === 'PRESENT');
+check('sin modelo no escribe radar_model', !array_key_exists('radar_model', $entry));
+
+$radarEntry = ZigbeeAntennaNaming::mapEntry('0xA4C1388A2B7269AF', 'PRESENCE', 'wz-m100', 'wz-m100');
+check('radar: escribe radar_model', ($radarEntry['radar_model'] ?? null) === 'wz-m100');
+check('radar: escribe radar_profile', ($radarEntry['radar_profile'] ?? null) === 'wz-m100');
+check('radar: external_id en minúsculas', $radarEntry['external_id'] === '0xa4c1388a2b7269af');
+check('radar: conserva presence', $radarEntry['entities']['presence']['values']['false'] === 'ABSENT');
+$doorEntry = ZigbeeAntennaNaming::mapEntry('0x983268FFFE99107B', 'PROXIMITY', 'wz-m100');
+check('puerta no escribe radar_model', !array_key_exists('radar_model', $doorEntry));
 
 $devices = [
     [
@@ -82,6 +91,23 @@ $byId = [];
 foreach ($plans as $p) {
     $byId[(int) $p['device_id']] = $p;
 }
+
+check('radar sin modelo en el plan → radar_model null', $byId[2]['radar_model'] === null);
+check('puerta sin modelo en el plan → radar_model null', $byId[1]['radar_model'] === null);
+
+$withModel = $devices;
+$withModel[1]['radar_model'] = 'wz-m100';
+$withModel[1]['radar_profile'] = 'wz-m100';
+$modelPlans = ZigbeePackTransferPlanner::plan('HOTEL1', 11, $withModel, $bridge, [], 'zigbee2mqtt');
+$modelRadar = null;
+foreach ($modelPlans as $p) {
+    if ((int) $p['device_id'] === 2) {
+        $modelRadar = $p;
+    }
+}
+check('el plan conserva el modelo del radar', ($modelRadar['radar_model'] ?? null) === 'wz-m100');
+check('el plan conserva el perfil del radar', ($modelRadar['radar_profile'] ?? null) === 'wz-m100');
+check('la puerta no lleva modelo de radar', (($modelPlans[0]['radar_model'] ?? null) === null));
 
 check('puerta detectada → adopt', $byId[1]['status'] === 'adopt');
 check('puerta renombra al nombre canónico', $byId[1]['desired_friendly'] === 'hotel1-zb-puerta');
