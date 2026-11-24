@@ -115,6 +115,12 @@
     if (!payload) return null;
     if (payload.scope) {
       var sc = payload.scope;
+      // F125.1.7: la evidencia DP9 manda. Sin `fresh` no hay distancia actual.
+      var evidence = sc.distance_evidence || payload.distance_evidence || null;
+      var evidenceDistance = evidence && evidence.fresh === true && evidence.distance_m != null
+        ? evidence.distance_m : null;
+      var evidenceAge = evidence && evidence.fresh === true && evidence.age_seconds != null
+        ? evidence.age_seconds : null;
       return {
         device: payload.device || {},
         settings: sc.settings || {},
@@ -126,8 +132,13 @@
         stale_seconds: sc.stale_seconds || 30,
         presence_decision: sc.presence_decision || payload.presence_decision || null,
         range_evaluation: sc.range_evaluation || payload.range_evaluation || null,
-        last_distance: sc.last_distance != null ? sc.last_distance : (payload.last_distance != null ? payload.last_distance : null),
-        last_distance_age_s: sc.last_distance_age_s != null ? sc.last_distance_age_s : (payload.last_distance_age_s != null ? payload.last_distance_age_s : null),
+        distance_evidence: evidence,
+        last_distance: evidence
+          ? evidenceDistance
+          : (sc.last_distance != null ? sc.last_distance : (payload.last_distance != null ? payload.last_distance : null)),
+        last_distance_age_s: evidence
+          ? evidenceAge
+          : (sc.last_distance_age_s != null ? sc.last_distance_age_s : (payload.last_distance_age_s != null ? payload.last_distance_age_s : null)),
         server_ts: sc.server_ts || payload.server_ts || null,
         pipeline: payload.pipeline || sc.pipeline || null,
         buffer: payload.buffer || sc.buffer || null
@@ -832,13 +843,50 @@
     if (fading && fadingOut) fadingOut.textContent = Number(fading.value).toFixed(1) + ' s';
   }
 
+  function parsedCaps() {
+    try {
+      return S.caps ? JSON.parse(S.caps) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** F125.1.7: el radar sólo admite la rejilla de su modelo (p. ej. 0,10 m). */
+  function snapToStep(value, step, base) {
+    var v = Number(value);
+    var s = Number(step);
+    var b = Number(base);
+    if (!isFinite(v)) return value;
+    if (!isFinite(s) || s <= 0) return v;
+    if (!isFinite(b)) b = 0;
+    var snapped = b + Math.round((v - b) / s) * s;
+    return Math.round(snapped * 1000) / 1000;
+  }
+
   function readControls() {
+    var caps = parsedCaps() || {};
     var out = {
       radar_sensitivity: Math.round(num($('sensRange') && $('sensRange').value, 7)),
-      maximum_range: Number(num($('rangeRange') && $('rangeRange').value, 6)),
-      minimum_range: Number(num($('minRange') && $('minRange').value, 0.6)),
-      detection_delay: Number(num($('delayRange') && $('delayRange').value, 0.1)),
-      fading_time: Number(num($('fadingRange') && $('fadingRange').value, 15.5))
+      maximum_range: snapToStep(
+        num($('rangeRange') && $('rangeRange').value, 6),
+        caps.far_step_m != null ? caps.far_step_m : 0.1,
+        caps.far_min != null ? caps.far_min / 100 : 0
+      ),
+      minimum_range: snapToStep(
+        num($('minRange') && $('minRange').value, 0.6),
+        caps.near_step_m != null ? caps.near_step_m : 0.1,
+        caps.near_min != null ? caps.near_min / 100 : 0
+      ),
+      detection_delay: snapToStep(
+        num($('delayRange') && $('delayRange').value, 0.1),
+        caps.delay_step_s != null ? caps.delay_step_s : 0.1,
+        0
+      ),
+      fading_time: snapToStep(
+        num($('fadingRange') && $('fadingRange').value, 15.5),
+        caps.fading_step_s != null ? caps.fading_step_s : 5,
+        0
+      )
     };
     return out;
   }
@@ -1038,6 +1086,7 @@
   async function applyProfile() {
     if (!S.scope || S.busy) return;
     var settings = S.preview || readControls();
+    var requestedRange = settings.maximum_range;
     setBusy(true, 'Aplicando al radar…');
     try {
       var data = await api(API + '/profile', {
@@ -1055,8 +1104,18 @@
       } catch (we) {
         toast('Perfil aplicado, pero no se pudo iniciar la guía: ' + we.message);
       }
+      // F125.1.7: el radar confirma el valor de SU rejilla (1,35 → 1,40). Se
+      // muestra lo aplicado, no lo solicitado, para no aparentar otra cosa.
+      var appliedSettings = (data.scope && data.scope.scope && data.scope.scope.settings) || {};
+      var appliedRange = appliedSettings.maximum_range != null ? Number(appliedSettings.maximum_range) : null;
       var st = $('applyStatus');
-      if (st) st.textContent = 'Aplicado y confirmado por push.';
+      if (st) {
+        st.textContent = appliedRange != null && requestedRange != null
+          && Math.abs(appliedRange - Number(requestedRange)) >= 0.005
+            ? 'Aplicado y confirmado por push. Solicitado ' + Number(requestedRange).toFixed(2)
+              + ' m → el radar aplica ' + appliedRange.toFixed(2) + ' m (rejilla del modelo).'
+            : 'Aplicado y confirmado por push.';
+      }
       render();
       refreshAll();
       toast('Perfil aplicado; calibración guiada reiniciada');

@@ -13,12 +13,16 @@ use PDO;
 use RuntimeException;
 
 /**
- * RadarLiveService — F125.1.5 / F125.1.6.
+ * RadarLiveService — F125.1.5 / F125.1.6 / F125.1.7.
  *
  * Construye el payload ligero del canal en vivo de Radar Studio:
  * presencia cruda, frescura, salud, ajustes, movimiento/último eco, distancia
  * actual, puerta y modo de presencia. No incluye la serie de 60 s ni el
  * diagnóstico (eso lo aporta `/radar/scope` a 1,5 s).
+ *
+ * F125.1.7: la distancia del banner sale SOLO de `radar_distance_reports` (DP9
+ * real, con marcador y hora propios). El `target_distance` del payload
+ * combinado de Zigbee2MQTT puede ser un valor cacheado y nunca se usa aquí.
  */
 final class RadarLiveService
 {
@@ -45,11 +49,6 @@ final class RadarLiveService
         $stale = (bool) ($viewRaw['stale'] ?? ($status['stale'] ?? true));
         $age = isset($viewRaw['age_seconds']) && is_numeric($viewRaw['age_seconds'])
             ? (int) $viewRaw['age_seconds'] : null;
-        $target = isset($settings['target_distance']) && is_numeric($settings['target_distance'])
-            ? (float) $settings['target_distance'] : null;
-        if ($target !== null && $target <= 0) {
-            $target = null;
-        }
 
         $state = strtoupper(trim((string) ($viewRaw['state'] ?? 'UNKNOWN')));
         if (!in_array($state, ['PRESENT', 'ABSENT'], true) || $stale) {
@@ -60,27 +59,27 @@ final class RadarLiveService
         $maxAge = isset($status['stale_seconds']) && is_numeric($status['stale_seconds'])
             ? max(5, min(300, (int) $status['stale_seconds']))
             : RadarFreshness::staleSeconds();
-        $settingsAt = isset($status['settings_at']) && is_string($status['settings_at'])
-            ? $status['settings_at'] : null;
-        $latestReport = null;
-        if ($target === null || $age === null || $age > $maxAge) {
-            $since = gmdate('Y-m-d H:i:s', time() - $maxAge);
-            $configKey = RadarDistanceReport::configKey($settings);
-            $latestReport = (new RadarDistanceReportRepository($this->pdo))
-                ->latestPositiveForRoom($roomId, $since, $configKey);
-        }
-        $distance = RadarLiveDistance::choose(
-            $target,
-            $age,
-            $settingsAt,
+
+        // F125.1.7: la distancia NO sale de `settings.target_distance`. Ese campo
+        // viaja en cada república de Zigbee2MQTT con el mismo marcador DP9, así
+        // que emparejarlo con la edad del último DP1 presentaba ecos viejos como
+        // actuales. La evidencia es la última fila DP9 del radar actual con su
+        // propia hora, marcador y configuración.
+        $configKey = RadarDistanceReport::configKey($settings);
+        $since = gmdate('Y-m-d H:i:s', time() - $maxAge);
+        $latestReport = (new RadarDistanceReportRepository($this->pdo))
+            ->latestPositiveForDevice($roomId, (int) $device['id'], $since, $configKey);
+        $distanceEvidence = RadarLiveDistance::evidence(
             $latestReport,
             $maxAge,
-            gmdate('Y-m-d\TH:i:s.v\Z')
+            gmdate('Y-m-d\TH:i:s.v\Z'),
+            (int) $device['id'],
+            $configKey
         );
-        $distanceM = $distance['distance_m'];
-        $distanceAge = $distance['age_seconds'];
-        $distanceAt = $distance['at'];
-        $distanceSource = $distance['source'];
+        $distanceM = $distanceEvidence['fresh'] ? $distanceEvidence['distance_m'] : null;
+        $distanceAge = $distanceEvidence['fresh'] ? $distanceEvidence['age_seconds'] : null;
+        $distanceAt = $distanceEvidence['fresh'] ? $distanceEvidence['at'] : null;
+        $distanceSource = $distanceEvidence['fresh'] ? $distanceEvidence['source'] : null;
         $motion = !$stale && $distanceM !== null;
         $series = $motion
             ? [['distance_m' => $distanceM, 'age_s' => $distanceAge]]
@@ -145,6 +144,8 @@ final class RadarLiveService
             'last_distance_at' => $distanceAt,
             'last_distance_age_s' => $distanceAge,
             'last_distance_source' => $distanceSource,
+            // F125.1.7: evidencia DP9 con su propia identidad y frescura.
+            'distance_evidence' => $distanceEvidence,
             'door_state' => $live['door_state'] ?? null,
             // F139: la interpretación única del radar, la misma que usa el motor.
             'assessment' => $assessment,

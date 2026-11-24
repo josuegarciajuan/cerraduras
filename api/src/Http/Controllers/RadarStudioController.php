@@ -8,10 +8,12 @@ use App\Domain\Sensors\RadarDistanceReport;
 use App\Domain\Sensors\RadarFreshness;
 use App\Domain\Sensors\RadarDistanceReportRepository;
 use App\Domain\Sensors\RadarGuidedCalibration;
+use App\Domain\Sensors\RadarLiveDistance;
 use App\Domain\Sensors\RadarPresenceReportRepository;
 use App\Domain\Sensors\RadarScope;
 use App\Http\Request;
 use App\Http\Response;
+use App\Infrastructure\Sensors\PresenceView;
 use App\Infrastructure\Sensors\RadarLiveService;
 use App\Infrastructure\Sensors\RadarStudioStore;
 use App\Infrastructure\Sensors\SensorContextBuilder;
@@ -412,7 +414,7 @@ final class RadarStudioController
         if (!ZigbeeRadarCalibrationService::isValidSettings($settings, $this->radarModel($device))) {
             throw new RuntimeException('settings_invalid');
         }
-        $raw = $this->authenticPresence($status)['state'];
+        $raw = $this->authenticPresence($status, $roomId)['state'];
         if ($raw !== 'PRESENT') {
             return Response::json(409, [
                 'ok' => false,
@@ -640,7 +642,7 @@ final class RadarStudioController
         }
         $latest = (new RadarPresenceReportRepository($this->pdo()))->latestForRoom($roomId);
         $baseline = strtoupper(trim((string) ($latest['value'] ?? '')));
-        $raw = $this->authenticPresence($status)['state'];
+        $raw = $this->authenticPresence($status, $roomId)['state'];
         if ($baseline !== 'ABSENT' && $raw !== 'ABSENT') {
             return Response::json(409, [
                 'ok' => false,
@@ -748,7 +750,7 @@ final class RadarStudioController
                     'scope' => $this->scopePayload($roomId, 60),
                 ]);
             }
-            $afterRaw = $this->authenticPresence($after)['state'];
+            $afterRaw = $this->authenticPresence($after, $roomId)['state'];
             $state['reductions'] = $reductions + 1;
             $state['started_at'] = $now;
             $state['updated_at'] = $now;
@@ -801,7 +803,7 @@ final class RadarStudioController
     private function reentryMark(int $roomId, array $device): Response
     {
         $status = $this->service()->status($roomId, $device);
-        $raw = $this->authenticPresence($status)['state'];
+        $raw = $this->authenticPresence($status, $roomId)['state'];
         if ($raw !== 'ABSENT') {
             return Response::json(409, [
                 'ok' => false,
@@ -972,7 +974,7 @@ final class RadarStudioController
             $configKey,
             true
         );
-        $authentic = $this->authenticPresence($status);
+        $authentic = $this->authenticPresence($status, $roomId);
         return [
             'settings' => $settings,
             'authentic_state' => $authentic['state'],
@@ -1295,17 +1297,27 @@ final class RadarStudioController
         $room = $this->roomMeta($roomId);
         $discarded = $this->discardedUncorroborated($roomId, $sinceSql);
         $state = $this->store->load($roomId);
-        $authentic = $this->authenticPresence($status);
+        $authentic = $this->authenticPresence($status, $roomId);
+
+        // F125.1.7: el estado crudo y su frescura salen de la MISMA proyección
+        // que /radar/live. La BD solo se usa como respaldo: un radar estable en
+        // ABSENT no escribe filas nuevas y parecería «sin datos» aunque esté
+        // publicando cada pocos segundos.
+        $presenceView = (new PresenceView($this->pdo()))->build($roomId);
+        $presenceRaw = is_array($presenceView['raw'] ?? null) ? $presenceView['raw'] : [];
+        $rawForScope = [
+            'state' => $authentic['state'],
+            'age_seconds' => array_key_exists('age_seconds', $presenceRaw)
+                ? $presenceRaw['age_seconds'] : ($authentic['age_seconds'] ?? null),
+            'stale' => (bool) ($presenceRaw['stale'] ?? ($status['stale'] ?? false)),
+            'presence_report' => $presenceRaw['presence_report'] ?? ($status['presence_report'] ?? null),
+        ];
+
         $scope = RadarScope::build(
             $settings,
             $distances,
             $presence,
-            [
-                'state' => $authentic['state'],
-                'age_seconds' => $status['settings_age_seconds'] ?? null,
-                'stale' => (bool) ($status['stale'] ?? false),
-                'presence_report' => $status['presence_report'] ?? null,
-            ],
+            $rawForScope,
             [
                 'now' => $now,
                 'window_seconds' => $window,
@@ -1318,6 +1330,28 @@ final class RadarStudioController
                 'active_operation' => $state,
             ]
         );
+
+        // F125.1.7: misma evidencia DP9 que /radar/live, con su propia hora.
+        $maxAge = isset($status['stale_seconds']) && is_numeric($status['stale_seconds'])
+            ? max(5, min(300, (int) $status['stale_seconds']))
+            : RadarFreshness::staleSeconds();
+        $evidence = RadarLiveDistance::evidence(
+            (new RadarDistanceReportRepository($this->pdo()))->latestPositiveForDevice(
+                $roomId,
+                (int) $device['id'],
+                gmdate('Y-m-d H:i:s', time() - $maxAge),
+                $configKey
+            ),
+            $maxAge,
+            $this->nowIso(),
+            (int) $device['id'],
+            $configKey
+        );
+        $scope['distance_evidence'] = $evidence;
+        $scope['last_distance'] = $evidence['fresh'] ? $evidence['distance_m'] : null;
+        $scope['last_distance_at'] = $evidence['fresh'] ? $evidence['at'] : null;
+        $scope['last_distance_age_s'] = $evidence['fresh'] ? $evidence['age_seconds'] : null;
+        $scope['last_distance_source'] = $evidence['fresh'] ? $evidence['source'] : null;
         // F130/F132: decisión operativa final y evaluación de alcance. La
         // sesión es la fuente autoritativa; el meta del evento queda como
         // compatibilidad con datos anteriores a la migración 0150.
@@ -1481,11 +1515,33 @@ final class RadarStudioController
      * @param array<string,mixed> $status
      * @return array{state:string,source:string,marker:string,age_seconds:?int}
      */
-    private function authenticPresence(array $status): array
+    private function authenticPresence(array $status, ?int $roomId = null): array
     {
         $report = is_array($status['presence_report'] ?? null) ? $status['presence_report'] : null;
         $state = strtoupper(trim((string) ($report['value'] ?? '')));
         $source = 'dp1';
+        $age = $status['settings_age_seconds'] ?? null;
+
+        // F125.1.7: el último reporte material de la BD puede ser antiguo aunque
+        // el radar esté publicando. La señal vigente y su edad salen de la
+        // proyección única del estado del radar; la BD queda como respaldo.
+        if ($roomId !== null && $roomId > 0) {
+            try {
+                $view = (new PresenceView($this->pdo()))->build($roomId);
+                $raw = is_array($view['raw'] ?? null) ? $view['raw'] : [];
+                $projected = strtoupper(trim((string) ($raw['state'] ?? '')));
+                if (in_array($projected, ['PRESENT', 'ABSENT'], true)) {
+                    $state = $projected;
+                    $source = 'radar_state';
+                    if (array_key_exists('age_seconds', $raw)) {
+                        $age = $raw['age_seconds'];
+                    }
+                }
+            } catch (Throwable $e) {
+                // Proyección no disponible: se conserva el valor de la BD.
+            }
+        }
+
         if (!in_array($state, ['PRESENT', 'ABSENT'], true)) {
             $state = strtoupper(trim((string) ($status['effective_presence'] ?? '')));
             $source = 'event';
@@ -1498,7 +1554,7 @@ final class RadarStudioController
             'state' => $state,
             'source' => $source,
             'marker' => (string) ($report['marker'] ?? ''),
-            'age_seconds' => $status['settings_age_seconds'] ?? null,
+            'age_seconds' => $age,
         ];
     }
 

@@ -502,5 +502,61 @@ check('F142.4 croquis sin range_evaluation tampoco pinta halo verde',
 
 check('consistency: motivo de contradicción traducido en el buffer', RadarScope.bufferReasonText('distance_contradiction').indexOf('señal desconocida') >= 0);
 
+// ─── F125.1.7: la edad del DP1 no rejuvenece un eco DP9 ──────────────────
+const evidenceFresh = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 0 },
+  stats: { motion_recent: true },
+  distance_evidence: { fresh: true, distance_m: 0.94, age_seconds: 2 },
+});
+check('F125.1.7 evidencia fresca se muestra',
+  evidenceFresh.subtitle.indexOf('0.94 m') >= 0 && evidenceFresh.lastDistance === 0.94);
+
+const evidenceExpired = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 0 },
+  stats: { motion_recent: true, last_distance: 0.94, last_distance_age_s: 0 },
+  distance_evidence: { fresh: false, distance_m: 0.94, age_seconds: 47 },
+});
+check('F125.1.7 evidencia caducada no pinta distancia',
+  evidenceExpired.subtitle.indexOf('0.94') < 0
+  && evidenceExpired.subtitle.indexOf('distancia no disponible') >= 0
+  && evidenceExpired.lastDistance === null);
+
+const echoWithoutPresence = RadarScope.detectionModel({
+  raw: { state: 'ABSENT', age_seconds: 0 },
+  stats: { motion_recent: true, last_distance: 0.94, last_distance_age_s: 3 },
+  distance_evidence: { fresh: true, distance_m: 0.94, age_seconds: 3 },
+});
+check('F125.1.7 eco sin presencia se rotula como eco, no como movimiento',
+  echoWithoutPresence.title === 'ECO RECIENTE SIN PRESENCIA'
+  && echoWithoutPresence.subtitle.indexOf('Último eco a 0.94 m') >= 0
+  && echoWithoutPresence.subtitle.indexOf('no confirma presencia') >= 0);
+
+const incident = RadarScope.detectionModel({
+  raw: { state: 'ABSENT', age_seconds: 0 },
+  stats: { motion_recent: true, last_distance: 0.94, last_distance_age_s: 0 },
+  distance_evidence: {
+    fresh: false, distance_m: 0.94, age_seconds: 41, marker: 'v1|mwm4iz83|4706|0.940|push',
+  },
+});
+check('F125.1.7 incidente HOTEL1: eco cacheado no aparece como actual',
+  incident.subtitle.indexOf('0.94') < 0 && incident.lastDistance === null
+  && incident.title === 'ECO RECIENTE SIN PRESENCIA');
+
+const noAge = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 0 },
+  stats: { motion_recent: true },
+  last_distance: 1.14,
+});
+check('F125.1.7 distancia sin edad no se acepta', noAge.lastDistance === null
+  && noAge.subtitle.indexOf('distancia no disponible') >= 0);
+
+const seriesAge = RadarScope.detectionModel({
+  raw: { state: 'PRESENT', age_seconds: 0 },
+  stats: { motion_recent: true },
+  series: [{ distance_m: 1.14, age_s: 4 }],
+});
+check('F125.1.7 la serie con edad sigue siendo válida',
+  seriesAge.lastDistance === 1.14 && seriesAge.subtitle.indexOf('1.14 m') >= 0);
+
 console.log('\nTotal: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed === 0 ? 0 : 1);

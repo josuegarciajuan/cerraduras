@@ -138,12 +138,50 @@ final class RadarDistanceReportRepository
         string $sinceUtc,
         ?string $configKey = null
     ): ?array {
+        return $this->latestPositive($roomId, null, $sinceUtc, $configKey);
+    }
+
+    /**
+     * F125.1.7: última DP9 positiva del radar concreto de la sala.
+     *
+     * La fila guarda sólo reportes con marcador nuevo (UNIQUE device_id+marker),
+     * así que su `received_at` es la hora real de la medición y no se refresca
+     * cuando Zigbee2MQTT republica el estado cacheado.
+     *
+     * @return array{id:int,device_id:int,room_id:int,marker:string,session_id:string,
+     *               report_counter:int,distance_m:float,origin:string,config_key:?string,received_at:string}|null
+     */
+    public function latestPositiveForDevice(
+        int $roomId,
+        int $deviceId,
+        string $sinceUtc,
+        ?string $configKey = null
+    ): ?array {
+        if ($deviceId <= 0) {
+            return null;
+        }
+        return $this->latestPositive($roomId, $deviceId, $sinceUtc, $configKey);
+    }
+
+    /**
+     * @return array{id:int,device_id:int,room_id:int,marker:string,session_id:string,
+     *               report_counter:int,distance_m:float,origin:string,config_key:?string,received_at:string}|null
+     */
+    private function latestPositive(
+        int $roomId,
+        ?int $deviceId,
+        string $sinceUtc,
+        ?string $configKey = null
+    ): ?array {
         $sql = 'SELECT id, device_id, room_id, marker, session_id, report_counter,
                        distance_m, origin, config_key, received_at
                   FROM radar_distance_reports
                  WHERE room_id = :room_id
                    AND distance_m > 0
                    AND received_at >= :since';
+        if ($deviceId !== null) {
+            $sql .= ' AND device_id = :device_id';
+        }
         if ($configKey !== null) {
             $sql .= ' AND config_key = :config_key';
         }
@@ -152,6 +190,9 @@ final class RadarDistanceReportRepository
         $stmt = $this->pdo->prepare($sql);
         $stmt->bindValue(':room_id', $roomId, PDO::PARAM_INT);
         $stmt->bindValue(':since', $sinceUtc);
+        if ($deviceId !== null) {
+            $stmt->bindValue(':device_id', $deviceId, PDO::PARAM_INT);
+        }
         if ($configKey !== null) {
             $stmt->bindValue(':config_key', $configKey);
         }

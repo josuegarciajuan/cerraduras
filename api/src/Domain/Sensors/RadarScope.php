@@ -277,8 +277,20 @@ final class RadarScope
             ? $rawState
             : ($stats['latest_presence'] ?? null);
         if (($stats['motion_recent'] ?? false) && $latest !== 'PRESENT') {
+            $lastAge = isset($stats['last_age_s']) && is_numeric($stats['last_age_s'])
+                ? (float) $stats['last_age_s'] : null;
+            $lastDistance = isset($stats['p90']) && is_numeric($stats['p90'])
+                ? (float) $stats['p90'] : null;
+            // F125.1.7: un eco DP9 no es presencia. Se informa de la edad del
+            // último eco para no presentar una medición vieja como actual.
+            $detail = $lastDistance !== null
+                ? 'Último eco a ' . number_format($lastDistance, 2, ',', '') . ' m'
+                    . ($lastAge !== null ? ' hace ' . number_format($lastAge, 0, ',', '') . ' s' : '')
+                    . '; el DP1 sigue en ausencia.'
+                : 'Hay ecos de distancia recientes, pero el DP1 sigue en ausencia.';
             $out[] = self::item('motion_without_presence', 'warn',
-                'El radar detecta movimiento (hay ecos de distancia) pero no ha confirmado presencia. Suele ser sensibilidad, fading_time o la regla de fusión de la sala.');
+                $detail . ' Un eco no confirma presencia: puede ser un reflejo, un valor residual'
+                . ' o una detección marginal. Revisa sensibilidad, orientación, alcance y zona calibrada.');
         }
         if ($latest === 'PRESENT' && !($stats['motion_recent'] ?? false)) {
             $out[] = self::item('presence_without_motion', 'warn',
