@@ -792,7 +792,12 @@ final class ZigbeePackTransferService
                         $friendly = (string) $plan['desired_friendly'];
                         $adoptRows[] = ['row' => $row, 'plan' => $plan, 'friendly' => $friendly];
                         $upserts[ZigbeeAntennaNaming::topic($friendly, $target->topicPrefix)] =
-                            ZigbeeAntennaNaming::mapEntry((string) $plan['ieee'], (string) $plan['kind']);
+                            ZigbeeAntennaNaming::mapEntry(
+                                (string) $plan['ieee'],
+                                (string) $plan['kind'],
+                                self::planRadarModel($plan),
+                                self::planRadarProfile($plan)
+                            );
                         break;
                     case 'already':
                         $this->transfers->updateDevice((int) $row['id'], [
@@ -1616,7 +1621,38 @@ final class ZigbeePackTransferService
             'friendly_name' => isset($meta['friendly_name']) ? (string) $meta['friendly_name'] : null,
             'antenna_id' => $device['antenna_id'] !== null ? (int) $device['antenna_id'] : null,
             'expected_identity' => is_array($meta['identity'] ?? null) ? $meta['identity'] : null,
+            ...self::radarModelFields($meta),
         ];
+    }
+
+    /**
+     * F147.1: modelo de radar conservado en el dispositivo. La transferencia lo
+     * escribe en el mapa de la antena destino; sin él el mapper no traduce los
+     * nombres del fabricante y el radar queda en `settings_missing`.
+     *
+     * @param array<string,mixed> $meta
+     * @return array{radar_model?:string,radar_profile?:string}
+     */
+    private static function radarModelFields(array $meta): array
+    {
+        $profile = is_array($meta['radar_profile'] ?? null) ? $meta['radar_profile'] : [];
+        $model = trim((string) ($profile['id'] ?? ''));
+        $fields = $model !== '' ? ['radar_model' => $model, 'radar_profile' => $model] : [];
+        return $fields;
+    }
+
+    /** @param array<string,mixed> $plan */
+    private static function planRadarModel(array $plan): ?string
+    {
+        $model = trim((string) ($plan['radar_model'] ?? ''));
+        return $model !== '' ? $model : null;
+    }
+
+    /** @param array<string,mixed> $plan */
+    private static function planRadarProfile(array $plan): ?string
+    {
+        $profile = trim((string) ($plan['radar_profile'] ?? ''));
+        return $profile !== '' ? $profile : null;
     }
 
     /** @param array<string,mixed> $row @return array<string,mixed> */
@@ -1637,6 +1673,7 @@ final class ZigbeePackTransferService
             'friendly_name' => isset($meta['friendly_name']) ? (string) $meta['friendly_name'] : null,
             'antenna_id' => $row['current_antenna_id'] !== null ? (int) $row['current_antenna_id'] : null,
             'expected_identity' => is_array($meta['identity'] ?? null) ? $meta['identity'] : null,
+            ...self::radarModelFields($meta),
         ];
     }
 

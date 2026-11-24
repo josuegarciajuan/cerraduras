@@ -76,6 +76,15 @@ check('evento device_joined', str_contains($service, "'device_joined'"));
 check('renombrado auditado', str_contains($service, "'device_renamed'"));
 check('adopción auditada', str_contains($service, "'device_adopted'"));
 check('retira staging al adoptar', str_contains($service, "unset(\$meta['staging'])"));
+// F147.1: el radar conserva su modelo en el mapa de la antena destino. Sin
+// `radar_model` el mapper no traduce `sensitivity` y el reporte se descarta
+// como `settings_missing`.
+check('la adopción propaga el modelo del radar', str_contains($service, 'self::planRadarModel($plan)'));
+check('el plan lee el modelo del perfil del dispositivo', str_contains($service, "\$meta['radar_profile']"));
+check(
+    'el mapa destino escribe radar_model en la adopción',
+    (bool) preg_match('/mapEntry\(\s*\(string\) \$plan\[.ieee.\],\s*\(string\) \$plan\[.kind.\],/', $service)
+);
 
 // ── Verificación real ─────────────────────────────────────────────────────
 check('verifica tráfico en la antena nueva', str_contains($service, 'private function deviceSeenSince('));

@@ -19,7 +19,7 @@ final class ZigbeePackTransferPlanner
     public const ERROR = 'error';
 
     /**
-     * @param list<array{id:int,ieee:string,kind:string,friendly_name?:?string,antenna_id?:?int,expected_identity?:?array}> $devices
+     * @param list<array{id:int,ieee:string,kind:string,friendly_name?:?string,antenna_id?:?int,expected_identity?:?array,radar_model?:?string,radar_profile?:?string}> $devices
      * @param list<array<string,mixed>> $bridgeDevices
      * @param array<string,string> $targetMapTopics topic => external_id
      * @return list<array<string,mixed>>
@@ -70,6 +70,12 @@ final class ZigbeePackTransferPlanner
                 'ieee' => $ieee,
                 'kind' => $kind,
                 'desired_friendly' => $desired,
+                // F147.1: el modelo del radar viaja con el plan para que la
+                // antena destino lo escriba en su mapa al adoptar.
+                'radar_model' => isset($device['radar_model']) && is_string($device['radar_model'])
+                    && trim($device['radar_model']) !== '' ? trim($device['radar_model']) : null,
+                'radar_profile' => isset($device['radar_profile']) && is_string($device['radar_profile'])
+                    && trim($device['radar_profile']) !== '' ? trim($device['radar_profile']) : null,
                 'metadata_status' => self::WAIT,
                 'error_code' => null,
                 'error_message' => null,
