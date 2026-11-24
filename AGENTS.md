@@ -1258,6 +1258,28 @@ para Tuya cloud.
   en `hotel-1`; pipeline dev `ok`.
 - **Sin migración, sin Tuya y sin pollers.**
 
+### F147.2 — El cambio de antena conserva el modelo del radar
+
+- **Motivo**: al mover un pack, la entrada creada en el mapa de la antena destino
+  no llevaba `radar_model`. `ZigbeeMqttMessageMapper::resolveModel` caía en el
+  modelo por defecto (ZY), no traducía `sensitivity` → `radar_sensitivity` y el
+  radar quedaba en `settings_missing` («el radar publica un valor imposible»).
+  Pasó con HOTEL1 en la antena `oficina-2`.
+- **Mapa**: `ZigbeeAntennaNaming::mapEntry($ieee, $kind, $radarModel, $radarProfile)`
+  escribe `radar_model` y `radar_profile` solo para `PRESENCE` y solo si se
+  conoce el modelo; sin modelo la entrada es idéntica a la anterior.
+- **Origen del modelo**: `devices.meta_json.radar_profile.id`. Lo añaden
+  `plannerDevice` y `plannerDeviceFromTransfer`, y el planificador lo conserva
+  en `plan[radar_model]`/`plan[radar_profile]`.
+- **Aplicación**: la adopción en la antena destino pasa el modelo al mapa; el
+  spool se reinicia como hasta ahora. `provision-dev-radar.php` también lo
+  escribe.
+- **Prueba pendiente**: mover HOTEL1 a `oficina-1` y de vuelta a `oficina-2`;
+  en ambas el mapa debe llevar `radar_model: wz-m100` y el alcance debe
+  aplicarse sin `settings_missing`. El mapa actual de `oficina-2` **no** se
+  corrige a mano: se regenera al mover el pack.
+- **Sin migración, sin Tuya y sin pollers.**
+
 ### F148 — Indicador de luz en el listado de habitaciones (RF-567…RF-570)
 
 - **Motivo**: en `/panel → Habitaciones` la columna **Luz** usaba
