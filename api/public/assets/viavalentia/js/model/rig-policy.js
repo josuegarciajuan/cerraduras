@@ -18,16 +18,19 @@
 
   var POLICY = {
     polarDeg: 41,
-    minDistance: 16,
+    // F149.2: el plano se ve más grande en escritorio; el zoom llega más cerca.
+    minDistance: 12,
     maxDistance: 54,
-    overviewDistance: 42,
+    overviewDistance: 34,
     overviewAzimuthDeg: 36,
-    focusDistance: 20,
+    focusDistance: 18,
     enablePan: false,
     enableZoom: true,
     enableRotate: true,
     fovDeg: 42,
     settleFrames: 24,
+    // La vista general encuadra la planta con un 18 % de aire (F149.1: fija a 42).
+    fitPadding: 0.82,
   };
 
   function clampDistance(value) {
@@ -67,10 +70,27 @@
     return Math.atan2(dz, dx) * 180 / Math.PI;
   }
 
-  /** Vista general de una planta. */
-  function overview(dims) {
+  /**
+   * Distancia de encuadre para que la planta llene el visor (F149.2).
+   * Sin `aspect` válido se usa la distancia general de la política.
+   */
+  function fitDistance(dims, aspect) {
+    var d = dims || { length: 28, width: 14 };
+    var a = Number(aspect);
+    if (!isFinite(a) || a <= 0) return POLICY.overviewDistance;
+    var halfV = POLICY.fovDeg * Math.PI / 360;
+    var halfH = Math.atan(Math.tan(halfV) * a);
+    var half = Math.min(halfV, halfH);
+    var radius = Math.sqrt(Math.pow(Number(d.length) || 28, 2) + Math.pow(Number(d.width) || 14, 2)) / 2;
+    var dist = (radius / Math.sin(half)) * POLICY.fitPadding;
+    return clampDistance(dist);
+  }
+
+  /** Vista general de una planta; `aspect` (ancho/alto) ajusta el encuadre. */
+  function overview(dims, aspect) {
     var target = centerOf(dims);
-    return { target: target, position: positionFor(target, POLICY.overviewDistance, POLICY.overviewAzimuthDeg) };
+    var distance = aspect === undefined ? POLICY.overviewDistance : fitDistance(dims, aspect);
+    return { target: target, position: positionFor(target, distance, POLICY.overviewAzimuthDeg) };
   }
 
   /**
@@ -93,6 +113,7 @@
   return {
     POLICY: POLICY,
     clampDistance: clampDistance,
+    fitDistance: fitDistance,
     centerOf: centerOf,
     positionFor: positionFor,
     azimuthOf: azimuthOf,

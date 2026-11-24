@@ -64,7 +64,8 @@ export function createElevator(deps) {
   }
 
   function marker(floor) {
-    const label = floor === 2 ? 'PB' : String(floor);
+    // F149.2: la planta baja se rotula «2» (así se llama en el hotel).
+    const label = String(floor);
     el.querySelectorAll('[data-cabin-floor]').forEach((n) => { n.textContent = label; });
   }
 
@@ -79,7 +80,7 @@ export function createElevator(deps) {
           <div class="vv-elevator__wall vv-elevator__wall--right"></div>
           <div class="vv-elevator__mirror"></div>
           <div class="vv-elevator__lights"></div>
-          <div class="vv-elevator__floor-label" data-cabin-floor>${current === 2 ? 'PB' : current}</div>
+          <div class="vv-elevator__floor-label" data-cabin-floor>${current}</div>
           <div class="vv-elevator__band"></div>
           <div class="vv-elevator__arrival"></div>
           <div class="vv-elevator__doors">
@@ -101,7 +102,7 @@ export function createElevator(deps) {
                       type="button"
                       data-floor="${f}"
                       aria-label="Planta ${f}${counts[f] ? ', ' + counts[f] + ' alertas' : ''}">
-                <span class="vv-elevator__digit">${f === 2 ? 'PB' : f}</span>
+                <span class="vv-elevator__digit">${f}</span>
                 ${counts[f] ? `<span class="vv-elevator__badge">${counts[f]}</span>` : ''}
               </button>`).join('')}
           </div>

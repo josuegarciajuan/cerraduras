@@ -163,7 +163,7 @@ export function buildFloor(floorPlan, materials, options) {
     // rótulo, para no superponer dos cajas de vidrio sobre la misma sala.
 
     if (opts.showLabels !== false) {
-      const tag = label(room.code, 'vv-label vv-label--room');
+      const tag = label(room.code, 'vv-label vv-label--room vv-label--interactive');
       // F149.1: el número se coloca sobre el volumen de la habitación (no sobre
       // el pasillo). Así los rótulos se reparten alrededor del anillo y dejan de
       // amontonarse en las esquinas y sobre las cámaras.
@@ -174,6 +174,21 @@ export function buildFloor(floorPlan, materials, options) {
       tag.position.set(cx, lift, cz);
       tag.userData = { room: room.code, kind: 'room-label' };
       tag.center.set(0.5, 0.5);
+      // F149.2: pulsar el número abre la ficha y el menú de la habitación.
+      const tagEl = tag.element;
+      tagEl.dataset.vvRoom = room.code;
+      tagEl.dataset.vvFloor = String(floorPlan.floor);
+      tagEl.style.pointerEvents = 'auto';
+      tagEl.style.cursor = 'pointer';
+      tagEl.setAttribute('role', 'button');
+      tagEl.setAttribute('tabindex', '0');
+      tagEl.setAttribute('aria-label', 'Abrir la habitación ' + room.code);
+      tagEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          tagEl.click();
+        }
+      });
       group.add(tag);
     }
   });

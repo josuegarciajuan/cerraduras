@@ -68,6 +68,28 @@ check(Math.abs(azBefore - azAfter) < 1e-6, 'el centrado conserva el azimut (no g
 const dFocus = Math.hypot(focus.position.x - focus.target.x, focus.position.y - focus.target.y, focus.position.z - focus.target.z);
 check(Math.abs(dFocus - R.POLICY.focusDistance) < 1e-6, 'la distancia de foco es la de la política');
 
+// ── F149.2: la vista general encuadra la planta (plano más grande) ──
+const wide = R.overview(dims, 1.9);
+const wideDist = Math.hypot(
+  wide.position.x - wide.target.x,
+  wide.position.y - wide.target.y,
+  wide.position.z - wide.target.z
+);
+check(wideDist < 42, 'en pantalla ancha el plano se ve más grande que en F149.1 (42)');
+check(R.POLICY.fitPadding < 1, 'el encuadre deja menos aire que la esfera de la planta');
+check(wideDist >= R.POLICY.minDistance, 'el encuadre respeta la distancia mínima');
+const tall = R.overview(dims, 0.45);
+const tallDist = Math.hypot(
+  tall.position.x - tall.target.x,
+  tall.position.y - tall.target.y,
+  tall.position.z - tall.target.z
+);
+check(tallDist > wideDist, 'en vertical el encuadre se aleja para caber a lo ancho');
+check(tallDist <= R.POLICY.maxDistance, 'el encuadre respeta la distancia máxima');
+check(R.fitDistance(dims, 1.9) === R.clampDistance(R.fitDistance(dims, 1.9)), 'fitDistance siempre acotada');
+check(R.fitDistance(dims, 0) === R.POLICY.overviewDistance, 'sin aspecto válido usa la distancia general');
+check(R.POLICY.minDistance <= 12, 'el zoom llega más cerca que antes (plano grande)');
+
 // ── Límites aplicados a una distancia extrema ──────────────────────
 const near = R.positionFor({ x: 0, y: 0, z: 0 }, 1, 0);
 const nearDist = Math.hypot(near.x, near.y, near.z);

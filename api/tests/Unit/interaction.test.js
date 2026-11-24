@@ -70,6 +70,15 @@ const noLock = C.actionsFor({ noDevices: false, capabilities: { lock: false, lig
 check(noLock.find((a) => a.id === 'unlock').enabled === false, 'sin cerradura no se puede abrir');
 check(noLock.find((a) => a.id === 'light').enabled === true, 'la luz sigue disponible');
 
+// ── F149.2: hueco sin habitación asignada ────────────────────────────
+const unassigned = C.actionsFor({ noDevices: true, unassigned: true, capabilities: {} }, {});
+check(unassigned.length === 4, 'el menú del hueco mantiene las 4 acciones');
+check(unassigned.every((a) => a.enabled === false), 'hueco sin asignar: todo desactivado');
+check(unassigned.every((a) => /sin habitación asignada/i.test(a.reason || '')), 'motivo «sin habitación asignada»');
+
+const assignedNoDev = C.actionsFor({ noDevices: true, capabilities: {} }, {});
+check(assignedNoDev.find((a) => a.id === 'info').enabled === true, 'una sala sin dispositivos conserva Info');
+
 // ── Luz optimista ────────────────────────────────────────────────────
 const on = C.optimisticLight({ light: { on: true } }, 'OFF');
 check(on.previous === 'ON' && on.intended === 'OFF', 'optimista: ON → OFF');

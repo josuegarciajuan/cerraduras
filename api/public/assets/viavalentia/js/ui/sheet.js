@@ -188,6 +188,47 @@ export function createSheet(root, options) {
     open();
   }
 
+  /**
+   * F149.2: hueco de la planta sin habitación asignada. La ficha se abre igual
+   * (petición del operador) pero sin datos y con las acciones desactivadas.
+   */
+  function renderUnassigned(info) {
+    const i = info || {};
+    currentRoom = { code: i.code, room_id: null, roomId: null, floor: i.floor || null };
+    const rows = [
+      ['Estado', '—'],
+      ['Tipo', '—'],
+      ['Planta', i.floor ? 'Planta ' + esc(i.floor) : '—'],
+      ['Posición', i.slot ? esc(i.slot) : '—'],
+      ['Dispositivos', '—'],
+      ['Reserva', '—'],
+      ['Ocupación', '—'],
+      ['Puerta', '—'],
+      ['Luz', '—'],
+      ['Presencia', '—'],
+      ['Cámaras', '—'],
+    ];
+    el.innerHTML = `
+      <header class="vv-sheet__head">
+        <div>
+          <h2>${esc(i.code || '—')}</h2>
+          <p class="vv-muted">${esc(i.floor ? 'Planta ' + i.floor : 'Sin planta')} · hueco sin asignar</p>
+        </div>
+        <button class="vv-btn vv-btn--icon" data-close aria-label="Cerrar ficha">✕</button>
+      </header>
+      <p class="vv-sheet__note" role="note">Hueco sin habitación asignada · los datos se completarán cuando se asigne una sala a esta posición.</p>
+      <div class="vv-sheet__actions">
+        <button class="vv-btn" data-act="unlock" disabled title="Hueco sin habitación asignada">🔓 Abrir</button>
+        <button class="vv-btn" data-act="light" disabled title="Hueco sin habitación asignada">💡 Luz</button>
+        <button class="vv-btn" data-act="occupations" disabled title="Hueco sin habitación asignada">👥 Ocupaciones</button>
+      </div>
+      <div class="vv-sheet__body">
+        <table class="vv-kv">${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join('')}</table>
+      </div>`;
+    el.querySelector('[data-close]').addEventListener('click', close);
+    open();
+  }
+
   function open() {
     el.classList.add('vv-sheet--open');
     el.setAttribute('aria-hidden', 'false');
@@ -203,7 +244,21 @@ export function createSheet(root, options) {
     return el.innerHTML.indexOf('vv-skeleton') !== -1;
   }
 
-  return { el, render, renderLoading, open, close, isLoading, room: () => currentRoom };
+  function isOpen() {
+    return el.classList.contains('vv-sheet--open');
+  }
+
+  /** Resalta la ficha (acción «Info» del menú, ya abierta). */
+  function focus() {
+    if (!isOpen()) return;
+    el.classList.add('vv-sheet--focus');
+    clearTimeout(focus.timer);
+    focus.timer = setTimeout(() => el.classList.remove('vv-sheet--focus'), 900);
+    const closeBtn = el.querySelector('[data-close]');
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
+  }
+
+  return { el, render, renderLoading, renderUnassigned, open, close, isLoading, isOpen, focus, room: () => currentRoom };
 }
 
 /** Emergente genérico (ocupaciones y cámara). */

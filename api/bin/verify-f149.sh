@@ -18,7 +18,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=19
+TOTAL_PHASES=20
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1082,6 +1082,57 @@ not_implemented() {
   fail "$1 aún no está implementada en verify-f149.sh"
 }
 
+# ---------------------------------------------------------------- FASE 20
+phase20() {
+  title "FASE 20 — Mejoras de uso del plano (F149.2)"
+
+  # Habitaciones que resaltan y se pueden pulsar (volumen + número).
+  grep_pass "el volumen de la habitación tiene arista propia" 'EdgesGeometry' "$VV_JS/scene/room-lantern.js"
+  grep_pass "el volumen es seleccionable" 'shell.userData.pick' "$VV_JS/scene/room-lantern.js"
+  grep_pass "el número de habitación declara su código" 'data-vv-room' "$VV_JS/scene/building.js"
+
+  # Cámaras: cono hacia donde mira, visible y clicable (cono y etiqueta).
+  grep_pass "el cono apunta en la dirección de la cámara" 'dir\.clone\(\)\.negate\(\)' "$VV_JS/scene/camera-dome.js"
+  grep_pass "el cono es clicable" 'cone.userData.pick' "$VV_JS/scene/camera-dome.js"
+  grep_pass "la etiqueta CH es clicable" 'data-vv-camera' "$VV_JS/scene/camera-dome.js"
+
+  # Un clic en la sala abre ficha + menú, también en huecos sin asignar.
+  grep_pass "la interacción abre ficha y menú juntos" 'openRoom' "$VV_JS/ui/interaction.js"
+  grep_pass "el hueco vacío tiene ficha propia" 'renderUnassigned' "$VV_JS/ui/sheet.js"
+  grep_pass "el hueco vacío desactiva el menú" 'unassigned' "$VV_JS/ui/commands.js"
+
+  # Ascensor sin «planta baja» y plano más grande (escritorio y móvil).
+  grep_fail "el ascensor ya no rotula la planta baja como PB" 'PB' "$VV_JS/ui/elevator.js"
+  grep_pass "el encuadre depende del aspecto del visor" 'fitDistance' "$VV_JS/model/rig-policy.js"
+  grep_pass "el móvil deja el plano a sangre" 'padding: 0; gap: 0' "$VV_ASSETS/viavalentia.css"
+
+  unit_node interaction.test.js
+  unit_node rig-policy.test.js
+  unit_node camera-map.test.js
+  unit_node room-visual.test.js
+
+  ensure_no_streams 90 || true
+  if run_playwright plan-interaction.spec.js /tmp/f1492-plan.log; then
+    pass "clics de sala/cámara, hueco vacío, ascensor y tamaño del plano"
+  else
+    fail "Playwright plan-interaction.spec.js"
+    tail -24 /tmp/f1492-plan.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  # Documentación viva y capturas de la fase.
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.2' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.2"
+    fi
+  done
+  local shot
+  for shot in f1492-room-labels.png f1492-camera-cones.png f1492-mobile-fullscreen.png; do
+    if [ -f "$SHOTS/$shot" ]; then pass "captura $shot"; else fail "falta la captura $shot"; fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1090,6 +1141,7 @@ run_phase() {
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
+    20) phase20 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1121,6 +1173,7 @@ case "${1:-}" in
   printf '  12 Spec y contratos F149.1\n  13 Identidad corporativa\n  14 Exploración y cámara estable\n'
   printf '  15 Ciclo de plantas y ascensor\n  16 Cámaras y directo\n  17 Demo 320\n'
   printf '  18 Responsive, accesibilidad y rendimiento\n  19 Cierre integral F149.1\n'
+  printf '  20 Mejoras de uso del plano (F149.2)\n'
     exit 0
     ;;
   *)

@@ -98,11 +98,11 @@ export function createRig(camera, domElement, requestRender) {
     step();
   }
 
-  /** Vista general de la planta. */
-  function overview(dims) {
+  /** Vista general de la planta; `aspect` (ancho/alto del visor) encuadra. */
+  function overview(dims, aspect) {
     const mod = typeof window !== 'undefined' ? window.VVRigPolicy : null;
     const view = mod
-      ? mod.overview(dims)
+      ? mod.overview(dims, aspect)
       : { target: { x: (dims && dims.length || 28) / 2, y: 0, z: (dims && dims.width || 14) / 2 }, position: { x: 30, y: 35, z: 30 } };
     if (flight) stopFlight();
     camera.position.set(view.position.x, view.position.y, view.position.z);
