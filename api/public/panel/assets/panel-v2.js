@@ -3947,7 +3947,7 @@
             + 'La base de datos se había quedado con el estado anterior; ahora el pack figura <b>PARCIAL</b>. '
             + 'Reinicia el dispositivo y vuelve a emparejarlo.'
             + '</span></div>';
-        } else if (tr.status === 'PARTIAL' || tr.status === 'FAILED') && result) {
+        } else if ((tr.status === 'PARTIAL' || tr.status === 'FAILED') && result) {
           banner = '<div class="alert danger"><span>⚠️</span><span>'
             + '<b>' + (result.adopted + result.skipped) + ' de ' + (result.adopted + result.skipped + result.failed) + ' dispositivos vinculados.</b> '
             + 'Los que faltan siguen en su antena anterior y el pack queda <b>PARCIAL</b>.'
