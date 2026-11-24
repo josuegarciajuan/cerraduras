@@ -12600,3 +12600,10 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [ ] TSK-F153-12: `findResumableByPack`, endpoint `antenna-transfer/resumable` y panel que retoma degradadas. → RF-643
 - [ ] TSK-F153-13: modo reparar en la antena actual (`repair`, `nothing_to_repair`) y `can_start`. → RF-644
 - [ ] TSK-F153-14: `start()` decide «ya estaba» con el plan de la antena y `retry()` reabre `LOST`. → RF-645
+
+- [x] TSK-F151.1-01: `factoryResetHeldAtBoot()` con 3 s de pulsación y parpadeo. → RF-646
+- [x] TSK-F151.1-02: tope de 10 s en la espera de liberación del pulsador. → RF-647
+- [x] TSK-F151.1-03: 3 reintentos de `connectWithNvs()` sin borrar credenciales. → RF-648
+- [x] TSK-F151.1-04: `recordProvisioningReason()` + `meta_json.provisioning` en `device-heartbeat`. → RF-649
+- [x] TSK-F151.1-05: `OTA_FW_VERSION` a `2.9-ota-r2` y copia canónica sincronizada. → RF-650
+- [x] TSK-F151.1-06: `WifiProvisioningResetTest`, compilación con `--pack=HOTEL1` y flasheo USB de HOTEL1. → RF-646…RF-650

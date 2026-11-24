@@ -253,7 +253,11 @@ Después, publicar el binario (desde el servidor, con el mismo fichero):
 php api/bin/firmware-publish.php --variant=IMAN --version=2.7-ota \
   --file=/tmp/fw-esp-iman.XXXX/esp-iman.ino.bin --commit=$(git rev-parse --short HEAD)
 
-# CERRADURA 2.9-ota (incluye `INSTALLATION_PACK` y el comando remoto `open`)
+# CERRADURA 2.9-ota-r2 (incluye `INSTALLATION_PACK`, `open` y reset de WiFi con pulsación larga)
+php api/bin/firmware-publish.php --variant=CERRADURA --version=2.9-ota-r2 \
+  --file=/tmp/fw-esp-cerradura.XXXX/esp-cerradura.ino.bin --commit=$(git rev-parse --short HEAD)
+
+# CERRADURA 2.9-ota (histórico: incluía `INSTALLATION_PACK` y el comando remoto `open`)
 php api/bin/firmware-publish.php --variant=CERRADURA --version=2.9-ota \
   --file=/tmp/fw-esp-cerradura.XXXX/esp-cerradura.ino.bin --commit=$(git rev-parse --short HEAD)
 ```
@@ -277,7 +281,7 @@ descarga sea `application/octet-stream` con el tamaño/SHA-256 anunciados.
 
 #### Apertura remota desde `/timbre` (F116)
 
-La variante `CERRADURA` **2.9-ota** incorpora el comando remoto `open`:
+La variante `CERRADURA` **2.9-ota** (y `2.9-ota-r2`) incorpora el comando remoto `open`:
 
 - `POST /almacen-api/door/open` encola un comando `open` para el RPI del pack.
 - El ESP32 consulta la cola cada **2 s** (con backoff si la API falla) y ejecuta

@@ -28651,3 +28651,23 @@ de `verify_state` (`LISTED`, `AWAITING_PHYSICAL`, `VERIFIED_LIVE`, `LOST`) y de
 `PENDING_VERIFICATION`/`DEGRADED` y `device_packs.antenna_state=DEGRADED`.
 
 **Sin Tuya, sin pollers y sin cambios de contrato existentes.**
+
+## F151.1 — Reset de WiFi por pulsación larga
+
+El arranque lee GPIO21 una vez; sólo si sigue en LOW se ejecuta
+`factoryResetHeldAtBoot()`, que muestrea 3 s (`FACTORY_RESET_HOLD_MS`) con
+parpadeo del LED verde y aborta si el pin se libera. Confirmada la pulsación,
+`factoryResetProvisioning()` borra `ssid`, `pass`, `last_ssid` y `build_marker`
+(conserva `device-cred`) y la espera de liberación usa
+`FACTORY_RESET_RELEASE_MS` (10 s) como tope.
+
+`connectWithNvs()` repite la asociación `WIFI_CONNECT_ATTEMPTS` (3) veces con
+`WiFi.disconnect(false, false)` entre intentos. Cada fallo anota
+`recordProvisioningReason("wifi_fail", WiFi.status())`; sin SSID anota
+`no_ssid`; el borrado por pulsador anota `button`. El heartbeat envía
+`provisioning_reason`, `provisioning_count` y `provisioning_wifi_status`, que la
+API guarda en `meta_json.provisioning`.
+
+Incidente que lo motiva: HOTEL1 `4423d19fc114` perdió las credenciales a las
+10:13 del 2026-11-24 (NVS del backup sin `ssid`/`pass` y `build_marker`
+regenerado) por una única lectura LOW en GPIO21.

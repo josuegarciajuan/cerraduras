@@ -1695,6 +1695,18 @@ $router->post(
         if ($installationPack !== null && preg_match('/^[A-Z0-9_]{1,32}$/', $installationPack) !== 1) {
             $installationPack = null;
         }
+        // F151.1: diagnóstico del provisioning del ESP (por qué abrió el portal
+        // AP). Informativo y aditivo; se guarda en meta_json del dispositivo.
+        $provisioningReason = isset($body['provisioning_reason']) && is_string($body['provisioning_reason'])
+            ? strtolower(trim($body['provisioning_reason'])) : null;
+        if ($provisioningReason !== null
+            && preg_match('/^[a-z0-9_]{1,24}$/', $provisioningReason) !== 1) {
+            $provisioningReason = null;
+        }
+        $provisioningCount = isset($body['provisioning_count']) && is_numeric($body['provisioning_count'])
+            ? max(0, min(1000000, (int) $body['provisioning_count'])) : null;
+        $provisioningWifiStatus = isset($body['provisioning_wifi_status']) && is_numeric($body['provisioning_wifi_status'])
+            ? max(-1, min(255, (int) $body['provisioning_wifi_status'])) : null;
         $variantMismatch = false;
 
         // F97.3: telemetría del actuador y del canal de puerta. Es informativa:
@@ -1760,7 +1772,7 @@ $router->post(
                 || $outputOn !== null || $doorLink !== null || $otaCapable !== null
                 || $otaProtocol !== null || $otaState !== null || $otaVersion !== null
                 || $remoteOpenCapable !== null || $firmwareVersion !== null
-                || $installationPack !== null
+                || $installationPack !== null || $provisioningReason !== null
             ) {
                 $meta = is_array($rpi->meta) ? $rpi->meta : [];
                 if ($actuatorState !== null) $meta['actuator_state'] = $actuatorState;
@@ -1779,6 +1791,15 @@ $router->post(
                 }
                 if ($installationPack !== null) {
                     $meta['installation_pack'] = $installationPack;
+                }
+                if ($provisioningReason !== null) {
+                    // Motivo, contador acumulado y estado WiFi que vio el ESP.
+                    $meta['provisioning'] = [
+                        'reason' => $provisioningReason,
+                        'count' => $provisioningCount,
+                        'wifi_status' => $provisioningWifiStatus,
+                        'at' => gmdate('Y-m-d\TH:i:s\Z'),
+                    ];
                 }
                 $meta['actuator_updated_at'] = gmdate('Y-m-d\TH:i:s\Z');
                 $deviceRepo->updateMeta($rpi->id, $meta);

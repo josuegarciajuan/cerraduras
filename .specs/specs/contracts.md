@@ -18349,3 +18349,22 @@ mismo payload que `.../active` para transferencias `IN_PROGRESS`, `PARTIAL`,
 `409 nothing_to_repair` si no falta ninguno y no aplica `recent_transfer`.
 `POST /api/v1/zigbee/transfers/{id}/retry` reabre también los dispositivos
 `LOST` (resetea `listed_at`, `live_at`, `left_at`, limpieza y reverificación).
+
+## F151.1 — Heartbeat con diagnóstico de provisioning (aditivo)
+
+`POST /dashboard-api/device-heartbeat` acepta tres campos opcionales:
+
+```json
+{
+  "provisioning_reason": "wifi_fail",
+  "provisioning_count": 2,
+  "provisioning_wifi_status": 6
+}
+```
+
+- `provisioning_reason`: `^[a-z0-9_]{1,24}$` (`no_ssid`, `wifi_fail`, `button`,
+  `none`). Un valor inválido se ignora.
+- `provisioning_count`: entero 0…1000000. `provisioning_wifi_status`: -1…255.
+- Se persisten en `devices.meta_json.provisioning` como
+  `{reason, count, wifi_status, at}`.
+- Sin estos campos el comportamiento es el actual (histórico compatible).

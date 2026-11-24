@@ -15540,3 +15540,17 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   se toma con `bridge/devices` de la antena destino, nunca con
   `devices.antenna_id`. Un dispositivo perdido no se salta. El reintento reabre
   también los `LOST` y limpia sus marcas para que puedan volver a emparejarse.
+
+## F151.1 — Reset de WiFi seguro y diagnóstico del provisioning
+
+- **RF-646**: el borrado de credenciales WiFi exige mantener el pulsador GPIO21
+  al menos 3 s tras el arranque. Una sola lectura LOW no borra nada.
+- **RF-647**: la espera de liberación del pulsador tiene un tope (10 s); un pin
+  atascado en LOW no puede colgar el arranque.
+- **RF-648**: si las credenciales guardadas no conectan, el firmware reintenta
+  la asociación (3 × 15 s) antes de abrir el AP, sin borrar las credenciales.
+- **RF-649**: el firmware registra el motivo del portal (`no_ssid` / `wifi_fail`
+  / `button`), el contador y el estado WiFi, y lo envía en el heartbeat; la API
+  lo guarda en `meta_json.provisioning`.
+- **RF-650**: la variante `CERRADURA` declara `2.9-ota-r2` y su copia canónica
+  en `docs/esp32-qr-reader/` es idéntica al sketch de `firmware/`.

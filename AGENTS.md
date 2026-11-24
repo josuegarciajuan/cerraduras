@@ -292,6 +292,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
 | **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código, compilación y OTA): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; OTA verificado en HOTEL1 (`4423d19fc114`, 2026-11-24); resto de packs sin tocar** |
 | **F153 Verdad del cambio de antena y coherencia de dispositivos** | **`ZigbeeAntennaConsistencyTest`/`ZigbeePackTransferEnginePlannerTest`/`ZigbeeTransferEngineContractTest` + BLOCK 114** | **Implementado: verificación por datos reales, `LOST`/`DEGRADED`/`PENDING_VERIFICATION`, limpieza de origen confirmada, reverificación a 20/60/180 s, coherencia BD↔antena (CLI/endpoint/health) y freno de cambios seguidos; migración 0168** |
+| **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -2693,4 +2694,38 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `devices.antenna_id`, que mentía con un dispositivo perdido).
 - **Reintento**: reabre `LOST`, limpia `listed_at`/`live_at`/`left_at` y la
   limpieza del origen, y reinicia la reverificación.
+- **Sin migración, sin Tuya y sin pollers.**
+
+### F151.1 — Reset de WiFi con pulsación larga y diagnóstico del portal
+
+- **Incidente (HOTEL1, 2026-11-24)**: el ESP `4423d19fc114` dejó de latir a las
+  10:13:14 tras el OTA a `2.9-ota` y reapareció el AP `Cerraduras-HOTEL1-…`.
+  El backup del flash mostró que la NVS ya no tenía `ssid`/`pass`/`last_ssid`
+  (`device-cred` intacta) y que `build_marker` se había regenerado a las
+  10:04:14, lo que sitúa el borrado en un reinicio posterior. El único camino
+  que borra esas claves es `factoryResetProvisioning()`, que se ejecutaba con
+  **una sola lectura LOW** en GPIO21 al arrancar.
+- **Pulsación larga (RF-646)**: `factoryResetHeldAtBoot()` exige
+  `FACTORY_RESET_HOLD_MS` (3000 ms) en LOW seguidos, con parpadeo verde de
+  aviso. Si se suelta antes, el arranque continúa y el WiFi se conserva.
+- **Espera acotada (RF-647)**: la espera de liberación tiene tope
+  `FACTORY_RESET_RELEASE_MS` (10 s); antes era un bucle infinito que podía
+  colgar el arranque con el pin atascado.
+- **Reintentos (RF-648)**: `connectWithNvs()` hace `WIFI_CONNECT_ATTEMPTS` (3)
+  intentos de 15 s. Entre intentos usa `WiFi.disconnect(false, false)`: no borra
+  credenciales ni configuración del AP. Las credenciales nunca se pierden por un
+  fallo de red.
+- **Diagnóstico (RF-649)**: `recordProvisioningReason()` guarda en NVS
+  `prov_reason` (`no_ssid`/`wifi_fail`/`button`), `prov_status` y `prov_count`.
+  El heartbeat envía `provisioning_reason`, `provisioning_count` y
+  `provisioning_wifi_status`; `device-heartbeat` los persiste en
+  `meta_json.provisioning` (`reason`, `count`, `wifi_status`, `at`).
+- **Versión (RF-650)**: `OTA_FW_VERSION` pasa a `2.9-ota-r2`; copia canónica en
+  `docs/esp32-qr-reader/esp-cerradura.ino` sincronizada.
+- **Despliegue**: compilado con `--pack=HOTEL1` y flasheado por USB con
+  `esptool` (backup de 8 MB previo en `/root/onx-backups/`). El equipo queda en
+  portal AP porque las credenciales se habían borrado antes; hay que
+  reconfigurar el WiFi una vez.
+- **Seguimiento**: `esp-iman` y `scanner-relay-prod-r35d` conservan el patrón
+  antiguo (una sola lectura LOW); no se han tocado en este cambio.
 - **Sin migración, sin Tuya y sin pollers.**

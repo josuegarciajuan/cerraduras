@@ -119,7 +119,10 @@
 #endif
 
 #define OTA_FW_VARIANT               "CERRADURA"
-#define OTA_FW_VERSION               "2.9-ota"
+// F151.1 (RF-646…RF-650): r2 corrige el borrado accidental de WiFi y añade
+// motivo de provisioning al latido. Cambia la versión para distinguir el
+// binario que ya lleva la pulsación larga de 3 s.
+#define OTA_FW_VERSION               "2.9-ota-r2"
 
 // ── Configuración de la API (hardcodeada, no depende de WiFi) ───────────────
 const char* API_BASE_URL = "https://cerraduras.josue.ink";
@@ -168,9 +171,20 @@ const char* API_BASE_URL = "https://cerraduras.josue.ink";
 
 // ── Identify button ("mírame") + factory reset de provisioning ─────────────
 // GPIO21, pulsador N.O. a GND con INPUT_PULLUP: LOW = pulsado.
-// Mantenerlo al arrancar borra las credenciales WiFi (igual que GPIO4 antes).
+// F151.1: al arrancar hay que MANTENERLO 3 s para borrar el WiFi. Una sola
+// lectura LOW ya no borra nada: un pin flotante o un contacto accidental
+// dejaba la placa sin red y sin forma de saberlo (incidente HOTEL1 2026-11-24).
 #define IDENTIFY_PIN             21
 #define IDENTIFY_DEBOUNCE_MS     50
+#define FACTORY_RESET_HOLD_MS    3000UL   // pulsación larga para borrar WiFi
+#define FACTORY_RESET_RELEASE_MS 10000UL  // tope de espera de liberación (no colgar)
+#define FACTORY_RESET_BLINK_MS   200UL    // parpadeo de aviso durante la cuenta
+
+// ── F151.1: motivo del provisioning (diagnóstico sin monitor serie) ─────────
+// Se guarda en NVS y se envía en el heartbeat. El servidor lo copia a
+// meta_json del dispositivo; es informativo y no cambia el comportamiento.
+#define WIFI_CONNECT_ATTEMPTS    3        // intentos antes de abrir el AP
+#define WIFI_CONNECT_TRIES       30       // 30 × 500 ms = 15 s por intento
 
 // ── Fase 39: anuncio de inventario de fábrica ───────────────────────────────
 // El backend conserva el estado autoritativo; estos valores solo viven en RAM.
@@ -464,6 +478,63 @@ void factoryResetProvisioning() {
   Serial.println("[FACTORY-RESET] WiFi reiniciado; credencial individual conservada y portal reabierto");
 }
 
+// ── F151.1: diagnóstico del provisioning sin monitor serie ──────────────────
+// Motivo por el que se abrió el portal (o por el que se borró el WiFi), estado
+// WiFi en ese momento y número de veces acumulado. Se envía en el heartbeat.
+static String provReason = "none";
+static int    provWifiStatus = 255;
+static int    provCount = 0;
+
+void loadProvisioningInfo() {
+  Preferences prefs;
+  prefs.begin("cerraduras", true);
+  provReason     = prefs.getString("prov_reason", "none");
+  provWifiStatus = prefs.getInt("prov_status", 255);
+  provCount      = prefs.getInt("prov_count", 0);
+  prefs.end();
+}
+
+void recordProvisioningReason(const char *reason, int wifiStatus) {
+  provReason     = String(reason);
+  provWifiStatus = wifiStatus;
+  provCount++;
+  Preferences prefs;
+  prefs.begin("cerraduras", false);
+  prefs.putString("prov_reason", provReason);
+  prefs.putInt("prov_status", provWifiStatus);
+  prefs.putInt("prov_count", provCount);
+  prefs.end();
+  Serial.printf("[PROV] motivo=%s wifi_status=%d total=%d\n",
+                provReason.c_str(), provWifiStatus, provCount);
+}
+
+// ── F151.1: pulsación larga al arrancar ─────────────────────────────────────
+// Devuelve true SOLO si el pulsador se mantiene en LOW FACTORY_RESET_HOLD_MS
+// seguidos. Si se suelta antes, se conserva el WiFi y el arranque continúa.
+bool factoryResetHeldAtBoot() {
+  if (digitalRead(IDENTIFY_PIN) != LOW) return false;
+
+  Serial.printf("[FACTORY-RESET] Pulsador en LOW — mantén %lu ms para borrar el WiFi\n",
+                (unsigned long) FACTORY_RESET_HOLD_MS);
+  unsigned long start = millis();
+  unsigned long lastBlink = start;
+  while (millis() - start < FACTORY_RESET_HOLD_MS) {
+    if (digitalRead(IDENTIFY_PIN) != LOW) {
+      digitalWrite(LED_GREEN_PIN, LOW);
+      Serial.println("[FACTORY-RESET] Soltado antes de tiempo — se conserva el WiFi");
+      return false;
+    }
+    if (millis() - lastBlink >= FACTORY_RESET_BLINK_MS) {
+      lastBlink = millis();
+      digitalWrite(LED_GREEN_PIN, !digitalRead(LED_GREEN_PIN));
+    }
+    delay(20);
+  }
+  digitalWrite(LED_GREEN_PIN, HIGH);
+  Serial.println("[FACTORY-RESET] Pulsación larga confirmada");
+  return true;
+}
+
 void addDeviceAuth(HTTPClient &http) {
   if (deviceFactoryKey.length() > 0) http.addHeader("X-API-Key", deviceFactoryKey);
 }
@@ -746,27 +817,42 @@ bool connectWithNvs() {
 
   if (ssid.length() == 0) {
     Serial.println("[WIFI] NVS vacío — se necesita provisioning.");
+    recordProvisioningReason("no_ssid", (int) WiFi.status());
     return false;
   }
 
-  Serial.printf("[WIFI] Conectando con NVS → SSID=%s...\n", ssid.c_str());
-  WiFi.mode(WIFI_STA);
-  configureRadio();   // LOW-POWER: TX reducido antes de asociar
-  WiFi.begin(ssid.c_str(), pass.c_str());
+  // F151.1: un solo intento de 15 s mandaba la placa al portal por un corte
+  // momentáneo del router. Se reintenta sin borrar nunca las credenciales.
+  for (int attempt = 1; attempt <= WIFI_CONNECT_ATTEMPTS; attempt++) {
+    Serial.printf("[WIFI] Conectando con NVS → SSID=%s (intento %d/%d)...\n",
+                  ssid.c_str(), attempt, (int) WIFI_CONNECT_ATTEMPTS);
+    WiFi.mode(WIFI_STA);
+    configureRadio();   // LOW-POWER: TX reducido antes de asociar
+    WiFi.begin(ssid.c_str(), pass.c_str());
 
-  int attempts = 0;
-  while (WiFi.status() != WL_CONNECTED && attempts < 30) { // ~15s timeout
-    delay(500);
-    Serial.print(".");
-    attempts++;
+    int tries = 0;
+    while (WiFi.status() != WL_CONNECTED && tries < WIFI_CONNECT_TRIES) {
+      delay(500);
+      Serial.print(".");
+      tries++;
+    }
+
+    if (WiFi.status() == WL_CONNECTED) {
+      wifiConnectedFeedback();
+      return true;
+    }
+
+    Serial.printf("\n[WIFI] Intento %d fallido (status=%d).\n",
+                  attempt, (int) WiFi.status());
+    if (attempt < WIFI_CONNECT_ATTEMPTS) {
+      // Sin borrar credenciales ni AP: solo reinicia la asociación STA.
+      WiFi.disconnect(false, false);
+      delay(1000);
+    }
   }
 
-  if (WiFi.status() == WL_CONNECTED) {
-    wifiConnectedFeedback();
-    return true;
-  }
-
-  Serial.println("\n[WIFI] Falló conexión con NVS.");
+  Serial.println("[WIFI] Falló conexión con NVS tras todos los intentos.");
+  recordProvisioningReason("wifi_fail", (int) WiFi.status());
   return false;
 }
 
@@ -1430,14 +1516,21 @@ void setup() {
   deviceFactoryKey = loadOrCreateFactoryKey();
 
   pinMode(IDENTIFY_PIN, INPUT_PULLUP);
-  lastIdentifyState = digitalRead(IDENTIFY_PIN);
-  if (lastIdentifyState == LOW) {
-    Serial.println("[FACTORY-RESET] Botón mantenido durante arranque: esperando liberación...");
+  loadProvisioningInfo();
+  // F151.1: una sola lectura LOW ya NO borra el WiFi. Hay que mantener el
+  // pulsador 3 s; si se suelta antes, el arranque sigue normal.
+  if (factoryResetHeldAtBoot()) {
+    recordProvisioningReason("button", -1);
     factoryResetProvisioning();
-    while (digitalRead(IDENTIFY_PIN) == LOW) delay(20);
+    // La espera de liberación tiene tope: un pin atascado en LOW no debe
+    // colgar el arranque (antes era un bucle infinito).
+    unsigned long releaseStart = millis();
+    while (digitalRead(IDENTIFY_PIN) == LOW &&
+           millis() - releaseStart < FACTORY_RESET_RELEASE_MS) delay(20);
     delay(250);
     ESP.restart();
   }
+  lastIdentifyState = digitalRead(IDENTIFY_PIN);
 
   String id = chipId();
   Serial.println("\n==============================================");
@@ -1524,6 +1617,10 @@ void setup() {
   // Con timeout de 5 min el portal reinicia y reintenta la red guardada; si
   // vuelve a fallar, portal de nuevo → siempre recuperable desde el AP.
   if (!nvsConnected) {
+    // connectWithNvs() ya anotó el motivo (no_ssid / wifi_fail) y el estado
+    // WiFi real en ese momento; queda en NVS y viaja en el heartbeat.
+    Serial.printf("[PROV] Abriendo portal AP (motivo=%s, wifi_status=%d)\n",
+                  provReason.c_str(), provWifiStatus);
     startWiFiManager();
   }
 
@@ -1770,12 +1867,15 @@ void loop() {
 
       // F33: send heartbeat with batch sub_kinds for all ESP32 sub-devices
       String hbBody;
-      hbBody.reserve(250);  // Fase 1: pre-allocate
+      hbBody.reserve(400);  // Fase 1: pre-allocate (F151.1 añade diagnóstico)
       hbBody = "{\"external_id\":\"" + chipId() + "\",\"sub_kinds\":[\"RPI\",\"SCANNER\",\"LOCK\"]"
                  ",\"installation_pack\":\"" INSTALLATION_PACK "\""
                  ",\"firmware_variant\":\"" OTA_FW_VARIANT "\",\"firmware_version\":\"" OTA_FW_VERSION "\""
                  ",\"ota_capable\":true,\"ota_protocol\":\"" OTA_PROTOCOL "\",\"ota_state\":\"idle\""
-                 ",\"remote_open_capable\":true}";
+                 ",\"remote_open_capable\":true"
+                 ",\"provisioning_reason\":\"" + provReason + "\""
+                 ",\"provisioning_count\":" + String(provCount) +
+                 ",\"provisioning_wifi_status\":" + String(provWifiStatus) + "}";
       HTTPClient &hb = apiHttpSession();
       beginApiRequest(hb, String(API_BASE_URL) + "/dashboard-api/device-heartbeat");
       hb.addHeader("Content-Type", "application/json");
