@@ -260,7 +260,7 @@ tr:hover td{background:rgba(108,142,224,.05)}
       <button class="btn btn-o btn-sm" @click="refreshAll()" title="Actualizar datos">↻</button>
     </div>
   </header>
-  <main class="main"><div x-html="render() || ''"></div>
+  <main class="main">
     <!-- F149: plano 3D persistente (fuera de x-html para que no se recree) -->
     <section id="vv-map-card" class="vv-map-card" x-show="p==='ro'" x-cloak>
       <div class="vv-map-card__head">
@@ -273,6 +273,7 @@ tr:hover td{background:rgba(108,142,224,.05)}
       <iframe id="vv-map-frame" src="/panel/map-frame" title="Mapa en vivo Vía Valentia"
               loading="lazy" referrerpolicy="no-referrer"></iframe>
     </section>
+  <div x-html="render() || ''"></div>
   </main>
 </div>
 <div x-show="toast.show" class="toast" role="status" aria-live="polite" :class="'toast-'+toast.type" x-text="toast.msg || ''" @click="toast.show=false" style="cursor:pointer"></div>
