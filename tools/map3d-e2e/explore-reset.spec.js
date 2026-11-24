@@ -96,11 +96,13 @@ test('el listado de Explorar va en orden numérico desde la 01', async () => {
   await closeExplore();
 });
 
-test('clic en una sala enfoca y un clic en vacío vuelve a la vista normal', async () => {
+test('elegir una sala enfoca y un clic en vacío vuelve a la vista normal', async () => {
   const base = await boot('?floor=2');
-  await page.locator('.vv-label--room').first().click();
+  // El foco de cámara lo produce la selección (listado o búsqueda): el clic en
+  // el rótulo 3D abre la ficha sin moverse.
+  await openExplore();
+  await page.locator('.vv-roomlist__item').first().click();
   await expect(page.locator('.vv-sheet--open')).toBeVisible();
-  await expect(page.locator('.vv-arc--open')).toBeVisible();
   // La cámara se ha acercado (deja de coincidir con la vista general).
   await page.waitForTimeout(900);
   const focused = await cameraSnapshot();
