@@ -1238,8 +1238,8 @@ phase22() {
   grep_pass "el orden numérico es puro y comprobable" 'function sortByNumber' "$VV_JS/model/nav.js"
 
   grep_pass "el picking avisa del clic en vacío" 'onMiss' "$VV_JS/scene/picking.js"
-  grep_pass "main conecta el clic en vacío con la vista normal" 'onMiss: () => resetView()' "$VV_JS/main.js"
-  grep_pass "la vista normal encuadra la planta actual" 'function resetView()' "$VV_JS/main.js"
+  grep_pass "main conecta el clic en vacío con la vista normal" 'onMiss: \(\) => resetView\(\)' "$VV_JS/main.js"
+  grep_pass "la vista normal encuadra la planta actual" 'function resetView\(\)' "$VV_JS/main.js"
   grep_pass "Esc vuelve a la vista normal" 'resetView\(\);' "$VV_JS/main.js"
 
   unit_node nav.test.js
