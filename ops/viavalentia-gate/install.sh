@@ -26,7 +26,7 @@ fi
 
 echo "[1/6] Copiando código a ${DEST}"
 mkdir -p "$DEST"
-cp -r "$SRC/lib" "$SRC/public" "$SRC/server.js" "$SRC/package.json" "$DEST/"
+cp -r "$SRC/lib" "$SRC/public" "$SRC/bin" "$SRC/server.js" "$SRC/package.json" "$DEST/"
 if [ -f "$SRC/package-lock.json" ]; then
   cp "$SRC/package-lock.json" "$DEST/"
 fi
@@ -67,11 +67,29 @@ PROXY_PREFIX=/viavalentia
 GATE_TOKEN_FILE=${TOKEN_FILE}
 GATE_SECRET=${GATE_SECRET}
 PATTERN_HASH=${PATTERN_HASH}
+PATTERN_HASH_VIEWER=${PATTERN_HASH}
+PATTERN_HASH_EDITOR=
 EOF
   chmod 600 "$DEST/.env"
-  echo "  .env creado (mismo patrón que el gate del Panel Élfico)"
+  echo "  .env creado (patrón de solo lectura copiado del gate del Panel Élfico)"
+  echo "  fija el patrón de edición con: node ${DEST}/bin/set-pattern.js --role=editor --stdin"
 else
   echo "  .env ya existe: se conserva"
+  # Migración F149.5: instalaciones antiguas solo tienen PATTERN_HASH; ese
+  # patrón sigue valiendo como solo lectura.
+  if ! grep -qE '^PATTERN_HASH_VIEWER=' "$DEST/.env"; then
+    OLD_HASH="$(grep -E '^PATTERN_HASH=' "$DEST/.env" | head -1 | cut -d= -f2-)"
+    if [ -n "$OLD_HASH" ]; then
+      printf 'PATTERN_HASH_VIEWER=%s\n' "$OLD_HASH" >> "$DEST/.env"
+      chmod 600 "$DEST/.env"
+      echo "  PATTERN_HASH_VIEWER añadido (solo lectura)"
+    fi
+  fi
+  if ! grep -qE '^PATTERN_HASH_EDITOR=' "$DEST/.env"; then
+    printf 'PATTERN_HASH_EDITOR=\n' >> "$DEST/.env"
+    chmod 600 "$DEST/.env"
+    echo "  PATTERN_HASH_EDITOR vacío: /viavalentia será solo lectura hasta fijarlo"
+  fi
 fi
 
 echo "[5/6] Unidad systemd"

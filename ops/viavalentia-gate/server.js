@@ -13,6 +13,12 @@
  * es un secreto compartido con PHP (fichero 0600). PHP la exige para servir la
  * página y emitir la sesión del mapa: entrar por el puerto interno saltándose el
  * gate no sirve. La cabecera que envíe el cliente siempre se elimina.
+ *
+ * Dos patrones, dos roles (F149.5):
+ *   - `PATTERN_HASH` (o `PATTERN_HASH_VIEWER`): solo lectura del plano;
+ *   - `PATTERN_HASH_EDITOR`: además permite editar y publicar posiciones.
+ * El rol viaja a PHP en `X-VV-Gate-Role`, derivado de la cookie verificada y
+ * nunca de lo que envíe el cliente.
  */
 
 const fs = require('fs');
@@ -27,12 +33,17 @@ loadEnv();
 
 const pattern = require('./lib/pattern');
 const session = require('./lib/session');
+const roles = require('./lib/roles');
 
 // ── Config ──────────────────────────────────────────────────────────────────
 const PORT = parseInt(process.env.PORT || '8096', 10);
 const HOST = '127.0.0.1';
 let GATE_SECRET = (process.env.GATE_SECRET || '');
-let PATTERN_HASH = process.env.PATTERN_HASH || '';
+// Patrón de solo lectura. `PATTERN_HASH` se conserva como alias para no romper
+// instalaciones antiguas (F149) cuyo `.env` solo define esa clave.
+let PATTERN_HASH = process.env.PATTERN_HASH_VIEWER || process.env.PATTERN_HASH || '';
+// Patrón de edición. Opcional: sin él nadie puede editar desde /viavalentia.
+let PATTERN_HASH_EDITOR = process.env.PATTERN_HASH_EDITOR || '';
 const SESSION_TTL_DAYS = parseInt(process.env.SESSION_TTL_DAYS || '12', 10);
 const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || '';
 const COOKIE_SECURE = String(process.env.COOKIE_SECURE || 'true') !== 'false';
@@ -47,8 +58,11 @@ const LOCK_LEVEL_MAX = 8;
 const NAME = 'viavalentia-gate';
 
 if (!GATE_SECRET || !PATTERN_HASH) {
-  console.error(`[${NAME}] FATAL: falta GATE_SECRET o PATTERN_HASH en .env`);
+  console.error(`[${NAME}] FATAL: falta GATE_SECRET o PATTERN_HASH(_VIEWER) en .env`);
   process.exit(1);
+}
+if (!PATTERN_HASH_EDITOR) {
+  console.warn(`[${NAME}] aviso: sin PATTERN_HASH_EDITOR; el acceso por /viavalentia será solo de lectura`);
 }
 
 /** Lee (o relee) el token compartido con PHP. */
@@ -170,6 +184,23 @@ function cookieOptions(maxAgeMs) {
   return opts;
 }
 
+/**
+ * La cookie `map_session` la emite PHP (`HttpOnly`, `SameSite=Strict`). El gate
+ * solo la borra al cerrar sesión o al entrar con otro patrón; los atributos
+ * deben coincidir para que el navegador acepte el borrado.
+ */
+function mapSessionCookieOptions(maxAgeMs) {
+  const opts = {
+    path: '/',
+    httpOnly: true,
+    secure: COOKIE_SECURE,
+    sameSite: 'strict',
+    maxAge: maxAgeMs,
+  };
+  if (COOKIE_DOMAIN) opts.domain = COOKIE_DOMAIN;
+  return opts;
+}
+
 // ── Pantalla de desbloqueo ──────────────────────────────────────────────────
 function securityHeaders(res) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet, noimageindex');
@@ -190,14 +221,20 @@ function serveUnlock(req, res) {
   res.sendFile(path.join(ROOT, 'public', 'unlock.html'));
 }
 
-function currentPatternHash() {
+/**
+ * Relee los hashes en cada intento: cambiar el patrón no requiere reiniciar.
+ * @returns {{viewer:string, editor:string}}
+ */
+function currentPatternHashes() {
   try {
     const fresh = readEnvFile();
-    if (fresh.PATTERN_HASH) PATTERN_HASH = fresh.PATTERN_HASH;
+    const viewer = fresh.PATTERN_HASH_VIEWER || fresh.PATTERN_HASH;
+    if (viewer) PATTERN_HASH = viewer;
+    if (fresh.PATTERN_HASH_EDITOR !== undefined) PATTERN_HASH_EDITOR = fresh.PATTERN_HASH_EDITOR;
   } catch (_) {
     /* conserva el último válido */
   }
-  return PATTERN_HASH;
+  return { viewer: PATTERN_HASH, editor: PATTERN_HASH_EDITOR };
 }
 
 // ── App ─────────────────────────────────────────────────────────────────────
@@ -239,32 +276,45 @@ app.post('/__gate/unlock', express.json({ limit: '8kb' }), async (req, res) => {
   }
 
   const lockedFor = registerFailure(ip);
-  let correct = false;
+  const hashes = currentPatternHashes();
+  const editorConfigured = hashes.editor !== '';
+  let viewerMatched = false;
+  let editorMatched = false;
   try {
-    correct = await pattern.verifyPatternAsync(candidate, currentPatternHash());
+    viewerMatched = await pattern.verifyPatternAsync(candidate, hashes.viewer);
+    editorMatched = editorConfigured
+      ? await pattern.verifyPatternAsync(candidate, hashes.editor)
+      : false;
   } catch (_) {
-    correct = false;
+    viewerMatched = false;
+    editorMatched = false;
   }
 
-  if (!correct) {
+  if (!viewerMatched && !editorMatched) {
     logAuth({ event: 'unlock_fail', ip, reason: 'mismatch', lockedFor: lockedFor || 0 });
     return res.status(401).json({ ok: false, error: 'Patrón incorrecto' });
   }
 
   registerSuccess(ip);
-  const { token, payload } = session.issue(GATE_SECRET, SESSION_TTL_DAYS);
+  const role = roles.resolveRole({ viewerMatched, editorMatched, editorConfigured });
+  const { token, payload } = session.issue(GATE_SECRET, SESSION_TTL_DAYS, { role });
   res.cookie(COOKIE_NAME, token, cookieOptions(SESSION_TTL_DAYS * 86400 * 1000));
-  logAuth({ event: 'unlock_ok', ip, jti: payload.jti, exp: payload.exp });
-  return res.json({ ok: true });
+  // La sesión del mapa la emite PHP; al cambiar de patrón se invalida la
+  // anterior para que no conserve permisos del otro rol.
+  res.cookie('map_session', '', mapSessionCookieOptions(0));
+  logAuth({ event: 'unlock_ok', ip, role, jti: payload.jti, exp: payload.exp });
+  return res.json({ ok: true, role });
 });
 
 app.post('/__gate/logout', (req, res) => {
   const payload = sessionFromReq(req);
   if (payload && payload.jti) {
     session.revoke(payload.jti);
-    logAuth({ event: 'logout', ip: getClientIp(req), jti: payload.jti });
+    logAuth({ event: 'logout', ip: getClientIp(req), role: payload.role || roles.VIEWER, jti: payload.jti });
   }
   res.cookie(COOKIE_NAME, '', cookieOptions(0));
+  // Sin esto, la sesión de PHP seguiría autenticando contra la API.
+  res.cookie('map_session', '', mapSessionCookieOptions(0));
   return res.json({ ok: true });
 });
 
@@ -288,8 +338,9 @@ app.use((req, res, next) => {
 
 // ── Proxy al backend ────────────────────────────────────────────────────────
 app.use((req, res, next) => {
-  // El cliente nunca puede falsificar la cabecera de confianza del gate.
+  // El cliente nunca puede falsificar las cabeceras de confianza del gate.
   delete req.headers['x-vv-gate-token'];
+  delete req.headers['x-vv-gate-role'];
   delete req.headers['x-panel-gate'];
   next();
 });
@@ -302,11 +353,15 @@ const proxy = createProxyMiddleware({
   timeout: 0,
   logLevel: 'warn',
   on: {
-    proxyReq: (proxyReq) => {
+    proxyReq: (proxyReq, req) => {
       const token = gateToken();
       if (token) {
         proxyReq.setHeader('X-VV-Gate-Token', token);
       }
+      // El rol sale de la cookie verificada; el valor que enviara el cliente se
+      // borró antes y aquí se sobrescribe por el del servidor.
+      const claims = sessionFromReq(req);
+      proxyReq.setHeader('X-VV-Gate-Role', roles.normalizeRole(claims && claims.role));
     },
     error: (err, req, res) => {
       logAuth({ event: 'proxy_error', url: req.url, error: err.code || err.message });

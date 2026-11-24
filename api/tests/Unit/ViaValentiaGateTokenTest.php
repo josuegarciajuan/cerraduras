@@ -125,12 +125,65 @@ $session = new MapSessionService();
 $issued = $session->issue('test');
 check($session->validate($issued['token']) !== null, 'la sesión emitida valida con la configuración real');
 
+// ── Rol de acceso: solo lectura vs edición (F149.5) ───────────────────
+$mapSource = '';
+if (preg_match('/private function tryMapSession.*?\n    \}/s', $source, $m)) {
+    $mapSource = $m[0];
+}
+check(str_contains($mapSource, 'MapSessionService::canEdit($claims)'), 'map:write depende del rol de la sesión');
+check(str_contains($mapSource, "'map:read'"), 'la lectura sigue disponible para los dos roles');
+check(!preg_match("/\n\s+'map:write',/", $mapSource), 'map:write no se concede de forma incondicional');
+
+$pageSource = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Http/Controllers/ViaValentiaPageController.php');
+check(str_contains($pageSource, 'HTTP_X_VV_GATE_ROLE'), 'la página lee el rol que envía el gate');
+check(str_contains($pageSource, 'MapSessionService::normalizeRole'), 'normaliza el rol recibido');
+check(str_contains($pageSource, '$sameRole'), 'reemite la sesión si cambia el rol');
+check(str_contains($pageSource, '{{VV_ROLE}}') && str_contains($pageSource, '{{VV_CAN_EDIT}}'),
+    'la plantilla recibe rol y capacidad de edición');
+
+// Con cabecera `editor` la página habilita el editor; con `viewer`, no.
+$_SERVER['HTTP_X_VV_GATE_TOKEN'] = $token;
+$_SERVER['HTTP_X_VV_GATE_ROLE'] = 'editor';
+$_COOKIE = [];
+$editorResponse = $controller->page(Request::fromGlobals());
+check($editorResponse->status === 200, 'page() con rol editor responde 200', (string) $editorResponse->status);
+check(str_contains($editorResponse->body, 'name="vv-role" content="editor"'), 'la página publica el rol editor');
+check(str_contains($editorResponse->body, 'name="vv-can-edit" content="true"'), 'editor recibe can-edit=true');
+check(!str_contains($editorResponse->body, '{{VV_CAN_EDIT}}'), 'no quedan marcadores sin sustituir');
+
+$_SERVER['HTTP_X_VV_GATE_ROLE'] = 'viewer';
+$_COOKIE = [];
+$viewerResponse = $controller->page(Request::fromGlobals());
+check(str_contains($viewerResponse->body, 'name="vv-can-edit" content="false"'), 'viewer recibe can-edit=false');
+check(str_contains($viewerResponse->body, 'name="vv-role" content="viewer"'), 'la página publica el rol viewer');
+
+// Sin cabecera (p. ej. acceso antiguo) se degrada a solo lectura.
+unset($_SERVER['HTTP_X_VV_GATE_ROLE']);
+$_COOKIE = [];
+$noHeader = $controller->page(Request::fromGlobals());
+check(str_contains($noHeader->body, 'name="vv-can-edit" content="false"'), 'sin cabecera de rol → solo lectura');
+
+// El cierre de sesión del gate borra también la sesión del mapa.
+$gateServer = (string) file_get_contents(dirname(__DIR__, 3) . '/ops/viavalentia-gate/server.js');
+check(str_contains($gateServer, "app.post('/__gate/logout'"), 'el gate expone cierre de sesión');
+check(str_contains($gateServer, "res.cookie('map_session', ''"), 'el cierre invalida map_session');
+check(str_contains($gateServer, "delete req.headers['x-vv-gate-role']"), 'el cliente no puede falsificar el rol');
+
 // ── La página existe ──────────────────────────────────────────────────
 $page = dirname(__DIR__, 2) . '/public/viavalentia/index.html';
 check(is_file($page), 'existe public/viavalentia/index.html');
 $html = (string) file_get_contents($page);
 check(str_contains($html, '{{VV_MODE}}'), 'la página declara el modo');
 check(str_contains($html, '{{VV_CSRF}}'), 'la página recibe el token CSRF');
+check(str_contains($html, '{{VV_ROLE}}'), 'la página declara el rol de acceso');
+check(str_contains($html, '{{VV_CAN_EDIT}}'), 'la página declara la capacidad de edición');
+
+// El editor y el botón Salir se controlan en el cliente con esa capacidad.
+$mainJs = (string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/viavalentia/js/main.js');
+check(str_contains($mainJs, "name=\"vv-can-edit\""), 'main.js lee can-edit');
+check(str_contains($mainJs, 'if (VVDrafts && canEdit)'), 'sin permiso no se crea el editor');
+check(str_contains($mainJs, "fetch('/__gate/logout'"), 'el botón Salir llama al cierre de sesión');
+check(str_contains($mainJs, "if (mode !== 'embed')"), 'Salir solo en el acceso independiente');
 
 echo "\n" . str_repeat('=', 60) . "\n";
 echo "Passed: {$passed}  Failed: {$failed}\n";
