@@ -1033,9 +1033,10 @@ body { -webkit-font-smoothing: antialiased; }
   .vv-brand { gap: 8px; }
   .vv-brand__mark { width: 32px; height: 32px; border-radius: 8px; }
   .vv-eyebrow { display: none; }
-  .vv-brand h1 { font-size: 18px; }
+  .vv-brand h1 { font-size: 18px; white-space: nowrap; }
   .vv-status { display: none; }
-  .vv-header__actions { margin-left: auto; }
+  .vv-header__actions { margin-left: auto; gap: 6px; }
+  .vv-header__actions .vv-btn { white-space: nowrap; }
   .vv-workspace { padding: 0; gap: 0; }
   .vv-scene-shell { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
   .vv-explore {
@@ -1061,6 +1062,15 @@ body { -webkit-font-smoothing: antialiased; }
   :root { --vv-header-h: 54px; }
   .vv-brand__mark { width: 30px; height: 30px; }
   .vv-brand h1 { font-size: 16px; }
+  /* El título sigue para lectores de pantalla, sin ocupar la cabecera. */
+  .vv-brand__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .vv-explore-toggle { padding: 6px 9px; font-size: 11px; }
   .vv-sheet { width: 100%; }
   .vv-elevator__buttons { gap: 10px; }
