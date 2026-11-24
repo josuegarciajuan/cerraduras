@@ -74,6 +74,26 @@ $service->revoke($payload['jti']);
 check($service->isRevoked($payload['jti']), 'tras revocar, el jti consta como revocado');
 check($service->validate($token, 1_800_000_100) === null, 'un token revocado no valida');
 
+// ── Rol de acceso (F149.5) ────────────────────────────────────────────
+$viewer = $service->issue('gate', 1_800_000_000);
+check(($viewer['payload']['role'] ?? '') === MapSessionService::ROLE_VIEWER, 'por defecto la sesión es viewer');
+check(!MapSessionService::canEdit($viewer['payload']), 'viewer no puede editar');
+
+$editor = $service->issue('gate', 1_800_000_000, MapSessionService::ROLE_EDITOR);
+check(($editor['payload']['role'] ?? '') === MapSessionService::ROLE_EDITOR, 'la sesión de edición lleva role=editor');
+check(MapSessionService::canEdit($editor['payload']), 'editor puede editar');
+$editorClaims = $service->validate($editor['token'], 1_800_000_100);
+check($editorClaims !== null && MapSessionService::canEdit($editorClaims), 'el token de edición valida su rol');
+
+$bogus = $service->issue('gate', 1_800_000_000, 'superadmin');
+check(($bogus['payload']['role'] ?? '') === MapSessionService::ROLE_VIEWER, 'un rol desconocido degrada a viewer');
+check(!MapSessionService::canEdit($bogus['payload']), 'un rol desconocido no concede edición');
+
+check(!MapSessionService::canEdit(null), 'sin claims no hay edición');
+check(!MapSessionService::canEdit([]), 'sin claim role no hay edición (sesiones F149 antiguas)');
+check(MapSessionService::canEdit(['role' => 'editor']), 'claim role=editor concede edición');
+check(MapSessionService::normalizeRole('EDITOR') === MapSessionService::ROLE_VIEWER, 'el rol es sensible a mayúsculas');
+
 // ── Unicidad ──────────────────────────────────────────────────────────
 $a = $service->issue('gate', 1_800_000_000);
 $b = $service->issue('gate', 1_800_000_000);

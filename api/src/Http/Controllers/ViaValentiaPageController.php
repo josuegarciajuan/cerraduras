@@ -32,6 +32,10 @@ final class ViaValentiaPageController
 
     /**
      * GET /viavalentia
+     *
+     * El rol lo decide el gate según el patrón usado (`X-VV-Gate-Role`). Si la
+     * cookie existente pertenece al otro rol se reemite: así entrar con el
+     * patrón de edición no conserva una sesión de solo lectura (ni al revés).
      */
     public function page(Request $request): Response
     {
@@ -40,37 +44,48 @@ final class ViaValentiaPageController
         }
 
         $session = $this->sessionService();
-        // Reutiliza la sesión existente si sigue siendo válida.
+        $role = MapSessionService::normalizeRole($_SERVER['HTTP_X_VV_GATE_ROLE'] ?? null);
         $existing = $session->validate($request->cookie($session->cookieName()));
-        $response = null;
-        if ($existing === null) {
-            $issued = $session->issue('gate');
-            $claims = $issued['payload'];
-            $response = $this->html('standalone', (string) $claims['csrf'], "'none'");
-            $opts = $session->cookieOptions();
-            $response->withCookie(
-                $session->cookieName(),
-                $issued['token'],
-                (int) $opts['expires'],
-                '/',
-                '',
-                (bool) $opts['secure'],
-                (bool) $opts['httponly'],
-                (string) $opts['samesite']
-            );
-            return $response;
+        $sameRole = is_array($existing)
+            && MapSessionService::normalizeRole($existing['role'] ?? null) === $role;
+
+        if ($sameRole) {
+            return $this->html('standalone', (string) ($existing['csrf'] ?? ''), "'none'", $role);
         }
 
-        return $this->html('standalone', (string) ($existing['csrf'] ?? ''), "'none'");
+        $issued = $session->issue('gate', null, $role);
+        $claims = $issued['payload'];
+        $response = $this->html('standalone', (string) $claims['csrf'], "'none'", $role);
+        $opts = $session->cookieOptions();
+        $response->withCookie(
+            $session->cookieName(),
+            $issued['token'],
+            (int) $opts['expires'],
+            '/',
+            '',
+            (bool) $opts['secure'],
+            (bool) $opts['httponly'],
+            (string) $opts['samesite']
+        );
+        return $response;
     }
 
     /**
      * GET /panel/map-frame (CrmSessionMiddleware + PanelAccessMiddleware)
+     *
+     * El modo embebido no usa la sesión del plano: manda la sesión CRM. El rol
+     * de edición se deduce del usuario CRM con los mismos roles que reciben
+     * `map:write` en `AuthApiKeyMiddleware` (admin y operator).
      */
     public function panelFrame(Request $request): Response
     {
-        // El modo embebido no necesita sesión propia: usa `crm_session`.
-        return $this->html('embed', '', "'self'");
+        $user = $request->attr('crm_user');
+        $crmRole = is_object($user) && isset($user->role) ? (string) $user->role : '';
+        $role = in_array($crmRole, ['admin', 'operator'], true)
+            ? MapSessionService::ROLE_EDITOR
+            : MapSessionService::ROLE_VIEWER;
+
+        return $this->html('embed', '', "'self'", $role);
     }
 
     /**
@@ -113,8 +128,10 @@ final class ViaValentiaPageController
         ], (string) file_get_contents($real));
     }
 
-    private function html(string $mode, string $csrf, string $frameAncestors): Response
+    private function html(string $mode, string $csrf, string $frameAncestors, string $role = MapSessionService::ROLE_VIEWER): Response
     {
+        $role = MapSessionService::normalizeRole($role);
+        $canEdit = $role === MapSessionService::ROLE_EDITOR ? 'true' : 'false';
         $file = $this->publicDir . '/index.html';
         if (!is_file($file)) {
             return new Response(500, ['Content-Type' => 'text/plain; charset=utf-8'], 'viavalentia/index.html no existe');
@@ -122,8 +139,8 @@ final class ViaValentiaPageController
         $nonce = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
         $html = (string) file_get_contents($file);
         $html = str_replace(
-            ['{{VV_MODE}}', '{{VV_CSRF}}', '{{VV_NONCE}}'],
-            [htmlspecialchars($mode, ENT_QUOTES), htmlspecialchars($csrf, ENT_QUOTES), $nonce],
+            ['{{VV_MODE}}', '{{VV_CSRF}}', '{{VV_NONCE}}', '{{VV_ROLE}}', '{{VV_CAN_EDIT}}'],
+            [htmlspecialchars($mode, ENT_QUOTES), htmlspecialchars($csrf, ENT_QUOTES), $nonce, $role, $canEdit],
             $html
         );
 

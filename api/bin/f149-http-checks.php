@@ -796,15 +796,25 @@ function phase5(string $admin): void
     // ── Sesión del gate válida → página + map_session ──────────────
     $issuer = $gateDir . '/bin/test-issue.js';
     check(is_file($issuer), 'F149: existe el emisor de sesión de pruebas');
-    $vvSession = '';
-    if (is_file($issuer)) {
-        $vvSession = trim((string) shell_exec('node ' . escapeshellarg($issuer) . ' 2>/dev/null'));
-    }
-    check(strlen($vvSession) > 40, 'F149: se emite una sesión vv_session de prueba', 'len=' . strlen($vvSession));
+
+    /** Emite una vv_session de prueba con el rol indicado. */
+    $issueSession = static function (string $role) use ($issuer): string {
+        if (!is_file($issuer)) {
+            return '';
+        }
+        $cmd = 'node ' . escapeshellarg($issuer) . ' --role=' . escapeshellarg($role) . ' 2>/dev/null';
+        return trim((string) shell_exec($cmd));
+    };
+
+    // ── Rol de solo lectura (F149.5) ───────────────────────────────
+    $vvSession = $issueSession('viewer');
+    check(strlen($vvSession) > 40, 'F149: se emite una vv_session de prueba (viewer)', 'len=' . strlen($vvSession));
 
     $page = httpWeb('GET', $web . '/viavalentia', ['headers' => ['Cookie: vv_session=' . $vvSession]]);
     check($page['code'] === 200, 'F149: /viavalentia con sesión del gate → 200', 'HTTP ' . $page['code']);
     check(str_contains($page['body'], 'vv-mode" content="standalone"'), 'F149: la página llega en modo standalone');
+    check(str_contains($page['body'], 'vv-role" content="viewer"'), 'F149.5: el patrón de lectura abre en viewer');
+    check(str_contains($page['body'], 'vv-can-edit" content="false"'), 'F149.5: viewer no recibe el editor');
     check((bool) preg_match('/frame-ancestors \'none\'/i', $page['headers']), 'F149: CSP frame-ancestors none');
     check((bool) preg_match('/Set-Cookie:\s*map_session=[^;]+/i', $page['headers']), 'F149: emite la cookie map_session');
     check((bool) preg_match('/Set-Cookie:\s*map_session=[^\r\n]*HttpOnly/i', $page['headers']), 'F149: map_session es HttpOnly');
@@ -815,9 +825,10 @@ function phase5(string $admin): void
     if (preg_match('/Set-Cookie:\s*(map_session=[^;]+)/i', $page['headers'], $m)) {
         $mapCookie = $m[1];
     }
+    $putBody = json_encode(['revision' => -1, 'changes' => []]);
     check($mapCookie !== '', 'F149: se captura la cookie map_session');
     if ($mapCookie !== '') {
-        // ── API con map_session ──────────────────────────────────
+        // ── API con map_session (viewer) ─────────────────────────
         $state = httpWeb('GET', $web . '/api/v1/map/state', ['headers' => ['Cookie: ' . $mapCookie]]);
         check($state['code'] === 200, 'F149: /map/state con map_session → 200', 'HTTP ' . $state['code']);
         $stateJson = json_decode($state['body'], true);
@@ -829,23 +840,50 @@ function phase5(string $admin): void
         }
         check(strlen($csrf) === 32, 'F149: la página expone el token CSRF');
 
-        $putBody = json_encode(['revision' => -1, 'changes' => []]);
         $noCsrf = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
             'headers' => ['Cookie: ' . $mapCookie, 'Content-Type: application/json'],
             'body' => $putBody,
         ]);
         check($noCsrf['code'] === 403 && str_contains($noCsrf['body'], 'csrf_required'), 'F149: escritura sin X-CSRF → 403 csrf_required', 'HTTP ' . $noCsrf['code']);
 
-        $withCsrf = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
+        // F149.5: el rol de solo lectura no recibe `map:write` ni con CSRF.
+        $viewerWrite = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
             'headers' => ['Cookie: ' . $mapCookie, 'Content-Type: application/json', 'X-CSRF: ' . $csrf],
             'body' => $putBody,
         ]);
-        check($withCsrf['code'] !== 403, 'F149: con X-CSRF ya no es 403 de seguridad', 'HTTP ' . $withCsrf['code']);
-        check(!str_contains($withCsrf['body'], 'csrf_required'), 'F149: la petición pasa el CSRF');
+        check($viewerWrite['code'] === 403 && str_contains($viewerWrite['body'], 'auth_insufficient_scope'),
+            'F149.5: viewer no puede publicar el plano (403 auth_insufficient_scope)', 'HTTP ' . $viewerWrite['code']);
 
         // La misma cookie sirve para las acciones de sala (scopes mínimos).
         $controls = httpWeb('GET', $web . '/api/v1/rooms/controls', ['headers' => ['Cookie: ' . $mapCookie]]);
         check($controls['code'] === 200, 'F149: map_session puede leer el control de salas', 'HTTP ' . $controls['code']);
+    }
+
+    // ── Rol de edición (F149.5) ───────────────────────────────────
+    $vvEditor = $issueSession('editor');
+    check(strlen($vvEditor) > 40, 'F149.5: se emite una vv_session de edición', 'len=' . strlen($vvEditor));
+    $editorPage = httpWeb('GET', $web . '/viavalentia', ['headers' => ['Cookie: vv_session=' . $vvEditor]]);
+    check($editorPage['code'] === 200, 'F149.5: /viavalentia con el patrón de edición → 200', 'HTTP ' . $editorPage['code']);
+    check(str_contains($editorPage['body'], 'vv-role" content="editor"'), 'F149.5: el patrón de edición abre en editor');
+    check(str_contains($editorPage['body'], 'vv-can-edit" content="true"'), 'F149.5: editor recibe el editor');
+
+    $editorCookie = '';
+    if (preg_match('/Set-Cookie:\s*(map_session=[^;]+)/i', $editorPage['headers'], $m)) {
+        $editorCookie = $m[1];
+    }
+    $editorCsrf = '';
+    if (preg_match('/name="vv-csrf" content="([^"]+)"/', $editorPage['body'], $m)) {
+        $editorCsrf = $m[1];
+    }
+    check($editorCookie !== '' && $editorCsrf !== '', 'F149.5: la sesión de edición emite map_session y CSRF');
+    if ($editorCookie !== '' && $editorCsrf !== '') {
+        $editorWrite = httpWeb('PUT', $web . '/api/v1/map/layouts/viavalentia/assignments', [
+            'headers' => ['Cookie: ' . $editorCookie, 'Content-Type: application/json', 'X-CSRF: ' . $editorCsrf],
+            'body' => $putBody,
+        ]);
+        check($editorWrite['code'] !== 403, 'F149.5: editor pasa los permisos de escritura', 'HTTP ' . $editorWrite['code']);
+        check(!str_contains($editorWrite['body'], 'csrf_required'), 'F149.5: editor con X-CSRF pasa el CSRF');
+        check(!str_contains($editorWrite['body'], 'auth_insufficient_scope'), 'F149.5: editor tiene map:write');
     }
 
     // ── Assets de la página ────────────────────────────────────────

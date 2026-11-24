@@ -12113,6 +12113,29 @@ if [ "$F149E_RC" -ne 0 ] && ! printf '%s\n' "$F149E_OUT" | grep -q '^FAIL'; then
 fi
 
 # =============================================================================
+# BLOCK 112E2 — F149.5: dos patrones (solo lectura / edición) y cierre de sesión
+# Trazabilidad: F149.5 (roles del gate, map:write condicional, botón Salir)
+# =============================================================================
+block "BLOCK 112E2 — F149.5: acceso por patrón (viewer/editor)"
+
+if F149E2_OUT=$(node tests/Unit/viavalentia-gate-roles.test.js 2>&1); then
+    while IFS= read -r line; do
+        case "$line" in
+            *"✅"*) pass "F149.5: $(printf '%s' "$line" | sed 's/.*✅ //')" ;;
+        esac
+    done < <(printf '%s\n' "$F149E2_OUT" | tail -40)
+    pass "F149.5: roles del gate en verde"
+else
+    while IFS= read -r line; do
+        case "$line" in
+            *"❌"*) fail "F149.5: $(printf '%s' "$line" | sed 's/.*❌ //')" ;;
+        esac
+    done < <(printf '%s\n' "$F149E2_OUT" | tail -40)
+    fail "F149.5: roles del gate"
+    printf '%s\n' "$F149E2_OUT" | tail -20 | sed 's/^/          /'
+fi
+
+# =============================================================================
 # BLOCK 112F — F149 fase 6: maqueta 3D estática
 # Trazabilidad: F149 (RF-573, RF-585)
 # =============================================================================

@@ -19,6 +19,10 @@ final class MapSessionService
 {
     public const COOKIE = 'map_session';
     public const VERSION = 1;
+    /** Solo lectura: ve el plano y sus controles, no edita posiciones. */
+    public const ROLE_VIEWER = 'viewer';
+    /** Lectura y edición (map:write). */
+    public const ROLE_EDITOR = 'editor';
 
     private string $secret;
     private int $ttlHours;
@@ -42,9 +46,11 @@ final class MapSessionService
     }
 
     /**
+     * @param string $role `viewer` (defecto) o `editor`; cualquier otro valor
+     *                     degrada a solo lectura.
      * @return array{token:string,payload:array<string,mixed>}
      */
-    public function issue(?string $actor = null, ?int $now = null): array
+    public function issue(?string $actor = null, ?int $now = null, string $role = self::ROLE_VIEWER): array
     {
         $now = $now ?? time();
         $payload = [
@@ -54,6 +60,7 @@ final class MapSessionService
             'jti' => bin2hex(random_bytes(12)),
             'csrf' => bin2hex(random_bytes(16)),
             'actor' => $actor !== null ? substr($actor, 0, 64) : 'gate',
+            'role' => self::normalizeRole($role),
         ];
         $body = self::b64(json_encode($payload, JSON_UNESCAPED_SLASHES) ?: '');
         $token = $body . '.' . self::b64(hash_hmac('sha256', $body, $this->secret, true));
@@ -85,7 +92,22 @@ final class MapSessionService
         if ($this->isRevoked((string) ($payload['jti'] ?? ''))) {
             return null;
         }
+        // Las sesiones anteriores a F149.5 no traen rol: son de solo lectura.
+        $payload['role'] = self::normalizeRole($payload['role'] ?? null);
         return $payload;
+    }
+
+    /** Cualquier valor distinto de `editor` degrada a `viewer`. */
+    public static function normalizeRole(mixed $role): string
+    {
+        return $role === self::ROLE_EDITOR ? self::ROLE_EDITOR : self::ROLE_VIEWER;
+    }
+
+    /** @param array<string,mixed>|null $claims */
+    public static function canEdit(?array $claims): bool
+    {
+        return is_array($claims)
+            && self::normalizeRole($claims['role'] ?? null) === self::ROLE_EDITOR;
     }
 
     public function revoke(string $jti): void
