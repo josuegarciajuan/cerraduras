@@ -19,7 +19,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=21
+TOTAL_PHASES=22
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1223,6 +1223,42 @@ phase21() {
   done
 }
 
+phase22() {
+  title "FASE 22 — Listado numérico y vuelta a la vista normal (F149.6)"
+
+  grep_pass "el listado de Explorar ordena numéricamente" 'sortByNumber' "$VV_JS/ui/nav-ui.js"
+  grep_fail "el listado ya no usa el orden del perímetro" 'nav\.keyboardOrder\(rooms\)' "$VV_JS/ui/nav-ui.js"
+  grep_pass "el orden numérico es puro y comprobable" 'function sortByNumber' "$VV_JS/model/nav.js"
+
+  grep_pass "el picking avisa del clic en vacío" 'onMiss' "$VV_JS/scene/picking.js"
+  grep_pass "main conecta el clic en vacío con la vista normal" 'onMiss: () => resetView()' "$VV_JS/main.js"
+  grep_pass "la vista normal encuadra la planta actual" 'function resetView()' "$VV_JS/main.js"
+  grep_pass "Esc vuelve a la vista normal" 'resetView\(\);' "$VV_JS/main.js"
+
+  unit_node nav.test.js
+  unit_node room-map.test.js
+
+  ensure_no_streams 90 || true
+  if run_playwright explore-reset.spec.js /tmp/f1495-explore.log; then
+    pass "listado 01→20, clic en sala, clic en vacío y Esc"
+  else
+    fail "Playwright explore-reset.spec.js"
+    tail -24 /tmp/f1495-explore.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.6' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.6"
+    fi
+  done
+  local shot
+  for shot in f1495-explore-order.png f1495-back-to-overview.png; do
+    if [ -f "$SHOTS/$shot" ]; then pass "captura $shot"; else fail "falta la captura $shot"; fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1231,7 +1267,7 @@ run_phase() {
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
-    20) phase20 ;; 21) phase21 ;;
+    20) phase20 ;; 21) phase21 ;; 22) phase22 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1269,6 +1305,7 @@ case "${1:-}" in
   printf '  18 Responsive, accesibilidad y rendimiento\n  19 Cierre integral F149.1\n'
   printf '  20 Mejoras de uso del plano (F149.2)\n'
   printf '  21 Orientación real del plano (F149.3)\n'
+  printf '  22 Listado numérico y vuelta a la vista normal (F149.6)\n'
     exit 0
     ;;
   *)

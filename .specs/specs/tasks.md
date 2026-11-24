@@ -12552,6 +12552,13 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 ## Verificación y documentación
 - [x] TSK-F149.3-05: `MapOrientationTest`, fase 21 de `verify-f149.sh`, `docs/ops-viavalentia.md` y `AGENTS.md`. → RF-616
 
+# Fase 149.6 — Listado numérico y vuelta a la vista normal
+
+- [x] TSK-F149.6-01: `VVNav.sortByNumber()` y uso en `nav-ui.js` para el listado, el buscador y el árbol accesible. → RF-634
+- [x] TSK-F149.6-02: `onMiss` en `picking.js` y `resetView()` en `main.js` (ficha, menú, selección y encuadre de la planta actual). → RF-635
+- [x] TSK-F149.6-03: `Esc` devuelve a la vista normal respetando diálogos y emergente de cámara. → RF-636
+- [x] TSK-F149.6-04: units `nav.test.js`, greps en BLOCK 112I, fase 22 de `verify-f149.sh`, Playwright `explore-reset.spec.js` y documentación. → RF-637
+
 # Fase 151 — Pinout definitivo de la base R35D-B
 
 - [x] TSK-F151-01: `R35D_DIR_PIN` a 16 en las cuatro variantes de la placa y sus copias canónicas. → RF-617

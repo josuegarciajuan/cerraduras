@@ -12247,6 +12247,28 @@ else
     fail "F149: no respeta prefers-reduced-motion"
 fi
 
+# F149.6: listado numérico y vuelta a la vista normal con clic en vacío o Esc.
+if grep -q 'sortByNumber' public/assets/viavalentia/js/ui/nav-ui.js \
+    && ! grep -q 'nav.keyboardOrder(rooms)' public/assets/viavalentia/js/ui/nav-ui.js; then
+    pass "F149.6: el listado de Explorar usa orden numérico"
+else
+    fail "F149.6: el listado de Explorar no usa orden numérico"
+fi
+
+if grep -q 'onMiss' public/assets/viavalentia/js/scene/picking.js \
+    && grep -q 'onMiss: () => resetView()' public/assets/viavalentia/js/main.js; then
+    pass "F149.6: clic en vacío vuelve a la vista normal"
+else
+    fail "F149.6: falta el retorno a la vista normal al clic en vacío"
+fi
+
+if grep -q 'function resetView()' public/assets/viavalentia/js/main.js \
+    && grep -q 'resetView();' public/assets/viavalentia/js/main.js; then
+    pass "F149.6: vista normal con overview de la planta actual y Esc"
+else
+    fail "F149.6: falta resetView en main.js"
+fi
+
 # =============================================================================
 # BLOCK 112J — F149 fase 10: editor de posiciones
 # Trazabilidad: F149 (RF-574, RF-581)
