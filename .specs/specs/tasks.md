@@ -12593,3 +12593,6 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [ ] TSK-F153-07: freno de transferencias seguidas (`recent_transfer`). → RF-616
 - [ ] TSK-F153-08: panel (checklist, avisos, «Comprobar ahora»). → RF-617
 - [ ] TSK-F153-09: units, BLOCK 114 y regresión. → RF-618
+
+- [ ] TSK-F153-10: `decideCleanup` puro, `source_cleanup_attempts` (migración `0169`), tope y auditoría por cambio. → RF-640, RF-641
+- [ ] TSK-F153-11: umbral de `SILENT` del radar a 900 s. → RF-642

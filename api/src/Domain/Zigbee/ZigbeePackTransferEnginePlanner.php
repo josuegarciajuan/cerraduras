@@ -442,6 +442,49 @@ final class ZigbeePackTransferEnginePlanner
     }
 
     /**
+     * F153.1: veredicto de la limpieza de la antena de origen.
+     *
+     * Regla: la prueba de que ya no está es que la antena de origen no lo
+     * liste. La confirmación del `device:remove` es un plus, no un requisito:
+     * Zigbee2MQTT a veces no la devuelve aunque el dispositivo ya no esté.
+     * Si no se puede releer el origen o sigue listándolo, se reintenta con un
+     * tope para no inundar el registro.
+     *
+     * @return array{state:string,error:?string,message:string}
+     */
+    public static function decideCleanup(?bool $stillListed, bool $removeOk, int $attempts, int $maxAttempts = 5): array
+    {
+        $final = $attempts >= max(1, $maxAttempts);
+        if ($stillListed === false) {
+            return [
+                'state' => 'DONE',
+                'error' => null,
+                'message' => $removeOk
+                    ? 'retirado de la antena anterior (confirmado)'
+                    : 'la antena anterior ya no lo lista; no confirmó la retirada',
+            ];
+        }
+        if ($final) {
+            return [
+                'state' => 'FAILED',
+                'error' => $stillListed === true
+                    ? 'la antena de origen sigue listando el dispositivo tras ' . $attempts . ' intentos'
+                    : 'no se pudo releer la antena de origen tras ' . $attempts . ' intentos',
+                'message' => 'limpieza del origen abandonada tras ' . $attempts . ' intentos',
+            ];
+        }
+        return [
+            'state' => 'UNCONFIRMED',
+            'error' => $stillListed === true
+                ? 'la antena de origen todavía lista el dispositivo'
+                : 'no se pudo releer la antena de origen',
+            'message' => $stillListed === true
+                ? 'no se pudo confirmar la retirada: la antena anterior aún lo lista'
+                : 'retirada sin confirmar: no se pudo releer la antena anterior',
+        ];
+    }
+
+    /**
      * Fase global cuando todavía no se está cerrando nada.
      *
      * @param list<array<string,mixed>> $devices

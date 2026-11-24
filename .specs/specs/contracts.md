@@ -18333,3 +18333,8 @@ aditivos por dispositivo en el estado: `listed_at`, `live_at`, `left_at`,
 
 CLI: `php api/bin/zigbee-consistency.php [--probe] [--antenna=<code>] [--refresh] [--json]`
 (salida 0 coherente, 3 incoherente).
+
+F153.1: `source_cleanup_state` distingue `DONE` (la antena de origen ya no lo
+lista), `UNCONFIRMED` (sigue listándolo o no se pudo releer) y `FAILED` (tope de
+5 intentos). La verdad es la ausencia en `bridge/devices` del origen; la
+confirmación del `device:remove` es informativa.

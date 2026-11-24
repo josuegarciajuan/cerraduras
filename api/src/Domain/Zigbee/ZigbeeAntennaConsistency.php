@@ -45,7 +45,10 @@ final class ZigbeeAntennaConsistency
 
     /** Umbral de silencio por tipo (segundos). 0 = no se evalúa. */
     public const SILENT_SECONDS = [
-        'PRESENCE' => 180,
+        // El radar publica en ráfaga al detectar y casi nada en reposo; con
+        // ingreso selectivo (F139) una sala vacía puede pasar minutos sin filas.
+        // 15 min evita avisos falsos sin ocultar un sensor caído.
+        'PRESENCE' => 900,
         'SWITCH' => 86400,
         'PROXIMITY' => 86400,
     ];

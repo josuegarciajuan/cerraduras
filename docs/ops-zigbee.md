@@ -741,3 +741,14 @@ Salida 0 = todo coherente; 3 = hay incoherencias. También está en
 
 Si el mismo pack cambia de antena dos veces en menos de 5 minutos, la API
 responde `409 recent_transfer` y el panel pide confirmación explícita.
+
+### Limpieza de la antena anterior (F153.1)
+
+La retirada se da por buena cuando la antena de origen **ya no lista** el IEEE,
+aunque Zigbee2MQTT no devuelva la confirmación del `device:remove` (pasa a
+menudo). Solo se queda en `UNCONFIRMED` si el dispositivo sigue apareciendo en la
+antena anterior o si no se puede releer.
+
+Los reintentos tienen tope (5) y solo se registra un evento cuando el estado
+cambia, así el registro no se llena de avisos repetidos. Agotado el tope el
+estado es `FAILED`, visible en el panel.
