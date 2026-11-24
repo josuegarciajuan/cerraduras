@@ -79,6 +79,17 @@ $stale = RadarScope::build($settings, [], [], ['state' => 'UNKNOWN', 'age_second
 ]);
 same('radar sin datos → blocked', $stale['status'], RadarScope::STATUS_BLOCKED);
 check('diagnóstico no_reports', hasCode($stale['diagnosis'], 'no_reports'));
+check('F125.1.7 radar stale no diagnostica presencia retenida como si hubiera datos',
+    !hasCode($stale['diagnosis'], 'presence_without_motion'));
+
+$staleWithPresence = RadarScope::build($settings, [], [
+    ['received_at' => '2026-11-11T10:00:08Z', 'value' => 'PRESENT', 'marker' => 'a'],
+], ['state' => 'UNKNOWN', 'age_seconds' => 400, 'stale' => true], [
+    'now' => '2026-11-11T10:00:13Z',
+]);
+check('F125.1.7 stale con presencia antigua: no_reports sí, presencia retenida no',
+    hasCode($staleWithPresence['diagnosis'], 'no_reports')
+    && !hasCode($staleWithPresence['diagnosis'], 'presence_without_motion'));
 
 // Presencia sin ecos.
 $presenceNoMotion = RadarScope::build($settings, [], [

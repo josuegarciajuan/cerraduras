@@ -292,7 +292,7 @@ final class RadarScope
                 $detail . ' Un eco no confirma presencia: puede ser un reflejo, un valor residual'
                 . ' o una detección marginal. Revisa sensibilidad, orientación, alcance y zona calibrada.');
         }
-        if ($latest === 'PRESENT' && !($stats['motion_recent'] ?? false)) {
+        if (!$stale && $latest === 'PRESENT' && !($stats['motion_recent'] ?? false)) {
             $lastAge = isset($stats['last_age_s']) && is_numeric($stats['last_age_s'])
                 ? (float) $stats['last_age_s'] : null;
             // F125.1.7: no se puede decir «no llegan ecos» si la evidencia DP9
