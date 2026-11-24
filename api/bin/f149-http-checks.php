@@ -391,7 +391,30 @@ function phase3(string $admin): void
     check($res['code'] === 200, 'F149: /map/state responde 200', 'HTTP ' . $res['code'] . ' ' . substr($res['body'], 0, 200));
     $state = is_array($res['json']) ? $res['json'] : [];
     check(count($state['rooms'] ?? []) === 60, 'F149: 60 salas en el estado', (string) count($state['rooms'] ?? []));
-    check(($state['counts']['no_devices'] ?? -1) === 60, 'F149: las 60 salas sin pack son NO_DEVICES', json_encode($state['counts'] ?? []));
+    // El número de salas «sin dispositivos» no es fijo: una posición del plano
+    // puede apuntar a una sala real con pack (p. ej. HOTEL1 durante pruebas de
+    // operación). Se compara con la misma condición que RoomKpiScope.
+    $expectedNoDevices = 60;
+    $pdoCounts = db();
+    if ($pdoCounts !== null) {
+        try {
+            $expectedNoDevices = (int) $pdoCounts->query(
+                'SELECT COUNT(*) FROM map_slot_assignments a'
+                . ' JOIN map_layouts l ON l.id = a.layout_id'
+                . ' JOIN rooms r ON r.id = a.room_id'
+                . ' JOIN room_types rt ON rt.id = r.room_type_id'
+                . " WHERE l.code = 'viavalentia' AND a.kind = 'ROOM'"
+                . " AND r.pack_id IS NULL AND rt.code = 'STANDARD'"
+            )->fetchColumn();
+        } catch (\Throwable $e) {
+            $expectedNoDevices = 60;
+        }
+    }
+    check(
+        (int) ($state['counts']['no_devices'] ?? -1) === $expectedNoDevices,
+        'F149: las salas sin pack son NO_DEVICES',
+        json_encode($state['counts'] ?? []) . ' esperado=' . $expectedNoDevices
+    );
     check(isset($state['server_ts']) && isset($state['revision']), 'F149: el estado incluye server_ts y revisión');
     $first = $state['rooms'][0] ?? [];
     check(($first['device_state'] ?? '') === 'NO_DEVICES', 'F149: cada sala declara device_state');
