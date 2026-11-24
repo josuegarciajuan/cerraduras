@@ -3790,9 +3790,10 @@
         packId: packId, pack: pack, antennaId: '', stage: 'choose', preview: null,
         data: null, busy: false, error: null, confirmed: false, open: true
       };
-      // F150: si el pack ya tiene una transferencia abierta, se retoma.
+      // F150/F153.2: si el pack ya tiene una transferencia abierta, degradada o
+      // pendiente de verificar, se retoma en vez de empezar otra.
       try {
-        var active = await this.api('/api/v1/device-packs/' + packId + '/antenna-transfer/active');
+        var active = await this.api('/api/v1/device-packs/' + packId + '/antenna-transfer/resumable');
         if (active && active.transfer) {
           this.transfer.data = active;
           this.transfer.antennaId = active.transfer.to_antenna_id;
@@ -3822,8 +3823,10 @@
           var conn = o.antennaConn(a);
           var isCurrent = Number(a.id) === packAntenna;
           var offline = !conn.online;
-          var disabled = offline || isCurrent;
-          var reason = isCurrent ? 'Es la antena actual del pack'
+          // F153.2: la antena actual se puede elegir para reparar los
+          // dispositivos que la antena no tiene. Solo se bloquea si está caída.
+          var disabled = offline;
+          var reason = isCurrent ? 'Antena actual del pack · se puede reparar aquí'
             : (offline ? (conn.detail || 'Antena no conectada') : (a.server_name || ''));
           return '<button type="button" class="btn ' + (selected ? 'btn-p' : 'btn-o') + '" style="margin:4px 6px 4px 0;display:block;width:100%;text-align:left" '
             + (disabled ? 'disabled ' : '') + '@click="selectTransferAntenna(' + a.id + ')">'
@@ -3852,7 +3855,9 @@
           return '<tr><td>' + F.escape(o.transferKindLabel(d.kind)) + '</td><td class="mono small">' + F.escape(d.ieee) + '</td>'
             + '<td>' + F.escape(d.friendly_name || '—') + '</td>'
             + '<td class="small">' + F.escape(d.current_antenna_name || 'sin antena') + '</td>'
-            + '<td>' + (d.status === 'already' ? F.badge('online', 'ya estaba') : (d.status === 'error' ? F.badge('offline', 'error') : F.badge('warning', 'pendiente'))) + '</td></tr>';
+            + '<td>' + (d.status === 'already' ? F.badge('online', 'ya estaba')
+              : (d.status === 'error' ? F.badge('offline', 'error')
+                : (d.listed_in_target === false ? F.badge('offline', 'sin antena') : F.badge('warning', 'pendiente')))) + '</td></tr>';
         });
         var instructions = (p.pairing_instructions || []).map(function (i) {
           return '<li><b>' + F.escape(i.label) + '</b>: ' + F.escape(i.instruction) + '</li>';
@@ -3864,14 +3869,25 @@
           + F.escape((p.from_antenna && p.from_antenna.external_name) || pack.antenna_name || 'sin antena') + '</b> a <b>'
           + F.escape((p.to_antenna && p.to_antenna.external_name) || '') + '</b>.</span></div>'
           + (p.assign_only ? '<div class="alert info">El pack no tiene dispositivos Zigbee: se asignará la antena sin emparejar.</div>' : '')
-          + '<div class="alert danger"><span>📣</span><span><b>Requisito imprescindible:</b> los <b>' + devs.length + ' dispositivos Zigbee</b> del pack deben estar <b>todos en modo emparejamiento</b> y cerca de la antena destino <b>antes de continuar</b>. Si alguno no está en emparejamiento, no se vinculará y el pack quedará PARCIAL.</span></div>'
+          + (p.repair
+            ? '<div class="alert info"><span>🔧</span><span><b>Modo reparar.</b> Esta ya es la antena del pack. Solo hay que emparejar de nuevo <b>'
+              + (p.counts && p.counts.repair ? p.counts.repair : 0) + ' dispositivo(s)</b>: '
+              + devs.filter(function (d) { return d.status !== 'already'; }).map(function (d) { return F.escape(d.label || d.kind); }).join(', ')
+              + '. Los que ya funcionan no se tocan.</span></div>'
+            : '')
+          + (p.nothing_to_repair
+            ? '<div class="alert warning"><span>✅</span><span>Todos los dispositivos del pack están en esta antena: no hay nada que reparar.</span></div>'
+            : '')
+          + (p.repair
+            ? ''
+            : '<div class="alert danger"><span>📣</span><span><b>Requisito imprescindible:</b> los <b>' + devs.length + ' dispositivos Zigbee</b> del pack deben estar <b>todos en modo emparejamiento</b> y cerca de la antena destino <b>antes de continuar</b>. Si alguno no está en emparejamiento, no se vinculará y el pack quedará PARCIAL.</span></div>')
           + (instructions ? '<div class="card"><div class="card-head"><h3>Cómo poner cada dispositivo en emparejamiento</h3></div><div class="card-body"><ul class="small">' + instructions + '</ul></div></div>' : '')
           + blocked
           + (p.warnings || []).map(function (w) { return '<div class="alert warning">' + F.escape(w) + '</div>'; }).join('')
           + this.v2Table(['Tipo', 'IEEE', 'Nombre destino', 'Antena actual', 'Estado'], rows, 'Sin dispositivos')
           + (p.requires_confirmation
             ? '<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" ' + (t.confirmed ? 'checked ' : '')
-              + '@change="toggleTransferConfirm($event.target.checked)"><span>Todos los dispositivos del pack (<b>' + devs.length + '</b>) están en modo emparejamiento y junto a la antena destino.</span></label>'
+              + '@change="toggleTransferConfirm($event.target.checked)"><span>' + (p.repair ? 'Los dispositivos que faltan están en modo emparejamiento y junto a la antena.' : 'Todos los dispositivos del pack (<b>' + devs.length + '</b>) están en modo emparejamiento y junto a la antena destino.') + '</span></label>'
             : '')
           + (p.requires_recent_confirmation
             ? '<label class="small" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" ' + (t.recentConfirm ? 'checked ' : '')
@@ -3883,7 +3899,7 @@
           + (p.can_start
             && (!p.requires_confirmation || t.confirmed)
             && (!p.requires_recent_confirmation || t.recentConfirm) ? '' : 'disabled') + '>'
-          + (p.assign_only ? 'Asignar antena' : 'Abrir emparejamiento y vincular') + '</button>';
+          + (p.assign_only ? 'Asignar antena' : (p.repair ? 'Reparar los que faltan' : 'Abrir emparejamiento y vincular')) + '</button>';
       } else {
         var d2 = t.data || {};
         var tr = d2.transfer || {};
@@ -3922,7 +3938,10 @@
         }).join('');
 
         var banner = '';
-        if (tr.status === 'COMPLETED' && result) {
+        if (tr.from_antenna_id && Number(tr.from_antenna_id) === Number(tr.to_antenna_id)
+          && tr.status === 'IN_PROGRESS') {
+          banner = '<div class="alert info"><span>🔧</span><span><b>Reparando en la misma antena.</b> Solo se piden los dispositivos que faltan; el resto sigue como estaba. Quedan <b>' + secs + ' s</b>.</span></div>';
+        } else if (tr.status === 'COMPLETED' && result) {
           banner = '<div class="alert" style="border-left:4px solid #4caf93"><span>✅</span><span>'
             + '<b>Pack vinculado a ' + F.escape(result.to_antenna_name || '') + '.</b><br>'
             + '<b>' + (result.adopted + result.skipped) + ' de ' + (result.adopted + result.skipped + result.failed) + '</b> dispositivos vinculados'

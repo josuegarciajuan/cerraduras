@@ -2674,3 +2674,23 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `ZigbeePackTransferEnginePlannerTest` y `ZigbeeTransferEngineContractTest`;
   BLOCK 114 comprueba la columna.
 
+
+### F153.2 — Reparar en la misma antena (RF-643…RF-645)
+
+- **Motivo**: tras una transferencia `DEGRADED` el panel no la retomaba
+  (`findActiveByPack` solo veía `IN_PROGRESS`/`PARTIAL`), el selector bloqueaba
+  la antena «actual» del pack y `retry()` no reabría los `LOST`. Reparar un
+  dispositivo obligaba a mover el pack a otra antena y volver.
+- **Retomar**: `findResumableByPack` incluye `DEGRADED` y
+  `PENDING_VERIFICATION`; ruta `GET .../antenna-transfer/resumable`; el panel
+  abre directamente en progreso.
+- **Modo reparar**: se puede elegir la antena actual. `preview` devuelve
+  `repair`, `counts.repair` y `listed_in_target`; `start()` solo pide los
+  dispositivos que la antena no tiene, no aplica `recent_transfer` y responde
+  `409 nothing_to_repair` si no falta ninguno. El panel muestra «Reparar los que
+  faltan» y los no listados como «sin antena».
+- **«Ya está»** se decide con el plan de `bridge/devices` (antes se usaba
+  `devices.antenna_id`, que mentía con un dispositivo perdido).
+- **Reintento**: reabre `LOST`, limpia `listed_at`/`live_at`/`left_at` y la
+  limpieza del origen, y reinicia la reverificación.
+- **Sin migración, sin Tuya y sin pollers.**

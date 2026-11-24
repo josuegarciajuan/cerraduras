@@ -15525,3 +15525,18 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   Se registra un evento solo cuando cambia el estado.
 - **RF-642. Silencio del radar.** El umbral de `SILENT` de `PRESENCE` es de
   900 s para no marcar como caído un radar en reposo.
+
+### Fase 153.2 — Reparar en la misma antena
+
+- **RF-643. Retomar transferencias degradadas.** El panel retoma una
+  transferencia `DEGRADED` o `PENDING_VERIFICATION` del pack (endpoint
+  `antenna-transfer/resumable`) y ofrece reintentar lo que falta, sin obligar a
+  mover el pack a otra antena y volver.
+- **RF-644. Reparar en la antena actual.** Se puede elegir la antena donde ya
+  está el pack. Solo se piden los dispositivos que esa antena no tiene; el resto
+  queda `SKIPPED`. Si no falta ninguno, la API responde `409 nothing_to_repair`.
+  No se aplica el freno de cambios seguidos porque no hay cambio de antena.
+- **RF-645. «Ya está» sale de la antena.** La decisión de saltar un dispositivo
+  se toma con `bridge/devices` de la antena destino, nunca con
+  `devices.antenna_id`. Un dispositivo perdido no se salta. El reintento reabre
+  también los `LOST` y limpia sus marcas para que puedan volver a emparejarse.

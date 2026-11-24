@@ -98,4 +98,18 @@ final class ZigbeePackTransferController
         }
         return Response::json(200, $this->service->status($active->id));
     }
+
+    /**
+     * F153.2: transferencia que el panel puede retomar, incluidas las degradadas
+     * y las pendientes de verificar.
+     */
+    public function resumable(Request $request): Response
+    {
+        $packId = (int) $request->routeParam('id');
+        $transfer = $this->transfers->findResumableByPack($packId);
+        if ($transfer === null) {
+            throw new ApiException(404, 'not_found', 'El pack no tiene ninguna transferencia que retomar');
+        }
+        return Response::json(200, $this->service->status($transfer->id));
+    }
 }

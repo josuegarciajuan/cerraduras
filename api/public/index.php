@@ -3032,6 +3032,7 @@ $router->post('/api/v1/device-packs/{id}/antenna-preview',  [$zigbeePackTransfer
 $router->post('/api/v1/device-packs/{id}/antenna-transfer', [$zigbeePackTransferController, 'start'],   $authFactory(['zigbee:write']));
 $router->get('/api/v1/device-packs/{id}/antenna-transfers', [$zigbeePackTransferController, 'history'], $authFactory(['rooms:read']));
 $router->get('/api/v1/device-packs/{id}/antenna-transfer/active', [$zigbeePackTransferController, 'active'], $authFactory(['rooms:read']));
+$router->get('/api/v1/device-packs/{id}/antenna-transfer/resumable', [$zigbeePackTransferController, 'resumable'], $authFactory(['rooms:read']));
 $router->get('/api/v1/zigbee/transfers/{id}',               [$zigbeePackTransferController, 'status'], $authFactory(['rooms:read']));
 $router->post('/api/v1/zigbee/transfers/{id}/retry',        [$zigbeePackTransferController, 'retry'],  $authFactory(['zigbee:write']));
 $router->post('/api/v1/zigbee/transfers/{id}/finish',       [$zigbeePackTransferController, 'finish'], $authFactory(['zigbee:write']));
