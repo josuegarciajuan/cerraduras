@@ -7256,6 +7256,26 @@ else
     fail "F104.3: polaridad" "sigue el aviso de evento antiguo"
 fi
 
+# F104.3.1 — el valor crudo decide la polaridad (sin inferencia circular)
+if grep -q "physical_closed_raw" src/Domain/Presence/DoorPolarityEvidence.php \
+    && grep -q "device_external_id" src/Domain/Presence/DoorPolarityEvidence.php; then
+    pass "F104.3.1: evidencia por valor crudo del dispositivo"
+else
+    fail "F104.3.1: dominio" "falta la base physical_closed_raw o el filtro por dispositivo"
+fi
+
+if grep -q "polarity_unverified" src/Http/Controllers/SensorWizardController.php; then
+    pass "F104.3.1: arranque bloqueado con polaridad sin verificar"
+else
+    fail "F104.3.1: controlador" "falta el rechazo polarity_unverified"
+fi
+
+if grep -q "pol.verified" public/assets/sensor-wizard-v2.js; then
+    pass "F104.3.1: la UI expone la verificación de polaridad"
+else
+    fail "F104.3.1: UI" "no muestra el estado verificado"
+fi
+
 # =============================================================================
 # BLOCK 69 — F96: llaves de acceso, fichas NFC y auditoría
 # Trazabilidad: RF-168..RF-175

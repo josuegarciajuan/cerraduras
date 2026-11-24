@@ -25433,17 +25433,34 @@ publicación MQTT bajo demanda del ajuste. No hay pollers ni temporizadores.
 ## 104.7 Polaridad estable y arranque cerrado de puerta (F104.3)
 
 ### Polaridad
-`DoorPolarityEvidence::infer()` recorre los últimos eventos de `PROXIMITY`:
-- Ignora `bootstrap`, `resync`, entidades que no sean `contact` y eventos
-  canonizados con otra polaridad.
-- Toma el último evento con estado canónico `CLOSED` y deriva la polaridad de su
-  valor crudo (`false/0` → normal; `true/1` → invertida).
-- Si no hay evidencia de cerrada, conserva la polaridad actual.
+`DoorPolarityEvidence::infer($events, $current, $deviceExternalId)` recorre los
+últimos eventos de `PROXIMITY` de más reciente a más antiguo:
+- Ignora `bootstrap`, `resync`, entidades que no sean `contact` y eventos de otro
+  `device_external_id`.
+- No filtra por `value` ni por `meta.door_polarity`: el valor crudo es
+  independiente de la polaridad vigente.
+- Toma el primer valor crudo disponible (`meta.zigbee_value`, o
+  `meta.canonical_before_polarity` en eventos antiguos) y lo interpreta con la
+  confirmación física del operador: `false/0` ⇒ `normal`, `true/1` ⇒ `inverted`.
+- Devuelve `basis=physical_closed_raw` y `verified=true`, con `raw`, `event_id`,
+  `occurred_at`, `age_seconds` y `device_external_id`.
+- Sin valor crudo devuelve `basis=missing_raw` y `verified=false`.
+
+#### F104.3.1 — por qué se cambió
+La versión anterior exigía que el evento ya estuviera canonizado como `CLOSED`
+bajo la polaridad vigente. Con la polaridad equivocada, el reporte actual
+(crudo `true`, puerta cerrada) se descartaba como `OPEN` y el algoritmo
+retrocedía a un `CLOSED` histórico para reconfirmar el error: inferencia
+circular que nunca corregía. Ocurrió en HOTEL1 el 2026-11-24 (10 ciclos
+"completos" con las etiquetas invertidas).
 
 `SensorWizardController::polarity()` usa ese resultado, actualiza el dispositivo
 solo si cambia, fija `door_state=CLOSED` y `room_sensor_state` manual. No devuelve
-422 por antigüedad. `force=normal|inverted` permite la corrección manual desde la
-UI.
+422 por antigüedad. `force=normal|inverted` se conserva solo como recuperación
+manual.
+
+`attempt/start` con `step_id=door` exige `door_polarity.checked_at` y rechaza
+`409 polarity_unverified` cuando `verified=false`.
 
 ### Arranque de ciclos
 `startAttempt('door')` llama a `confirmDoorClosedForAttempt()`:

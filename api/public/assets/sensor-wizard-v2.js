@@ -473,14 +473,30 @@
     }
     var polText = pol.value === 'inverted' ? 'Polaridad invertida' : 'Polaridad normal';
     if (pol.basis === 'forced') polText += ' · fijada manualmente';
+    else if (pol.basis === 'missing_raw' || pol.verified === false) polText += ' · SIN VERIFICAR';
     else if (pol.basis === 'assumed_current') polText += ' · mantenida sin evento de cerrada';
     else if (pol.changed) polText += ' · corregida';
     else polText += ' · confirmada';
-    html += '<div class="row"><span class="pill ' + (pol.value === 'inverted' ? 'warn' : 'ok') + '">'
+    var polOk = pol.verified === true || pol.basis === 'forced'
+      || (pol.verified === undefined && pol.basis !== 'missing_raw');
+    html += '<div class="row"><span class="pill ' + (pol.value === 'inverted' ? 'warn' : (polOk ? 'ok' : 'bad')) + '">'
       + esc(polText) + '</span>'
       + '<span class="timestamp">' + esc(pol.checked_at || '') + '</span></div>';
+    if (pol.raw !== undefined && pol.raw !== null) {
+      var rawLabel = pol.raw === true || pol.raw === 'true' ? 'true' : 'false';
+      html += '<p class="hint">Último reporte del contacto: <b>' + esc(rawLabel) + '</b>'
+        + (pol.age_seconds !== null && pol.age_seconds !== undefined ? ' · hace ' + esc(String(pol.age_seconds)) + ' s' : '')
+        + ' · se interpreta como puerta cerrada (lo confirmas tú).</p>';
+    } else if (!polOk) {
+      html += '<p class="hint">No se ha recibido ningún reporte del contacto. Abre y cierra la puerta '
+        + 'una vez y vuelve a comprobar la polaridad.</p>';
+    }
     var att = activeAttemptFor('door');
     if (!att) {
+      if (!polOk) {
+        html += '<div class="actions"><button class="primary" data-action="polarity">Comprobar polaridad</button></div>';
+        return html;
+      }
       html += '<p class="hint">Ahora abre y cierra tres veces: normal, despacio y rápido. La ventana empieza al pulsar el botón.</p>'
         + '<div class="actions"><button class="primary" data-action="start-attempt" data-step="door">Empezar ciclos</button></div>';
       return html;
