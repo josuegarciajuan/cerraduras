@@ -15364,3 +15364,29 @@ cambios de datos ni de API: todo es presentación e interacción del cliente.
   sin endpoints ni migraciones.
 - **RF-611. Verificación acumulativa.** `api/bin/verify-f149.sh` incorpora la fase 20
   (estática, units y E2E F149.2) y la trazabilidad RF ⇄ TSK de F149.2 pasa.
+
+# Fase 149.3 — Orientación real del plano (RF-612…RF-616)
+
+Corrección pedida por el operador sobre `https://cerraduras.duckdns.org/viavalentia`.
+La plantilla del plano estaba dibujada como espejo del croquis del hotel; el error se
+repetía igual en las tres plantas.
+
+- **RF-612. Habitaciones en su posición real.** En cada planta, la sala `NNN` ocupa el
+  hueco que le corresponde en el hotel: la 201 va donde estaba la 220, la 202 donde la
+  219, y así hasta la 220 donde la 201. La correspondencia es `NNN` ⇄ `H(21−NN)`. No
+  cambian la forma de la planta, los muros, las puertas, las coberturas ni la numeración
+  de las salas.
+- **RF-613. Cámaras en su posición real.** En cada planta se intercambian los canales de
+  las posiciones `C1` y `C2`, y los de `C4` y `C5`. La `C3` del centro no cambia. La
+  etiqueta `CH nn`, el punto de mira, la cobertura y el directo siguen al canal real.
+- **RF-614. Datos recolocados sin pérdidas.** Las asignaciones sala↔hueco, cámara↔hueco
+  y los vínculos cámara→sala se recalculan con la plantilla corregida. Los vínculos con
+  `coverage='manual'` nunca se borran. La operación es transaccional y deja lote de
+  rollback.
+- **RF-615. Corrección idempotente.** El script de corrección detecta si el layout ya
+  está orientado y no escribe nada; admite dry-run, selección de plantas y rollback
+  explícito.
+- **RF-616. Sin regresiones y verificación.** El visor, el editor, la demo 320, el panel
+  embebido, la accesibilidad y el directo siguen funcionando. `api/bin/verify-f149.sh`
+  incorpora la fase 21 y la trazabilidad RF ⇄ TSK de F149.3 pasa. Sin Tuya, sin polling
+  nuevo, sin endpoints nuevos y sin migración.
