@@ -290,7 +290,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F147 Servidores y antenas Zigbee + vinculación de packs** | **units F147 + BLOCK 111** | **Implementado: `zigbee_servers`/`zigbee_antennas`, `device_packs.antenna_id` + `pending_antenna_id` + `antenna_state`, `devices.antenna_id` y transferencias por dispositivo; seed de `hotel`/`hotel-1` (prod, coordinador `0xf044d3fffe487a3c`) y `oficina`/`oficina-1` (dev, `0xf044d3fffe47dae4`); asignación PACK_ZIGBEE→hotel-1 y HOTEL1/2/3/DEVELOPMENT→oficina-1; `zigbee-antenna-seed/sync`, `zigbee-pack-status`, `zigbee-pack-transfer`; modal «Cambiar de antena» con aviso, progreso, parcial y reintento solo de faltantes; health y estado de integración por antena; mapa v2 vacío; sin Tuya ni pollers** |
 | **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
 | **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
-| **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código y compilación): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; sin flashear ningún ESP todavía** |
+| **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código, compilación y OTA): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; OTA verificado en HOTEL1 (`4423d19fc114`, 2026-11-24); resto de packs sin tocar** |
 
 ### F100 — Actualización remota de firmware (OTA)
 
@@ -2465,8 +2465,14 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   no flote.
 - **Pulsador**: se mantiene `INPUT_PULLUP` (LOW = pulsado). Pendiente de
   confirmar en banco que GPIO21 cierra a GND; si no, invertir la lectura.
-- **Versiones**: `CERRADURA 2.9-ota` e `IMAN 2.7-ota`. **No se ha flasheado
-  ningún ESP ni publicado release OTA**; el despliegue será controlado.
+- **Versiones**: `CERRADURA 2.9-ota` e `IMAN 2.7-ota`.
+- **Despliegue OTA (2026-11-24)**: el ESP de HOTEL1 (`4423d19fc114`, device
+  1685) pasó de `2.8-ota-r2` a `2.9-ota` por OTA en ~45 s (operación 14,
+  `COMPLETED`) y mantiene heartbeat y `installation_pack=HOTEL1`.
+  El binario se publicó como release **no listada** (`published=0`, release 7)
+  y la operación se creó solo para ese dispositivo: HOTEL2/3/4 y el resto de
+  `CERRADURA` no ven esa release. **Pendiente la prueba física de QR y del
+  pulsador GPIO21**; el OTA solo demuestra que el firmware arranca y conecta.
 - **Sincronizado**: `firmware/{esp-cerradura,esp-iman,scanner-relay-prod-r35d,r35d-tag-probe}`
   y sus copias canónicas en `docs/esp32-qr-reader/`, más `r35d-basic-test.ino`,
   el mapa de pines y las pruebas estáticas.

@@ -12560,3 +12560,4 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [x] TSK-F151-04: `OTA_FW_VERSION` a `2.9-ota` e `IMAN_VERSION` a `2.7-ota`. → RF-620
 - [x] TSK-F151-05: mapa de pines, `r35d-basic-test.ino` y documentación operativa sincronizados. → RF-621
 - [x] TSK-F151-06: pruebas estáticas y de versión actualizadas; compilación de las variantes. → RF-621
+- [x] TSK-F151-07: release `2.9-ota` no listada y operación OTA solo para HOTEL1 (`4423d19fc114`); verificado `COMPLETED` y heartbeat estable. → RF-620
