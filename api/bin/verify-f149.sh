@@ -412,12 +412,14 @@ phase5() {
     fi
   done
   # F149.5: dos patrones → viewer/editor y cierre de sesión.
-  if out=$(cd "$API" && node tests/Unit/viavalentia-gate-roles.test.js 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
-    pass "unit viavalentia-gate-roles (F149.5)"
-  else
-    fail "unit viavalentia-gate-roles (F149.5)"
-    printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
-  fi
+  for t in viavalentia-gate-roles viavalentia-gate-grid; do
+    if out=$(cd "$API" && node "tests/Unit/${t}.test.js" 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+      pass "unit ${t} (F149.5)"
+    else
+      fail "unit ${t} (F149.5)"
+      printf '%s\n' "$out" | tail -8 | sed 's/^/        /' | tee -a "$LOG"
+    fi
+  done
 
   # ── Servicio y puerto ──────────────────────────────────────────────
   if systemctl is-active --quiet viavalentia-gate; then
