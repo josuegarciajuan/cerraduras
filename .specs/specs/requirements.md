@@ -15401,8 +15401,10 @@ repetía igual en las tres plantas.
   se confirma en banco antes del despliegue.
 - **RF-619. Pines sin cambios.** LED rojo GPIO1, LED verde GPIO2, UART1 RX
   GPIO18 / TX GPIO17 y cerradura GPIO15 activo-alto conservan su comportamiento.
-- **RF-620. Nueva versión sin flasheo.** `CERRADURA` declara `2.9-ota` e `IMAN`
-  `2.7-ota`. No se flashea ningún ESP ni se publica release OTA en este cambio.
+- **RF-620. Nueva versión y despliegue controlado.** `CERRADURA` declara
+  `2.9-ota` e `IMAN` `2.7-ota`. El OTA a HOTEL1 usa una release no listada y
+  una operación creada solo para ese dispositivo; el resto de packs no recibe
+  el binario.
 - **RF-621. Sincronización y verificación.** Las variantes, sus copias canónicas,
   el mapa de pines y las pruebas estáticas quedan alineados; la compilación con
   `esp32:esp32:esp32s3usbotg` es obligatoria antes de publicar.
