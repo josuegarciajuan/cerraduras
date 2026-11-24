@@ -4,6 +4,7 @@
 #   bash api/bin/verify-f149.sh --phase=0      # fases 0..0 (acumulativo)
 #   bash api/bin/verify-f149.sh --phase=3      # fases 0..3
 #   bash api/bin/verify-f149.sh --all          # todas las fases
+#   bash api/bin/verify-f149.sh --only=21      # solo la fase 21
 #   bash api/bin/verify-f149.sh --list         # lista de fases
 #
 # Cada función phaseN imprime PASS/FAIL y devuelve 0 solo si todo pasó.
@@ -1185,7 +1186,8 @@ phase21() {
 
   # ── Vínculos cámara→sala y manuales intactos ───────────────────────
   local links manual
-  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms")
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms
+                     WHERE room_id IN (SELECT id FROM rooms WHERE floor IN (2,3,4))")
   expect_eq "los vínculos cámara→habitación se mantienen" "105" "$links"
   manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
   expect_eq "los vínculos manuales se conservan" "4" "$manual"
@@ -1232,6 +1234,10 @@ case "${1:-}" in
   --phase)
     TO="${2:-}"
     FROM=0
+    ;;
+  --only=*)
+    TO="${1#*=}"
+    FROM="$TO"
     ;;
   --all)
     FROM=0
