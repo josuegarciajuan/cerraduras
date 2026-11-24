@@ -97,9 +97,10 @@ $channelOf = static function (int $floor, string $slot) use ($plan): string {
 check($channelOf(2, 'C3') === 'hotel-realm-ch3', 'P2 · C3 = ch3 (ascensor)');
 check($channelOf(3, 'C3') === 'hotel-realm-ch9', 'P3 · C3 = ch9 (ascensor)');
 check($channelOf(4, 'C3') === 'hotel-realm-ch14', 'P4 · C3 = ch14 (ascensor)');
-check($channelOf(2, 'C1') === 'hotel-realm-ch1', 'P2 · C1 = ch1');
-check($channelOf(3, 'C2') === 'hotel-realm-ch6', 'P3 · C2 = ch6');
-check($channelOf(4, 'C4') === 'hotel-realm-ch13', 'P4 · C4 = ch13');
+// F149.3: C1↔C2 y C4↔C5 llevan el canal real del croquis.
+check($channelOf(2, 'C1') === 'hotel-realm-ch2', 'P2 · C1 = ch2');
+check($channelOf(3, 'C2') === 'hotel-realm-ch7', 'P3 · C2 = ch7');
+check($channelOf(4, 'C4') === 'hotel-realm-ch15', 'P4 · C4 = ch15');
 
 // ── Coberturas ────────────────────────────────────────────────────────
 $cov = ['direct' => 0, 'pillar' => 0, 'corridor' => 0];
@@ -134,11 +135,11 @@ foreach ($plan['camera_links'] as $l) {
 }
 check(in_array('hotel-realm-ch1:direct', $covers['205'] ?? [], true), '205 visto directo por C1 (ch1)');
 check(in_array('hotel-realm-ch2:direct', $covers['205'] ?? [], true), '205 visto directo por C2 (ch2)');
-check(in_array('hotel-realm-ch4:corridor', $covers['210'] ?? [], true), '210 cubierto de pasillo por C4 (ch4)');
+check(in_array('hotel-realm-ch4:corridor', $covers['210'] ?? [], true), '210 cubierto de pasillo por C5 (ch4)');
 
 // ── Prefijo y plantas ─────────────────────────────────────────────────
 $prefixed = MapSeedPlanner::plan($template, [], 'T149-');
-check($prefixed['rooms'][0]['code'] === 'T149-201', 'prefijo aplicado al código', $prefixed['rooms'][0]['code']);
+check($prefixed['rooms'][0]['code'] === 'T149-220', 'prefijo aplicado al código', $prefixed['rooms'][0]['code']);
 check(count($prefixed['camera_links']) === 105, 'el prefijo no cambia los vínculos');
 
 $only2 = MapSeedPlanner::plan($template, [2]);

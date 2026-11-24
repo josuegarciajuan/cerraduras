@@ -150,140 +150,140 @@
       "wall": "E",
       "t": 0.1,
       "hinge": "L",
-      "suffix": "01"
+      "suffix": "20"
     },
     {
       "key": "H02",
       "wall": "A",
       "t": 0.088,
       "hinge": "L",
-      "suffix": "02"
+      "suffix": "19"
     },
     {
       "key": "H03",
       "wall": "A",
       "t": 0.203,
       "hinge": "L",
-      "suffix": "03"
+      "suffix": "18"
     },
     {
       "key": "H04",
       "wall": "A",
       "t": 0.398,
       "hinge": "R",
-      "suffix": "04"
+      "suffix": "17"
     },
     {
       "key": "H05",
       "wall": "A",
       "t": 0.456,
       "hinge": "L",
-      "suffix": "05"
+      "suffix": "16"
     },
     {
       "key": "H06",
       "wall": "A",
       "t": 0.594,
       "hinge": "L",
-      "suffix": "06"
+      "suffix": "15"
     },
     {
       "key": "H07",
       "wall": "A",
       "t": 0.66,
       "hinge": "R",
-      "suffix": "07"
+      "suffix": "14"
     },
     {
       "key": "H08",
       "wall": "A",
       "t": 0.847,
       "hinge": "L",
-      "suffix": "08"
+      "suffix": "13"
     },
     {
       "key": "H09",
       "wall": "A",
       "t": 0.939,
       "hinge": "L",
-      "suffix": "09"
+      "suffix": "12"
     },
     {
       "key": "H10",
       "wall": "S",
       "t": 0.12,
       "hinge": "L",
-      "suffix": "10"
+      "suffix": "11"
     },
     {
       "key": "H11",
       "wall": "S",
       "t": 0.85,
       "hinge": "R",
-      "suffix": "11"
+      "suffix": "10"
     },
     {
       "key": "H12",
       "wall": "B",
       "t": 0.923,
       "hinge": "R",
-      "suffix": "12"
+      "suffix": "09"
     },
     {
       "key": "H13",
       "wall": "B",
       "t": 0.847,
       "hinge": "R",
-      "suffix": "13"
+      "suffix": "08"
     },
     {
       "key": "H14",
       "wall": "B",
       "t": 0.663,
       "hinge": "R",
-      "suffix": "14"
+      "suffix": "07"
     },
     {
       "key": "H15",
       "wall": "B",
       "t": 0.59,
       "hinge": "L",
-      "suffix": "15"
+      "suffix": "06"
     },
     {
       "key": "H16",
       "wall": "B",
       "t": 0.487,
       "hinge": "R",
-      "suffix": "16"
+      "suffix": "05"
     },
     {
       "key": "H17",
       "wall": "B",
       "t": 0.414,
       "hinge": "R",
-      "suffix": "17"
+      "suffix": "04"
     },
     {
       "key": "H18",
       "wall": "B",
       "t": 0.203,
       "hinge": "R",
-      "suffix": "18"
+      "suffix": "03"
     },
     {
       "key": "H19",
       "wall": "B",
       "t": 0.092,
       "hinge": "R",
-      "suffix": "19"
+      "suffix": "02"
     },
     {
       "key": "H20",
       "wall": "E",
       "t": 0.88,
       "hinge": "R",
-      "suffix": "20"
+      "suffix": "01"
     }
   ],
   "camera_slots": [
@@ -295,7 +295,7 @@
       "yaw_deg": 180,
       "pitch_deg": -18,
       "fov_deg": 110,
-      "note": "Entre 05 y 06, mira hacia el ascensor",
+      "note": "Entre 15 y 16, mira hacia el ascensor",
       "covers": [
         {
           "slot": "H05",
@@ -335,7 +335,7 @@
       "yaw_deg": 180,
       "pitch_deg": -18,
       "fov_deg": 110,
-      "note": "Entre 16 y 15, mira hacia el ascensor",
+      "note": "Entre 05 y 06, mira hacia el ascensor",
       "covers": [
         {
           "slot": "H16",
@@ -416,7 +416,7 @@
       "yaw_deg": 0,
       "pitch_deg": -18,
       "fov_deg": 110,
-      "note": "Espalda con C2, mira al bloque de servicio",
+      "note": "Entre 05 y 06, mira al bloque de servicio",
       "covers": [
         {
           "slot": "H15",
@@ -460,7 +460,7 @@
       "yaw_deg": 0,
       "pitch_deg": -18,
       "fov_deg": 110,
-      "note": "Espalda con C1, mira al bloque de servicio",
+      "note": "Entre 15 y 16, mira al bloque de servicio",
       "covers": [
         {
           "slot": "H06",
@@ -495,25 +495,25 @@
   ],
   "camera_channels": {
     "2": {
-      "C1": "hotel-realm-ch1",
-      "C2": "hotel-realm-ch2",
+      "C1": "hotel-realm-ch2",
+      "C2": "hotel-realm-ch1",
       "C3": "hotel-realm-ch3",
-      "C4": "hotel-realm-ch4",
-      "C5": "hotel-realm-ch5"
+      "C4": "hotel-realm-ch5",
+      "C5": "hotel-realm-ch4"
     },
     "3": {
-      "C1": "hotel-realm-ch7",
-      "C2": "hotel-realm-ch6",
+      "C1": "hotel-realm-ch6",
+      "C2": "hotel-realm-ch7",
       "C3": "hotel-realm-ch9",
-      "C4": "hotel-realm-ch10",
-      "C5": "hotel-realm-ch8"
+      "C4": "hotel-realm-ch8",
+      "C5": "hotel-realm-ch10"
     },
     "4": {
-      "C1": "hotel-realm-ch11",
-      "C2": "hotel-realm-ch12",
+      "C1": "hotel-realm-ch12",
+      "C2": "hotel-realm-ch11",
       "C3": "hotel-realm-ch14",
-      "C4": "hotel-realm-ch13",
-      "C5": "hotel-realm-ch15"
+      "C4": "hotel-realm-ch15",
+      "C5": "hotel-realm-ch13"
     }
   },
   "furniture": {
