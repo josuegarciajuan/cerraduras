@@ -21,7 +21,7 @@
     // F149.2: el plano se ve más grande en escritorio; el zoom llega más cerca.
     minDistance: 12,
     maxDistance: 54,
-    overviewDistance: 34,
+    overviewDistance: 42,
     overviewAzimuthDeg: 36,
     focusDistance: 18,
     enablePan: false,
@@ -29,7 +29,8 @@
     enableRotate: true,
     fovDeg: 42,
     settleFrames: 24,
-    // La vista general encuadra la planta con un 18 % de aire (F149.1: fija a 42).
+    // La vista general encuadra la planta con un 18 % de aire y nunca se aleja
+    // más que la distancia histórica de F149.1 (42).
     fitPadding: 0.82,
   };
 
@@ -82,8 +83,10 @@
     var halfH = Math.atan(Math.tan(halfV) * a);
     var half = Math.min(halfV, halfH);
     var radius = Math.sqrt(Math.pow(Number(d.length) || 28, 2) + Math.pow(Number(d.width) || 14, 2)) / 2;
+    // Nunca más lejos que la vista general histórica: en vertical no se gana
+    // nada alejándose (la planta ya no cabe) y el operador la quiere grande.
     var dist = (radius / Math.sin(half)) * POLICY.fitPadding;
-    return clampDistance(dist);
+    return Math.min(POLICY.overviewDistance, clampDistance(dist));
   }
 
   /** Vista general de una planta; `aspect` (ancho/alto) ajusta el encuadre. */

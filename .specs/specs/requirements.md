@@ -15356,7 +15356,7 @@ cambios de datos ni de API: todo es presentación e interacción del cliente.
   botones (role, tabindex, `aria-label`) y responden a Enter y Espacio.
 - **RF-608. Plano más grande en escritorio.** El encuadre depende del aspecto del visor,
   el panel Explorar y los márgenes se reducen y el zoom mínimo baja a 12. La distancia
-  de vista general es menor que la de F149.1 sin recortar la planta.
+  de vista general es menor que la de F149.1 en horizontal y nunca mayor en vertical.
 - **RF-609. Plano casi a pantalla completa en móvil.** Cabecera compacta de una línea,
   sin margen alrededor de la escena, que ocupa al menos el 88 % de la altura útil.
 - **RF-610. Sin regresiones.** Directo por `hotel_camera_id`, demo 320, editor de

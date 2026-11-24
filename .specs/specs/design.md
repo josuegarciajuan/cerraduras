@@ -28486,9 +28486,10 @@ endpoints, sin datos nuevos.
   la planta baja es «2».
 - **Encuadre (`model/rig-policy.js`, `scene/rig.js`, `scene/renderer.js`).** Nueva
   `fitDistance(dims, aspect)` (esfera de la planta / seno del semiángulo menor × 0,82)
-  acotada a `[12, 54]`; `overview(dims, aspect)` la usa y `rig.overview()` recibe el
-  aspecto real del visor. `minDistance` 12, `focusDistance` 18 y
-  `overviewDistance` 34 como respaldo sin aspecto.
+  acotada a `[12, 54]` y con **techo en la distancia histórica** (`overviewDistance`
+  42): en vertical el plano ya no cabe y alejarse solo lo empequeñece.
+  `overview(dims, aspect)` la usa y `rig.overview()` recibe el aspecto real del visor.
+  `minDistance` 12 y `focusDistance` 18.
 - **Estilos (`viavalentia.css`).** `.vv-label--interactive` (cursor, foco, hover sin
   `transform` porque el `CSS2DRenderer` lo escribe en línea), `.vv-sheet__note`,
   `.vv-sheet--focus`, cabecera de 78 px y panel Explorar de 312 px en escritorio; en
