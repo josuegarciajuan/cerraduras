@@ -13011,9 +13011,33 @@ la operación OTA, de modo que un fallo de OTA dejaba un guardado parcial y sile
   `door_closed_confirmed_at`.
 - La UI no permite **Validar puerta** mientras `waiting_for='close'`; exige que
   el último evento sea un cierre.
-- Si la secuencia empieza por `CLOSED` (polaridad sospechosa), se muestra
-  **Invertir polaridad y repetir**; no se invierte automáticamente a mitad de
-  prueba.
+
+## RF-219.2: Cierre inicial redundante en los ciclos (F104.3.2)
+- Un reporte `CLOSED` posterior al inicio del intento, anterior al primer
+  `OPEN`, es legítimo: el contacto puede republicar su estado al arrancar.
+- Ese cierre **no** invalida la prueba, no se cuenta como ciclo y queda
+  documentado como `ignored_leading_closed`.
+- Pueden ignorarse varios cierres iniciales consecutivos; solo los anteriores
+  al primer `OPEN`.
+- Después del primer `OPEN` la alternancia es estricta: `OPEN, OPEN` o
+  `CLOSED, CLOSED` son secuencias inválidas aunque haya tres pares completos.
+- El estado inicial y final debe ser `CLOSED`; una apertura final pendiente no
+  puede aprobarse.
+
+## RF-219.3: Una única autoridad de análisis
+- El contador en vivo (`AttemptEvidence`) y el veredicto final
+  (`SensorCalibrationValidator::doorFull`) usan la **misma** lógica pura.
+- Si la UI muestra `3/3` y habilita **Validar puerta**, el veredicto final no
+  puede rechazar la misma secuencia.
+- El incidente de HOTEL1 del 2026-11-24
+  (`CLOSED, OPEN, CLOSED, OPEN, CLOSED, OPEN, CLOSED`) es el caso de
+  referencia: **PASS** con tres pares y un cierre inicial ignorado.
+
+## RF-219.4: La secuencia no decide la polaridad
+- Una secuencia que empieza por `CLOSED` **no** implica polaridad invertida.
+- La polaridad se decide únicamente por `DoorPolarityEvidence` (RF-219).
+- La UI no debe ofrecer **Invertir polaridad y repetir** a partir de un fallo de
+  secuencia; solo el operador puede forzarla como recuperación manual.
 
 # F105 — Medición fiable por punto (RF-221…RF-226)
 
