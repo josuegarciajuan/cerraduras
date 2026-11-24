@@ -12539,11 +12539,24 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 ## Verificación y publicación
 - [x] TSK-F149.2-12: units de interacción/encuadre, suite Playwright `plan-interaction`, fase 20 del verificador, documentación y regresión. → RF-610, RF-611
 
+# Fase 149.3 — Orientación real del plano
+
+## Plantilla
+- [x] TSK-F149.3-01: invertir el sufijo de los 20 huecos de habitación (`H01`→`20` … `H20`→`01`). → RF-612
+- [x] TSK-F149.3-02: intercambiar `camera_channels` de `C1↔C2` y `C4↔C5` en las plantas 2, 3 y 4. → RF-613
+- [x] TSK-F149.3-03: actualizar las notas de las cámaras a la numeración nueva. → RF-613
+
+## Datos
+- [x] TSK-F149.3-04: `bin/viavalentia-orientation-fix.php` recoloca salas y cámaras, recalcula vínculos (sin tocar `manual`), notas y hash, con dry-run, `--floors`, `--apply`, rollback y transacción. → RF-614, RF-615
+
+## Verificación y documentación
+- [x] TSK-F149.3-05: `MapOrientationTest`, fase 21 de `verify-f149.sh`, `docs/ops-viavalentia.md` y `AGENTS.md`. → RF-616
+
 # Fase 151 — Pinout definitivo de la base R35D-B
 
-- [x] TSK-F151-01: `R35D_DIR_PIN` a 16 en las cuatro variantes de la placa y sus copias canónicas. → RF-612
-- [x] TSK-F151-02: `IDENTIFY_PIN` a 21 y comentarios/mensajes de arranque alineados. → RF-613
-- [x] TSK-F151-03: DIR en LOW como salida al inicio de `setup()`; LED, UART y cerradura sin cambios. → RF-612, RF-614
-- [x] TSK-F151-04: `OTA_FW_VERSION` a `2.9-ota` e `IMAN_VERSION` a `2.7-ota`. → RF-615
-- [x] TSK-F151-05: mapa de pines, `r35d-basic-test.ino` y documentación operativa sincronizados. → RF-616
-- [x] TSK-F151-06: pruebas estáticas y de versión actualizadas; compilación de las variantes. → RF-616
+- [x] TSK-F151-01: `R35D_DIR_PIN` a 16 en las cuatro variantes de la placa y sus copias canónicas. → RF-617
+- [x] TSK-F151-02: `IDENTIFY_PIN` a 21 y comentarios/mensajes de arranque alineados. → RF-618
+- [x] TSK-F151-03: DIR en LOW como salida al inicio de `setup()`; LED, UART y cerradura sin cambios. → RF-617, RF-619
+- [x] TSK-F151-04: `OTA_FW_VERSION` a `2.9-ota` e `IMAN_VERSION` a `2.7-ota`. → RF-620
+- [x] TSK-F151-05: mapa de pines, `r35d-basic-test.ino` y documentación operativa sincronizados. → RF-621
+- [x] TSK-F151-06: pruebas estáticas y de versión actualizadas; compilación de las variantes. → RF-621

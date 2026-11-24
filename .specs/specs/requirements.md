@@ -15365,18 +15365,44 @@ cambios de datos ni de API: todo es presentación e interacción del cliente.
 - **RF-611. Verificación acumulativa.** `api/bin/verify-f149.sh` incorpora la fase 20
   (estática, units y E2E F149.2) y la trazabilidad RF ⇄ TSK de F149.2 pasa.
 
+# Fase 149.3 — Orientación real del plano (RF-612…RF-616)
+
+Corrección pedida por el operador sobre `https://cerraduras.duckdns.org/viavalentia`.
+La plantilla del plano estaba dibujada como espejo del croquis del hotel; el error se
+repetía igual en las tres plantas.
+
+- **RF-612. Habitaciones en su posición real.** En cada planta, la sala `NNN` ocupa el
+  hueco que le corresponde en el hotel: la 201 va donde estaba la 220, la 202 donde la
+  219, y así hasta la 220 donde la 201. La correspondencia es `NNN` ⇄ `H(21−NN)`. No
+  cambian la forma de la planta, los muros, las puertas, las coberturas ni la numeración
+  de las salas.
+- **RF-613. Cámaras en su posición real.** En cada planta se intercambian los canales de
+  las posiciones `C1` y `C2`, y los de `C4` y `C5`. La `C3` del centro no cambia. La
+  etiqueta `CH nn`, el punto de mira, la cobertura y el directo siguen al canal real.
+- **RF-614. Datos recolocados sin pérdidas.** Las asignaciones sala↔hueco, cámara↔hueco
+  y los vínculos cámara→sala se recalculan con la plantilla corregida. Los vínculos con
+  `coverage='manual'` nunca se borran. La operación es transaccional y deja lote de
+  rollback.
+- **RF-615. Corrección idempotente.** El script de corrección detecta si el layout ya
+  está orientado y no escribe nada; admite dry-run, selección de plantas y rollback
+  explícito.
+- **RF-616. Sin regresiones y verificación.** El visor, el editor, la demo 320, el panel
+  embebido, la accesibilidad y el directo siguen funcionando. `api/bin/verify-f149.sh`
+  incorpora la fase 21 y la trazabilidad RF ⇄ TSK de F149.3 pasa. Sin Tuya, sin polling
+  nuevo, sin endpoints nuevos y sin migración.
+
 # Fase 151 — Pinout definitivo de la base R35D-B
 
-- **RF-612. Dirección del lector en GPIO16.** El firmware configura la dirección
+- **RF-617. Dirección del lector en GPIO16.** El firmware configura la dirección
   del R35D-B en GPIO16, LOW = lectura y HIGH = escritura, y la deja en LOW como
   salida desde el inicio de `setup()`, antes de Serial y WiFi.
-- **RF-613. Pulsador en GPIO21.** El pulsador de identify y reset de
+- **RF-618. Pulsador en GPIO21.** El pulsador de identify y reset de
   provisioning pasa a GPIO21 con `INPUT_PULLUP` (LOW = pulsado). La polaridad
   se confirma en banco antes del despliegue.
-- **RF-614. Pines sin cambios.** LED rojo GPIO1, LED verde GPIO2, UART1 RX
+- **RF-619. Pines sin cambios.** LED rojo GPIO1, LED verde GPIO2, UART1 RX
   GPIO18 / TX GPIO17 y cerradura GPIO15 activo-alto conservan su comportamiento.
-- **RF-615. Nueva versión sin flasheo.** `CERRADURA` declara `2.9-ota` e `IMAN`
+- **RF-620. Nueva versión sin flasheo.** `CERRADURA` declara `2.9-ota` e `IMAN`
   `2.7-ota`. No se flashea ningún ESP ni se publica release OTA en este cambio.
-- **RF-616. Sincronización y verificación.** Las variantes, sus copias canónicas,
+- **RF-621. Sincronización y verificación.** Las variantes, sus copias canónicas,
   el mapa de pines y las pruebas estáticas quedan alineados; la compilación con
   `esp32:esp32:esp32s3usbotg` es obligatoria antes de publicar.

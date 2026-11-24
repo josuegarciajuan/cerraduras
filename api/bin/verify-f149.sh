@@ -18,7 +18,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=20
+TOTAL_PHASES=21
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1133,6 +1133,80 @@ phase20() {
   done
 }
 
+phase21() {
+  title "FASE 21 — Orientación real del plano (F149.3)"
+
+  if out=$(cd "$API" && php tests/Unit/MapOrientationTest.php 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "plantilla: H01↔H20 y C1↔C2, C4↔C5 en las 3 plantas"
+  else
+    fail "unit MapOrientationTest"
+    printf '%s\n' "$out" | tail -10 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+  if out=$(cd "$API" && php tests/Unit/MapTemplateValidatorTest.php 2>&1) && printf '%s' "$out" | grep -q 'Failed: 0'; then
+    pass "la plantilla corregida sigue validando"
+  else
+    fail "la plantilla corregida no valida"
+  fi
+
+  # ── Habitaciones en su posición real (código ↔ hueco) ──────────────
+  local got
+  for pair in "2:H20:201" "2:H01:220" "2:H10:211" "2:H11:210" \
+              "3:H20:301" "3:H01:320" "4:H20:401" "4:H01:420" \
+              "3:H05:316" "4:H15:406"; do
+    local floor slot code
+    floor="${pair%%:*}"; slot="${pair#*:}"; slot="${slot%%:*}"; code="${pair##*:}"
+    got=$(mysql_q "SELECT r.code FROM map_slot_assignments a
+                     JOIN rooms r ON r.id = a.room_id
+                    WHERE a.floor = ${floor} AND a.slot_key = '${slot}' AND a.kind='ROOM' LIMIT 1")
+    expect_eq "planta ${floor} ${slot} = ${code}" "$code" "$got"
+  done
+  local count
+  count=$(mysql_q "SELECT COUNT(*) FROM rooms r
+                     JOIN map_slot_assignments a ON a.room_id = r.id
+                    WHERE r.floor IN (2,3,4) AND a.kind='ROOM'
+                      AND LPAD(21 - CAST(RIGHT(a.slot_key, 2) AS UNSIGNED), 2, '0')
+                          <> LPAD(r.code MOD 100, 2, '0')")
+  expect_eq "cada sala está en el hueco que le toca (no en el espejado)" "0" "$count"
+
+  # ── Cámaras con el canal real en cada posición ─────────────────────
+  for pair in "2:C1:hotel-realm-ch2" "2:C2:hotel-realm-ch1" "2:C3:hotel-realm-ch3" \
+              "2:C4:hotel-realm-ch5" "2:C5:hotel-realm-ch4" \
+              "3:C1:hotel-realm-ch6" "3:C2:hotel-realm-ch7" "3:C3:hotel-realm-ch9" \
+              "3:C4:hotel-realm-ch8" "3:C5:hotel-realm-ch10" \
+              "4:C1:hotel-realm-ch12" "4:C2:hotel-realm-ch11" "4:C3:hotel-realm-ch14" \
+              "4:C4:hotel-realm-ch15" "4:C5:hotel-realm-ch13"; do
+    local floor slot want
+    floor="${pair%%:*}"; slot="${pair#*:}"; slot="${slot%%:*}"; want="${pair##*:}"
+    got=$(mysql_q "SELECT c.code FROM map_slot_assignments a
+                     JOIN hotel_cameras c ON c.id = a.hotel_camera_id
+                    WHERE a.floor = ${floor} AND a.slot_key = '${slot}' AND a.kind='CAMERA' LIMIT 1")
+    expect_eq "planta ${floor} ${slot} = ${want}" "$want" "$got"
+  done
+
+  # ── Vínculos cámara→sala y manuales intactos ───────────────────────
+  local links manual
+  links=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms")
+  expect_eq "los vínculos cámara→habitación se mantienen" "105" "$links"
+  manual=$(mysql_q "SELECT COUNT(*) FROM hotel_camera_rooms WHERE coverage='manual'")
+  expect_eq "los vínculos manuales se conservan" "4" "$manual"
+
+  # ── El arreglo es idempotente ──────────────────────────────────────
+  if out=$(cd "$API" && php bin/viavalentia-orientation-fix.php 2>&1) && printf '%s' "$out" | grep -q 'ya está corregido'; then
+    pass "el script de orientación no tiene nada más que hacer"
+  else
+    fail "el script de orientación detecta cambios pendientes"
+    printf '%s\n' "$out" | tail -10 | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.3' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.3"
+    fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1141,7 +1215,7 @@ run_phase() {
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
-    20) phase20 ;;
+    20) phase20 ;; 21) phase21 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1174,6 +1248,7 @@ case "${1:-}" in
   printf '  15 Ciclo de plantas y ascensor\n  16 Cámaras y directo\n  17 Demo 320\n'
   printf '  18 Responsive, accesibilidad y rendimiento\n  19 Cierre integral F149.1\n'
   printf '  20 Mejoras de uso del plano (F149.2)\n'
+  printf '  21 Orientación real del plano (F149.3)\n'
     exit 0
     ;;
   *)

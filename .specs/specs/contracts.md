@@ -18205,6 +18205,33 @@ ficha ya abierta, `info` resalta la ficha y no vuelve a pedir estado a la API.
 - Fase 20 de `api/bin/verify-f149.sh` (estática + units + E2E).
 - `tools/spec-trace-check.sh F149.2` debe dar `RESULT: PASS`.
 
+# Fase 149.3 — Contratos de orientación del plano
+
+Sin endpoints nuevos, sin migraciones y sin cambios en la API HTTP.
+
+## Plantilla (`api/config/map/viavalentia.v1.json`)
+
+| Campo | Contrato |
+|---|---|
+| `room_slots[].suffix` | `21 − n` donde `n` es el número de la clave `Hnn`. `H01`→`"20"`, `H20`→`"01"` |
+| `room_slots[].key` | estable (`H01…H20`); es la clave de `map_slot_assignments.slot_key` |
+| `camera_channels[<planta>].C1` | canal de la posición `C1`; intercambiado con `C2` |
+| `camera_channels[<planta>].C4` | canal de la posición `C4`; intercambiado con `C5` |
+| `camera_channels[<planta>].C3` | sin cambios |
+| `camera_slots[].covers[].slot` | sigue en claves `Hxx`, no en sufijos |
+
+## Script de corrección
+
+`php api/bin/viavalentia-orientation-fix.php [--apply] [--floors=2,3,4]
+[--layout=viavalentia] [--code-prefix=X]` y `--rollback=<lote>`.
+
+- Sin `--apply` es dry-run: informa y **no escribe**.
+- Salida `0` si aplica o si ya estaba corregido; `2` argumentos/plantilla/layout; `3`
+  sala o cámara ausente o archivada; `1` fallo al escribir.
+- Nunca borra vínculos con `coverage='manual'`.
+- Cada ejecución con cambios deja `api/run/viavalentia-orientation-<ts>-<rand>.json`
+  con `kind="viavalentia-orientation"` y el estado anterior.
+
 ## F151 — Pinout definitivo de la base R35D-B
 
 | GPIO | Función | Dirección / nivel |

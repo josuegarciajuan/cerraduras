@@ -2431,6 +2431,29 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `verify-f149.sh`, `tools/spec-trace-check.sh F149.2`, units `interaction`/`rig-policy`
   y `tools/map3d-e2e/plan-interaction.spec.js`.
 
+### F149.3 — Orientación real del plano: habitaciones y cámaras
+
+- **Motivo:** la plantilla `config/map/viavalentia.v1.json` estaba espejada en Z
+  respecto al croquis del hotel. En las tres plantas la 201 se dibujaba donde va la
+  220 (y así la 202 con la 219, hasta la 220 con la 201); además, los pares de
+  cámaras `C1/C2` y `C4/C5` llevaban el canal contrario (`CH 01` donde está la
+  `CH 02`, y lo mismo con la 04 y la 05).
+- **Habitaciones:** el sufijo de cada hueco se invierte (`H01`→`20`, `H20`→`01`). La
+  geometría, los muros y las puertas no cambian: solo qué número ocupa cada posición.
+  La correspondencia es `NNN` → `H(21−NN)`.
+- **Cámaras:** se intercambian los canales de `C1↔C2` y `C4↔C5` en cada planta; `C3`
+  (centro) no cambia. Plantas 3 y 4, que ya tenían los canales mezclados, quedan
+  `C1=ch6`/`C2=ch7` y `C1=ch12`/`C2=ch11`, con `C4=ch8`/`C5=ch10` y
+  `C4=ch15`/`C5=ch13`.
+- **Datos:** `bin/viavalentia-orientation-fix.php` recoloca las 60 asignaciones de
+  sala, intercambia las cámaras, recalcula los vínculos cámara→sala (nunca borra los
+  `manual`), actualiza la nota de cada sala y el hash de la plantilla del layout.
+  Dry-run por defecto, `--apply`, `--floors=`, `--rollback=<lote>`; deja el lote en
+  `api/run/`. Es idempotente.
+- **Sin migración, sin endpoints, sin Tuya y sin pollers.** Verificación:
+  `php api/tests/Unit/MapOrientationTest.php` (14), `MapTemplateValidatorTest`,
+  `map-template.test.js`, fase 21 de `verify-f149.sh`.
+
 ### F151 — Pinout definitivo de la base R35D-B
 
 - **Motivo**: el desarrollador de hardware fijó los pines definitivos y dos no
