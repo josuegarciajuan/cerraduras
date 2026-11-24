@@ -1246,11 +1246,11 @@ phase22() {
   unit_node room-map.test.js
 
   ensure_no_streams 90 || true
-  if run_playwright explore-reset.spec.js /tmp/f1495-explore.log; then
+  if run_playwright explore-reset.spec.js /tmp/f1496-explore.log; then
     pass "listado 01→20, clic en sala, clic en vacío y Esc"
   else
     fail "Playwright explore-reset.spec.js"
-    tail -24 /tmp/f1495-explore.log | sed 's/^/        /' | tee -a "$LOG"
+    tail -24 /tmp/f1496-explore.log | sed 's/^/        /' | tee -a "$LOG"
   fi
 
   for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
@@ -1261,7 +1261,7 @@ phase22() {
     fi
   done
   local shot
-  for shot in f1495-explore-order.png f1495-back-to-overview.png; do
+  for shot in f1496-explore-order.png f1496-back-to-overview.png; do
     if [ -f "$SHOTS/$shot" ]; then pass "captura $shot"; else fail "falta la captura $shot"; fi
   done
 }

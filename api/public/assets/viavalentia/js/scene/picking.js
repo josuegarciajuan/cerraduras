@@ -129,7 +129,7 @@ export function createPicking(camera, domElement, scene, options) {
     if (moved > 6 || elapsed > 700) return; // arrastre/orbitación, no clic
     const hit = pick(event);
     if (hit) onClick(hit, event);
-    // F149.5: clic en vacío = volver a la vista general.
+    // F149.6: clic en vacío = volver a la vista general.
     else onMiss(event);
   }
 
