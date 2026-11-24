@@ -47,7 +47,10 @@ check('aviso de modo emparejamiento', str_contains($js, 'todos en modo emparejam
 check('lista instrucciones por dispositivo', str_contains($js, 'pairing_instructions'));
 check('casilla de confirmación', str_contains($js, 'toggleTransferConfirm'));
 check('envía pairing_confirmed', str_contains($js, 'pairing_confirmed: t.confirmed === true'));
-check('el botón exige la casilla', str_contains($js, '(p.can_start && (!p.requires_confirmation || t.confirmed)'));
+check('el botón exige la casilla', str_contains($js, '(!p.requires_confirmation || t.confirmed)'));
+check('el botón exige confirmar el cambio seguido', str_contains($js, '(!p.requires_recent_confirmation || t.recentConfirm)'));
+check('avisos de cambio reciente', str_contains($js, 'requires_recent_confirmation'));
+check('envía confirm_recent', str_contains($js, 'confirm_recent: t.recentConfirm === true'));
 
 // ── Progreso ──────────────────────────────────────────────────────────────
 check('etiquetas de fase', str_contains($js, 'transferPhaseLabel'));
