@@ -2725,7 +2725,10 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Despliegue**: compilado con `--pack=HOTEL1` y flasheado por USB con
   `esptool` (backup de 8 MB previo en `/root/onx-backups/`). El equipo queda en
   portal AP porque las credenciales se habían borrado antes; hay que
-  reconfigurar el WiFi una vez.
+  reconfigurar el WiFi una vez. El log serie lo confirma:
+  `[PROV] motivo=no_ssid ... Abriendo portal AP`.
+- **No publicar** ese binario como release OTA: lleva `INSTALLATION_PACK=HOTEL1`
+  grabado y una OTA lo impondría a otros packs (F144).
 - **Seguimiento**: `esp-iman` y `scanner-relay-prod-r35d` conservan el patrón
   antiguo (una sola lectura LOW); no se han tocado en este cambio.
 - **Sin migración, sin Tuya y sin pollers.**

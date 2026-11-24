@@ -43,6 +43,12 @@ el ESP a mano**: el firmware se reinicia solo tras escribir la imagen y confirma
 en el arranque. El reinicio interrumpe brevemente la secuencia de la cerradura;
 hacerlo sin un QR en curso. El cambio conserva WiFi y `device-cred` en NVS.
 
+### Binario con pack: no publicarlo como release OTA
+
+Si el `.bin` se compiló con `--pack=HOTEL1`, ese pack queda grabado en el
+firmware. **No** lo publiques en el catálogo OTA: una actualización lo impondría
+a placas de otros packs. Para OTA hace falta una release por pack (pendiente).
+
 ## Reset de WiFi (F151.1)
 
 El borrado de credenciales exige **mantener el pulsador GPIO21 unos 3 s al
