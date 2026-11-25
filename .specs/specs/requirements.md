@@ -15659,3 +15659,28 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   `radar_silence_absence` y `entry_cycle_cleared`.
 - **RF-665. Sin Tuya ni pollers.** Solo push de Zigbee2MQTT y lectura local del
   estado del radar.
+
+## F180 — Sentido del ciclo de puerta y vacío imposible sin salida
+
+- **RF-666. Un rebote de la puerta no cambia el sentido del ciclo.** Dos `OPEN`
+  seguidos del sensor de contacto (rebote o república cacheada) son una sola
+  apertura. El segundo mensaje no puede convertir una entrada en una salida ni
+  reiniciar plazos de umbral.
+- **RF-667. El sentido se decide al abrir, con el estado previo.** Un ciclo es de
+  salida solo si antes de abrir la sala estaba `OCCUPIED`/`EXIT_VERIFY`, o si
+  estaba en `OCCUPANCY_UNCERTAIN` pero con entrada ya acreditada. En cualquier
+  otro caso (vacío, acceso pendiente, verificación de entrada, incertidumbre sin
+  evidencia) el ciclo es de **entrada**.
+- **RF-668. La entrada queda acreditada por sensores.** En habitaciones sin
+  reserva (ficha NFC, QR de llave, QR maestro) el motor recuerda que hubo entrada
+  cuando la sala llegó a `OCCUPIED`. Esa evidencia (`entry_evidence_ms`) hace
+  las veces de `stays.entry_confirmed_at` para decidir si hay alguien dentro y
+  se borra al confirmar el vacío.
+- **RF-669. Sin ciclo de salida no se vacía.** Una ausencia del radar con la
+  puerta cerrada y sin ciclo de salida deja la sala en `OCCUPANCY_UNCERTAIN` con
+  la luz protegida y el monigote dentro. La incertidumbre con entrada acreditada
+  no se resuelve por ausencia sola: hace falta un ciclo de puerta real posterior.
+- **RF-670. El apagado registra su resultado.** El `UPDATE` que marca el switch
+  como inalcanzable usa parámetros distintos para cada columna y se ejecuta
+  después de guardar `light_last_result`/`light_off_at`, de modo que un fallo de
+  esa marca no pierde el resultado del intento anterior.

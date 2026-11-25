@@ -18455,3 +18455,17 @@ mismo payload que `.../active` para transferencias `IN_PROGRESS`, `PARTIAL`,
 - Variables de entorno: `RADAR_SILENCE_ABSENCE_SECONDS` (0…7200, def. 300;
   `0` desactiva la aceptación por silencio).
 - Sin rutas nuevas, sin migración y sin cambios en el firmware.
+
+## F180 — Sentido del ciclo de puerta (aditivo, sin cambios de forma)
+
+- `iot_sessions.occupancy_json` añade `entry_evidence_ms` (entero, ms UTC): hora
+  en la que la sala quedó ocupada con evidencia de sensores. Se borra al pasar a
+  `VACANT_CONFIRMED`.
+- `occupancy_json.reason` admite el motivo `door_repeat_ignored`: el sensor
+  repitió el valor de puerta y el motor conservó el ciclo vigente.
+- `cycle_kind` sigue siendo `entry|exit|null`. La regla de decisión cambia; no
+  la forma del dato.
+- `exit_scan` deja de emitir `STANDARD DEADLINE ERROR ... Invalid parameter
+  number` al marcar `switch_unreachable`; `light_last_result` pasa a
+  `off_unconfirmed`/`off_failed` tras 3 intentos.
+- Sin rutas nuevas, sin migración, sin cambios en el firmware y sin Tuya.

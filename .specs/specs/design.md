@@ -28823,3 +28823,51 @@ Cambios:
 
 Criterio de seguridad: si la última lectura conocida del radar era `PRESENT`, o
 no hay dato, no se declara ausencia; la sala continúa protegida.
+
+## F180 — Sentido del ciclo de puerta (HOTEL1, 2026-11-25)
+
+Incidente: se abre la puerta, hay presencia, se cierra y la persona se queda
+dentro. Un minuto después el radar deja de verla (fading de 15 s, persona
+quieta) y la sala pasa a `VACANT_CONFIRMED`: el monigote desaparece y la luz se
+apaga. No hubo ninguna apertura que justificara una salida.
+
+Secuencia real (`presence_events` de la sala 489):
+
+```
+15:44:08.885  PROXIMITY OPEN     ← apertura real (ciclo de entrada)
+15:44:09.043  PROXIMITY OPEN     ← rebote del contacto, 158 ms después
+15:44:26.521  PRESENCE  PRESENT
+15:44:41.432  PROXIMITY CLOSED   ← cierre con presencia → OCCUPIED
+15:44:46.532  PRESENCE  PRESENT  (eco a 1,14 m, dentro de 1,5 m)
+15:45:02.469  PRESENCE  ABSENT   ← persona quieta; fading
+15:45:13.440  VACANT_CONFIRMED   ← vacío imposible
+```
+
+Causas y correcciones:
+
+1. `StandardOccupancyPolicy::decide()` (v1) y `decideV2()` incluían
+   `STATE_DOOR_OPEN` en la lista de estados que convierten una apertura en
+   ciclo de salida. Un segundo `OPEN` con la puerta ya abierta reclasificaba la
+   entrada como salida. Ahora el motor pasa `door_repeat`
+   (`StandardOccupancyEngine` ya lo calculaba para la luz) y la política, ante
+   `door_repeat`, `door_state=OPEN` o `state=DOOR_OPEN`, **conserva** el ciclo,
+   los plazos y el umbral, y audita `door_repeat_ignored`.
+2. El sentido del ciclo se decide al abrir y solo es `exit` si el estado previo
+   era `OCCUPIED`/`EXIT_VERIFY`, o `OCCUPANCY_UNCERTAIN` con entrada
+   acreditada. Cualquier otro estado es `entry`.
+3. `entry_confirmed` del motor solo miraba `stays.entry_confirmed_at`. En una
+   habitación sin reserva (ficha/QR de llave) nadie estaba "dentro" para el
+   motor, así que la resolución de F179 (`entry_cycle_cleared`) podía vaciarla.
+   El motor guarda `occupancy_json.entry_evidence_ms` cuando la sala llega a
+   `OCCUPIED` y la usa como `entry_confirmed`; se borra al confirmar el vacío.
+4. El apagado de luz de `exit-scan` repetía el parámetro `:now` en el `UPDATE`
+   de `switch_unreachable` y fallaba con `HY093` (ocho veces el 2026-11-25 en
+   HOTEL1). Ahora usa `:now1`/`:now2` y se guarda primero el resultado del
+   intento (`light_last_result`, `light_off_at`, `light_off_attempts`).
+
+Resultado con el corpus real (`bin/occupancy-replay.php`): la sala acaba en
+`OCCUPANCY_UNCERTAIN` con la luz encendida y **cero vacíos**. Para vaciarla hace
+falta una apertura posterior (salida real), como exige el operador.
+
+`bin/occupancy-replay.php` también se alinea con el motor: calcula
+`door_repeat`, recuerda la entrada acreditada y no fuerza `entry_confirmed`.
