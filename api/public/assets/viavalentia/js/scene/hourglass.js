@@ -67,6 +67,7 @@ export function createHourglass(room) {
 
   const label = document.createElement('div');
   label.className = 'vv-hourglass-label';
+  label.dataset.vvHourglass = room.code;
 
   let visible = false;
 

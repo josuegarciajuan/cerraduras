@@ -390,8 +390,11 @@ export function createReplayPanel(deps) {
       </div>`;
     root.appendChild(summaryEl);
     summaryEl.querySelector('[data-summary-close]').addEventListener('click', () => {
+      // Cerrar el resumen ya vuelve al directo: no se debe reabrir.
       closeSummary();
-      exit();
+      hideBar();
+      closeSetup();
+      onExit();
     });
   }
 
