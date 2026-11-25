@@ -1343,7 +1343,11 @@ final class IotSessionService
                     'entry_deadline_ms' => $entryDue,
                     'vacancy_deadline_ms' => $vacancyDue,
                     'uncertain_since_ms' => $uncertainSince,
-                    'entry_confirmed' => $activeStay !== null && $activeStay->entryConfirmedAt !== null,
+                    // F180: la entrada acreditada por sensores (sin estancia)
+                    // también cuenta al resolver plazos; si no, el resolutor
+                    // vaciaría una incertidumbre de una habitación ocupada.
+                    'entry_confirmed' => ($activeStay !== null && $activeStay->entryConfirmedAt !== null)
+                        || (is_numeric($occData['entry_evidence_ms'] ?? null)),
                     'cycle_kind' => $occData['cycle_kind'] ?? null,
                     'active_stay' => $activeStay !== null,
                     'access_context' => $activeStay !== null,
