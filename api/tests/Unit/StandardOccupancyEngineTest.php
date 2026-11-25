@@ -307,5 +307,84 @@ $rClose = StandardOccupancyEngine::apply(
 );
 check('HOTEL4 OPEN→CLOSED → door_repeat false', ($rClose['door_repeat'] ?? true) === false);
 
+// ---------------------------------------------------------------------------
+// F180 — prueba real de HOTEL1 (2026-11-25): abrir (con rebote del contacto),
+// presencia, cerrar y quedarse dentro. La sala NO puede vaciarse sin que la
+// puerta vuelva a abrirse.
+// ---------------------------------------------------------------------------
+$sF = session();
+$seq = [
+    ['PROXIMITY', 'OPEN', '2026-11-25T16:44:08.885Z'],
+    ['PROXIMITY', 'OPEN', '2026-11-25T16:44:09.043Z'],
+    ['PRESENCE', 'PRESENT', '2026-11-25T16:44:26.521Z'],
+    ['PROXIMITY', 'CLOSED', '2026-11-25T16:44:41.432Z'],
+    ['PRESENCE', 'PRESENT', '2026-11-25T16:44:46.532Z'],
+];
+$cycleAtClose = null;
+foreach ($seq as [$sensorName, $val, $at]) {
+    $evt = event(
+        $sensorName === 'PROXIMITY' ? PresenceEvent::SENSOR_PROXIMITY : PresenceEvent::SENSOR_PRESENCE,
+        $val,
+        $at
+    );
+    if ($sensorName === 'PRESENCE') {
+        $evt['meta'] = ['presence_report' => ['value' => $val, 'marker' => 'p1|f180|' . $at]];
+    }
+    StandardOccupancyEngine::apply(
+        $sF,
+        $evt,
+        null,
+        $rt,
+        new DateTimeImmutable($at, new DateTimeZone('UTC'))
+    );
+    if ($val === 'CLOSED') {
+        $cycleAtClose = $sF->occupancyData['cycle_kind'] ?? null;
+    }
+}
+check('F180 rebote de puerta: cierre con presencia → OCCUPIED', $sF->occupancyState === StandardOccupancyPolicy::STATE_OCCUPIED);
+check('F180 rebote de puerta: el ciclo no es de salida', $cycleAtClose !== StandardOccupancyPolicy::CYCLE_EXIT);
+check('F180 rebote de puerta: entrada acreditada', ($sF->occupancyData['entry_evidence_ms'] ?? null) !== null);
+
+$evtAbsent = event(PresenceEvent::SENSOR_PRESENCE, PresenceEvent::VALUE_ABSENT, '2026-11-25T16:45:02.469Z');
+$evtAbsent['meta'] = ['presence_report' => ['value' => 'ABSENT', 'marker' => 'p1|f180|absent']];
+StandardOccupancyEngine::apply(
+    $sF,
+    $evtAbsent,
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-25T16:45:02.469Z', new DateTimeZone('UTC'))
+);
+check('F180 ausencia sin abrir la puerta → UNCERTAIN', $sF->occupancyState === StandardOccupancyPolicy::STATE_OCCUPANCY_UNCERTAIN);
+check('F180 ausencia sin abrir la puerta → luz protegida', $sF->lightDesired === 'ON');
+check('F180 ausencia sin abrir la puerta → sin OFF programado', $sF->lightOffAt === null);
+
+// Un minuto después sigue sin vaciarse: no hubo ciclo de salida.
+$resolved = StandardOccupancyPolicy::resolve([
+    'state' => $sF->occupancyState,
+    'presence' => $sF->presenceState,
+    'door_state' => $sF->doorState,
+    'cycle_kind' => (string) ($sF->occupancyData['cycle_kind'] ?? ''),
+    'now_ms' => (int) (new DateTimeImmutable('2026-11-25T16:46:02Z', new DateTimeZone('UTC')))->format('Uv'),
+    'entry_deadline_ms' => null,
+    'vacancy_deadline_ms' => null,
+    'uncertain_since_ms' => null,
+    'entry_confirmed' => true,
+    'radar_health' => StandardOccupancyPolicy::HEALTH_OK,
+    'last_open_ms' => (int) (new DateTimeImmutable('2026-11-25T16:44:09Z', new DateTimeZone('UTC')))->format('Uv'),
+    'last_close_ms' => (int) (new DateTimeImmutable('2026-11-25T16:44:41Z', new DateTimeZone('UTC')))->format('Uv'),
+    'last_activity_ms' => (int) (new DateTimeImmutable('2026-11-25T16:45:02Z', new DateTimeZone('UTC')))->format('Uv'),
+]);
+check('F180 un minuto después sigue sin vaciar', $resolved['state'] === StandardOccupancyPolicy::STATE_OCCUPANCY_UNCERTAIN);
+
+// Salida real: la puerta se abre (entrada acreditada) y se cierra sin presencia.
+StandardOccupancyEngine::apply(
+    $sF,
+    event(PresenceEvent::SENSOR_PROXIMITY, PresenceEvent::VALUE_OPEN, '2026-11-25T16:50:00Z'),
+    null,
+    $rt,
+    new DateTimeImmutable('2026-11-25T16:50:00Z', new DateTimeZone('UTC'))
+);
+check('F180 con entrada acreditada, abrir → ciclo de salida', ($sF->occupancyData['cycle_kind'] ?? '') === StandardOccupancyPolicy::CYCLE_EXIT);
+
 echo "\nTotal: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

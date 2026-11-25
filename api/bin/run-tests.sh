@@ -12709,6 +12709,67 @@ else
     fail "F153: el motor sigue con la verificación antigua"
 fi
 
+# =====================================================
+# BLOCK 115 — F180: el sentido del ciclo de puerta no lo invierte un rebote
+# Trazabilidad: RF-666…RF-670, TSK-F180-01…06
+# =====================================================
+block "BLOCK 115 — F180: sentido del ciclo de puerta y vacío sin salida"
+
+F180_FIXTURE="$PROJECT_DIR/tests/fixtures/f180-hotel1-frames.tsv"
+if [ -f "$F180_FIXTURE" ]; then
+    pass "F180: corpus real de HOTEL1 disponible"
+else
+    fail "F180: falta el corpus de la prueba" "$F180_FIXTURE"
+fi
+
+F180_REPLAY=$(cd "$PROJECT_DIR" && php bin/occupancy-replay.php --file="$F180_FIXTURE" --room=489 --policy=v1 2>&1)
+if printf '%s' "$F180_REPLAY" | grep -q 'estado final: OCCUPANCY_UNCERTAIN'; then
+    pass "F180: tras cerrar con presencia no se vacía sin abrir la puerta"
+else
+    fail "F180: el replay vacía la habitación sin ciclo de salida" "$(printf '%s' "$F180_REPLAY" | tail -3)"
+fi
+if printf '%s' "$F180_REPLAY" | grep -q 'vacíos=0'; then
+    pass "F180: el replay no confirma ningún vacío"
+else
+    fail "F180: el replay confirma un vacío imposible" "$(printf '%s' "$F180_REPLAY" | tail -4)"
+fi
+
+for UNIT in StandardOccupancyPolicyTest.php StandardOccupancyEngineTest.php StandardOccupancyV2Test.php; do
+    OUT=$(cd "$PROJECT_DIR" && php "tests/Unit/$UNIT" 2>&1)
+    if [ $? -eq 0 ] && printf '%s' "$OUT" | grep -q ', 0 failed'; then
+        pass "F180: $UNIT"
+    else
+        fail "F180: $UNIT falla" "$(printf '%s' "$OUT" | tail -3)"
+    fi
+done
+
+if grep -q "'door_repeat' => \$doorRepeat," "$PROJECT_DIR/src/Domain/Presence/StandardOccupancyEngine.php" \
+   && grep -q "REASON_DOOR_REPEAT" "$PROJECT_DIR/src/Domain/Presence/StandardOccupancyPolicy.php"; then
+    pass "F180: el motor informa del rebote y la política lo ignora"
+else
+    fail "F180: el rebote de puerta no llega a la política"
+fi
+
+if grep -q "in_array(\$state, \[self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY\], true)" \
+        "$PROJECT_DIR/src/Domain/Presence/StandardOccupancyPolicy.php"; then
+    pass "F180: la salida exige que la sala estuviera ocupada al abrir"
+else
+    fail "F180: el ciclo de salida no comprueba el estado previo"
+fi
+
+if grep -q "entry_evidence_ms" "$PROJECT_DIR/src/Domain/Presence/StandardOccupancyEngine.php"; then
+    pass "F180: la entrada queda acreditada por sensores"
+else
+    fail "F180: falta la evidencia de entrada por sensores"
+fi
+
+if grep -q "':now1' => \$stamp" "$PROJECT_DIR/bin/exit-scan.php" \
+   && grep -q "':now2' => \$stamp" "$PROJECT_DIR/bin/exit-scan.php"; then
+    pass "F180: el apagado usa parámetros distintos (sin HY093)"
+else
+    fail "F180: exit-scan sigue repitiendo :now (HY093)"
+fi
+
 # =============================================================================
 # RESUMEN
 # =============================================================================
