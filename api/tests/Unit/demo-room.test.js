@@ -88,7 +88,10 @@ const visual = V.derive(view, Date.parse('2026-11-23T10:00:01Z'));
 check(visual.stateName === 'OCUPADA', 'el visual la pinta como ocupada');
 check(visual.monigote.pos === 'INSIDE', 'el monigote está dentro');
 check(visual.light.on === true, 'el visual enciende la linterna');
-check(visual.ring.kind === 'occupied', 'el anillo de ocupación está activo');
+// F178: la ocupación se representa con la figura dentro y las aristas rojas.
+check(visual.ring.kind === 'none', 'sin anillo: lo cuenta la figura');
+check(visual.figure.kind === 'INSIDE', 'figura femenina dentro');
+check(visual.presence.kind === 'LATCHED', 'presencia enganchada (aristas rojas)');
 check(visual.noDevices === false, 'la demo no es una sala sin dispositivos');
 
 const visualOff = V.derive(off, Date.parse('2026-11-23T10:05:01Z'));

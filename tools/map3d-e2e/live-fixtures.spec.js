@@ -26,18 +26,18 @@ function view(over) {
 }
 
 const scenarios = [
-  ['libre', view({}), { pos: 'OUTSIDE', stateName: 'ESPERANDO', doorOpen: false, lightOn: false, ring: 'none' }],
-  ['qr-ok', view({ key_episode: { phase: 'pending' } }), { pos: 'AT_QR', stateName: 'QR_OK', latch: true }],
+  ['libre', view({}), { pos: 'OUTSIDE', stateName: 'ESPERANDO', doorOpen: false, lightOn: false, ring: 'none', figure: 'NONE', presence: 'NONE' }],
+  ['qr-ok', view({ key_episode: { phase: 'pending', occurred_at: new Date().toISOString() } }), { pos: 'AT_QR', stateName: 'QR_OK', latch: true, figure: 'AT_DOOR' }],
   ['puerta-abierta', view({ occupancy: { state: 'DOOR_OPEN' }, live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false } }), { doorOpen: true, stateName: 'HUESPED_EN_PUERTA' }],
-  ['dentro', view({ occupancy: { state: 'OCCUPIED' }, stay: { guest_inside: true } }), { pos: 'INSIDE', stateName: 'OCUPADA', ring: 'occupied' }],
-  ['salida-verificando', view({ occupancy: { state: 'EXIT_VERIFY', deadline_at: new Date(Date.now() + 8000).toISOString() } }), { pos: 'WAITING', ring: 'countdown', countdown: true }],
-  ['salida-confirmada', view({ occupancy: { state: 'VACANT_CONFIRMED' }, stay: { guest_inside: false } }), { pos: 'OUTSIDE', stateName: 'ESPERANDO' }],
+  ['dentro', view({ occupancy: { state: 'OCCUPIED' }, stay: { guest_inside: true } }), { pos: 'INSIDE', stateName: 'OCUPADA', ring: 'none', figure: 'INSIDE', presence: 'LATCHED' }],
+  ['salida-verificando', view({ occupancy: { state: 'EXIT_VERIFY', deadline_at: new Date(Date.now() + 8000).toISOString() } }), { pos: 'WAITING', ring: 'countdown', countdown: true, presence: 'LATCHED', figure: 'INSIDE' }],
+  ['salida-confirmada', view({ occupancy: { state: 'VACANT_CONFIRMED' }, stay: { guest_inside: false } }), { pos: 'OUTSIDE', stateName: 'ESPERANDO', figure: 'NONE' }],
   ['qr-rechazado', view({ key_episode: { phase: 'idle' }, anomalies_open: 1 }), { stateName: 'ANOMALIA_RP', anomaly: true }],
   ['luz-sin-confirmar', view({ light: { installed: true, state: 'OFF', confirmed: false, pending_confirmation: true } }), { lightUnconfirmed: true, stateName: 'ESPERANDO' }],
   ['sensores-sin-datos', view({ live: { door_state: null, presence_state: null, door_stale: true, presence_stale: true } }), { stale: true, stateName: 'SENSORES_DESCONECTADOS' }],
-  ['ocupacion-incierta', view({ occupancy: { state: 'OCCUPANCY_UNCERTAIN' } }), { pos: 'WAITING', ring: 'uncertain' }],
-  ['acceso-pendiente', view({ occupancy: { state: 'ACCESS_PENDING' } }), { pos: 'AT_QR', ring: 'pending' }],
-  ['sin-dispositivos', view({ device_state: 'NO_DEVICES', capabilities: {}, light: { installed: false }, occupancy: { state: null } }), { noDevices: true, stateName: 'SIN_CONFIGURAR' }],
+  ['ocupacion-incierta', view({ occupancy: { state: 'OCCUPANCY_UNCERTAIN' } }), { pos: 'WAITING', ring: 'none', presence: 'UNCERTAIN' }],
+  ['acceso-pendiente', view({ occupancy: { state: 'ACCESS_PENDING' } }), { pos: 'AT_QR', ring: 'pending', figure: 'AT_DOOR' }],
+  ['sin-dispositivos', view({ device_state: 'NO_DEVICES', capabilities: {}, light: { installed: false }, occupancy: { state: null } }), { noDevices: true, stateName: 'SIN_CONFIGURAR', figure: 'NONE' }],
 ];
 
 test.describe.configure({ mode: 'serial' });
@@ -83,6 +83,9 @@ for (const [name, payload, expected] of scenarios) {
     if (expected.anomaly !== undefined) expect(visual.flags.anomaly).toBe(expected.anomaly);
     if (expected.noDevices !== undefined) expect(visual.noDevices).toBe(expected.noDevices);
     if (expected.countdown) expect(visual.countdown).not.toBeNull();
+    // F178: figura femenina y presencia enganchada (aristas rojas).
+    if (expected.figure) expect(visual.figure.kind).toBe(expected.figure);
+    if (expected.presence) expect(visual.presence.kind).toBe(expected.presence);
 
     if (['dentro', 'qr-ok', 'sin-dispositivos'].includes(name)) {
       await page.screenshot({ path: path.join(SHOTS, `live-${name}.png`) });

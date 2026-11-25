@@ -156,41 +156,51 @@ export function buildFloor(floorPlan, materials, options) {
     );
     leaf.name = 'door-' + room.code;
     leaf.userData = { room: room.code, slot: room.slot, hinge: room.hinge, alongX };
+
+    // F178: brillo del marco y charco de luz al abrir. Materiales propios por
+    // habitación (el del mármol/la madera es compartido).
+    const glow = new THREE.Group();
+    glow.name = 'door-glow-' + room.code;
+    glow.visible = false;
+    const glowWood = new THREE.MeshStandardMaterial({
+      color: 0xffe3b0, emissive: 0xffb547, emissiveIntensity: 1.6,
+      transparent: true, opacity: 0.95,
+    });
+    const jambH = Math.min(room.door.height, CUT - 0.05);
+    const jambGeo = new THREE.BoxGeometry(0.05, jambH, 0.05);
+    [-1, 1].forEach((side) => {
+      const jamb = new THREE.Mesh(jambGeo, glowWood);
+      const off = side * (room.door.width / 2);
+      jamb.position.set(
+        alongX ? room.door.x + off : room.door.x,
+        jambH / 2,
+        alongX ? room.door.z : room.door.z + off
+      );
+      glow.add(jamb);
+    });
+    const beam = new THREE.Mesh(
+      new THREE.PlaneGeometry(room.door.width * 1.05, 1.3),
+      new THREE.MeshBasicMaterial({ color: 0xffcf8a, transparent: true, opacity: 0.0, depthWrite: false })
+    );
+    beam.rotation.x = -Math.PI / 2;
+    beam.position.set(
+      room.door.x + room.door.nx * 0.7,
+      0.045,
+      room.door.z + room.door.nz * 0.7
+    );
+    if (!alongX) beam.rotation.z = Math.PI / 2;
+    glow.add(beam);
+    glow.userData.beam = beam;
+    glow.userData.jambs = glowWood;
+    group.add(glow);
+    leaf.userData.glow = glow;
     group.add(leaf);
 
     // El volumen de la habitación, su luz y su monigote los construye
     // `room-lantern.js` (una sola fuente): aquí solo quedan muros, puerta y
     // rótulo, para no superponer dos cajas de vidrio sobre la misma sala.
 
-    if (opts.showLabels !== false) {
-      const tag = label(room.code, 'vv-label vv-label--room vv-label--interactive');
-      // F149.1: el número se coloca sobre el volumen de la habitación (no sobre
-      // el pasillo). Así los rótulos se reparten alrededor del anillo y dejan de
-      // amontonarse en las esquinas y sobre las cámaras.
-      const depth = room.depth || 4;
-      const lift = CUT + 0.6 + (roomIndex % 2 ? 0.34 : 0);
-      const cx = room.door.x - room.door.nx * (depth / 2 + 0.15);
-      const cz = room.door.z - room.door.nz * (depth / 2 + 0.15);
-      tag.position.set(cx, lift, cz);
-      tag.userData = { room: room.code, kind: 'room-label' };
-      tag.center.set(0.5, 0.5);
-      // F149.2: pulsar el número abre la ficha y el menú de la habitación.
-      const tagEl = tag.element;
-      tagEl.dataset.vvRoom = room.code;
-      tagEl.dataset.vvFloor = String(floorPlan.floor);
-      tagEl.style.pointerEvents = 'auto';
-      tagEl.style.cursor = 'pointer';
-      tagEl.setAttribute('role', 'button');
-      tagEl.setAttribute('tabindex', '0');
-      tagEl.setAttribute('aria-label', 'Abrir la habitación ' + room.code);
-      tagEl.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-          ev.preventDefault();
-          tagEl.click();
-        }
-      });
-      group.add(tag);
-    }
+    // El rótulo de la habitación lo crea `room-card.js` (tarjeta única).
   });
 
   // ── Pilares ────────────────────────────────────────────────────────

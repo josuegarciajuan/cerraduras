@@ -1,13 +1,19 @@
 /**
- * room-visual.js — F149 / RF-577.
+ * room-visual.js — F149 / RF-577 · F178 efectos de habitación.
  *
  * Función **pura**: (vista de sala del plano, ahora) → cómo se dibuja la sala.
  * No toca el DOM ni Three.js, y reutiliza exactamente las mismas reglas que el
- * croquis de `/dashboard`:
+ * croquis de `/dashboard` para los 7 estados de ocupación estándar.
  *
- *   - `CroquisLogic.resolveStandardMonigote()` para los 7 estados de ocupación,
- *   - `DashboardStates.STATES` / `MONIGOTE_POS` (tabla compartida),
- *   - `Choreography.DEFAULT_EXIT_VERIFY_SECONDS` para las cuentas atrás.
+ * F178 añade al resultado:
+ *   - `slot`        UNASSIGNED | NO_DEVICES | OPERATIVE,
+ *   - `figure`      NONE | AT_DOOR | INSIDE (monigote femenino, sin emojis),
+ *   - `presence`    LATCHED | UNCERTAIN | NONE (aristas rojas),
+ *   - `stay`        tiempo restante real (QR = primer uso + duración),
+ *   - `qrToken`     QR emitido y sin usar,
+ *   - `denied`      último acceso denegado con motivo legible,
+ *   - `health`      dispositivos caídos y batería baja,
+ *   - `anomalies`   lista abierta con nombre legible.
  *
  * UMD: `window.VVRoomVisual` / `module.exports`.
  */
@@ -29,18 +35,64 @@
   }
 
   var DEFAULT_EXIT_VERIFY_SECONDS = 20;
+  // Pulso del sensor (compartido con croquis/timbre): no se toca.
   var DOOR_PULSE_MS = 1200;
+  // Representación: la puerta se mantiene abierta al menos este tiempo en el
+  // mapa, aunque el sensor ya haya informado del cierre.
+  var DOOR_VISUAL_MIN_OPEN_MS = 1500;
   var LATCH_MS = 15000;
+  var KEY_PENDING_MAX_MS = 90000;
+  var ACCESS_FLASH_MS = 15000;
+
+  var ANOMALY_NAMES = {
+    A1: 'Presencia sin apertura de puerta',
+    A2: 'Presencia sin estancia',
+    A3: 'Puerta abierta sin QR',
+    A4: 'Presencia sin actividad de puerta',
+    A5: 'Salida sin apertura de puerta',
+    A6: 'Presencia tras la salida',
+    A7: 'Puerta abierta sin presencia',
+    A8: 'Sensor inestable',
+  };
+
+  var DENIED_REASONS = {
+    qr_revoked: 'QR revocado',
+    device_mismatch: 'Dispositivo incorrecto',
+    room_cooldown: 'Espera antes de reintentar',
+    key_revoked: 'Llave revocada',
+    already_inside: 'Ya está dentro',
+    key_room_denied: 'Llave de otra habitación',
+    key_expired: 'Llave caducada',
+    qr_invalid_signature: 'QR no válido',
+    qr_already_used: 'QR ya usado',
+    stay_wrong_state: 'Estancia no válida',
+    unknown_ficha: 'Ficha desconocida',
+  };
+
+  var KIND_NAMES = {
+    LOCK: 'Cerradura',
+    PROXIMITY: 'Sensor de puerta',
+    PRESENCE: 'Radar de presencia',
+    SWITCH: 'Luz',
+    SCANNER: 'Lector',
+    RPI: 'Controlador',
+    CAMERA: 'Cámara',
+  };
 
   function ts(value) {
     if (value === null || value === undefined || value === '') return null;
-    var ms = Date.parse(String(value).replace(' ', 'T') + (String(value).endsWith('Z') ? '' : 'Z'));
+    var s = String(value);
+    var ms = Date.parse(s.replace(' ', 'T') + (s.endsWith('Z') ? '' : 'Z'));
     return isFinite(ms) ? ms : null;
   }
 
   function num(value) {
     var n = Number(value);
     return isFinite(n) ? n : null;
+  }
+
+  function arr(value) {
+    return Array.isArray(value) ? value : [];
   }
 
   /** Estado del badge equivalente al del dashboard. */
@@ -51,6 +103,7 @@
     var stay = view.stay || null;
     var reserved = view.reservation && view.reservation.active;
 
+    if (view.unassigned === true) return 'SIN_ASIGNAR';
     if (view.device_state === 'NO_DEVICES') return 'SIN_CONFIGURAR';
     if (view.status === 'OUT_OF_SERVICE') return 'FUERA_SERVICIO';
     if (view.status === 'CLEANING') return 'LIMPIEZA';
@@ -98,13 +151,41 @@
     return def ? def.moni : 'OUTSIDE';
   }
 
-  /** Cara del monigote (coherente con el dashboard). */
+  /**
+   * F178: figura del monigote femenino.
+   *   INSIDE  → dentro de la habitación (ocupada),
+   *   AT_DOOR → delante de la puerta tras leer QR o ficha,
+   *   NONE    → no se dibuja.
+   */
+  function figureFor(view, now, stateName) {
+    var occ = (view.occupancy || {}).state;
+    var live = view.live || {};
+    if (view.unassigned === true || view.device_state === 'NO_DEVICES') return 'NONE';
+    if (view.status === 'OUT_OF_SERVICE') return 'NONE';
+
+    var inside = occ === 'OCCUPIED' || occ === 'ENTRY_VERIFY'
+      || occ === 'EXIT_VERIFY' || occ === 'DOOR_OPEN'
+      || (view.stay && view.stay.guest_inside === true);
+    if (inside) return 'INSIDE';
+
+    var key = view.key_episode || {};
+    var keyAt = ts(key.occurred_at);
+    if (key.phase === 'pending' && (keyAt === null || now - keyAt < KEY_PENDING_MAX_MS)) return 'AT_DOOR';
+    if (occ === 'ACCESS_PENDING') return 'AT_DOOR';
+
+    // QR validado hace muy poco o ficha leída: aparece en el lector.
+    var accessAt = ts((view.last_access || {}).occurred_at);
+    var accessOk = (view.last_access || {}).result === 'OK'
+      && (view.last_access || {}).kind !== 'DENIED';
+    if (accessOk && accessAt !== null && now - accessAt < ACCESS_FLASH_MS
+      && live.door_state !== 'OPEN') {
+      return 'AT_DOOR';
+    }
+    return 'NONE';
+  }
+
+  /** Compatibilidad: cara del monigote. F178 ya no dibuja emojis. */
   function faceFor(stateName, pos) {
-    if (stateName === 'QR_OK' || stateName === 'QR_DISPONIBLE') return 'thumbs';
-    if (stateName === 'QR_RECHAZADO') return 'denied';
-    if (stateName === 'VERIFICANDO_ENTRADA' || stateName === 'VERIFICANDO_PRESENCIA') return 'question';
-    if (stateName === 'HUESPED_HA_SAIDO' || pos === 'EXITING') return 'exit';
-    if (pos === 'INSIDE') return 'happy';
     if (stateName === 'SIN_CONFIGURAR' || stateName === 'SENSORES_DESCONECTADOS') return 'question';
     return 'idle';
   }
@@ -121,11 +202,9 @@
         var left = deadline ? Math.max(0, deadline - now) : total;
         return { kind: 'countdown', progress: Math.min(1, Math.max(0, 1 - left / total)) };
       }
+      // F178: la ocupación se cuenta con la figura dentro y las aristas rojas.
       case 'OCCUPIED':
-        return { kind: 'occupied', progress: null };
       case 'OCCUPANCY_UNCERTAIN':
-        return { kind: 'uncertain', progress: null };
-      case 'VACANT_CONFIRMED':
       default:
         return { kind: 'none', progress: null };
     }
@@ -138,10 +217,95 @@
     return { secondsLeft: left, expired: left === 0, kind: view.exit_deadline ? 'exit' : 'entry' };
   }
 
+  /** Presencia «enganchada»: la decide el sistema (motor de ocupación). */
+  function presenceFor(view) {
+    var occ = (view.occupancy || {}).state;
+    if (occ === 'OCCUPIED' || occ === 'EXIT_VERIFY') return 'LATCHED';
+    if (occ === 'OCCUPANCY_UNCERTAIN') return 'UNCERTAIN';
+    return 'NONE';
+  }
+
+  /** Tiempo restante de la estancia (fin real = validez del QR). */
+  function stayFor(view, now) {
+    var stay = view.stay || null;
+    if (!stay) return null;
+    var endsAt = ts(stay.ends_at);
+    var remainingMs = endsAt !== null ? endsAt - now : null;
+    return {
+      endsAt: stay.ends_at || null,
+      remainingMs: remainingMs,
+      overstay: (stay.status === 'OVERSTAY') || (remainingMs !== null && remainingMs <= 0),
+      kind: stay.kind || 'STAY',
+      rentalQr: stay.kind === 'RENTAL_QR',
+      // Etiqueta con el tiempo restante solo si la entrada fue por QR.
+      showLabel: Boolean(remainingMs !== null && (stay.kind === 'RENTAL_QR' || stay.entry_credential === 'RESERVATION_QR')),
+    };
+  }
+
+  function deniedFor(view, now) {
+    var denied = view.last_denied || null;
+    if (!denied || !denied.occurred_at) return null;
+    var at = ts(denied.occurred_at);
+    var reason = denied.reason ? String(denied.reason) : null;
+    return {
+      at: denied.occurred_at,
+      ts: at,
+      reason: reason,
+      text: reason ? (DENIED_REASONS[reason] || 'Acceso denegado') : 'Acceso denegado',
+      credential: denied.credential || 'QR',
+      fresh: at !== null && now - at < ACCESS_FLASH_MS,
+    };
+  }
+
+  function healthFor(view) {
+    var devices = arr(view.devices);
+    var down = [];
+    var battery = [];
+    devices.forEach(function (d) {
+      if (!d) return;
+      if (d.online === false) {
+        down.push({
+          kind: d.kind,
+          name: KIND_NAMES[String(d.kind || '').toUpperCase()] || String(d.kind || 'Dispositivo'),
+          label: d.label || null,
+          lastSeenAt: d.last_seen_at || null,
+          reason: d.reason || null,
+        });
+      }
+      if (d.battery_pct !== null && d.battery_pct !== undefined && d.battery_pct <= 20) {
+        battery.push({
+          kind: d.kind,
+          name: KIND_NAMES[String(d.kind || '').toUpperCase()] || String(d.kind || 'Dispositivo'),
+          label: d.label || null,
+          pct: d.battery_pct,
+          critical: d.battery_pct < 10,
+        });
+      }
+    });
+    return {
+      down: down,
+      batteryLow: battery,
+      hasDown: down.length > 0,
+      hasBatteryLow: battery.length > 0,
+    };
+  }
+
+  function anomaliesFor(view) {
+    return arr(view.anomalies).map(function (a) {
+      var type = String((a && a.type) || '');
+      return {
+        type: type,
+        name: ANOMALY_NAMES[type] || type || 'Anomalía',
+        severity: (a && a.severity) || 'MEDIUM',
+        detectedAt: (a && a.detected_at) || null,
+      };
+    });
+  }
+
   /**
    * @param {object} view MapRoomView
    * @param {number} now epoch ms
-   * @param {object} [options]
+   * @param {object} [options] { unassigned, showNoDevices }
    * @returns {object} estado visual de la sala
    */
   function derive(view, now, options) {
@@ -150,68 +314,112 @@
     view = view || {};
     var live = view.live || {};
     var light = view.light || {};
+    var unassigned = opts.unassigned === true || view.unassigned === true;
+    var noDevices = !unassigned && view.device_state === 'NO_DEVICES';
     var stateName = stateNameFor(view);
 
     var lastOpen = ts(live.last_open_at);
-    var doorOpen = live.door_state === 'OPEN' || (lastOpen !== null && now - lastOpen < DOOR_PULSE_MS);
-    var noDevices = view.device_state === 'NO_DEVICES';
+    var sensorOpen = live.door_state === 'OPEN';
+    var pulse = lastOpen !== null && now - lastOpen < DOOR_VISUAL_MIN_OPEN_MS;
+    var doorOpen = sensorOpen || pulse;
 
-    var pos = monigotePosition(view, stateName, doorOpen);
+    var pos = unassigned ? 'OUTSIDE' : monigotePosition(view, stateName, doorOpen);
+    var figure = figureFor(view, now, stateName);
     var lastAccessAt = ts((view.last_access || {}).occurred_at);
-    var latch = (view.key_episode || {}).phase === 'pending'
-      || (lastAccessAt !== null && now - lastAccessAt < LATCH_MS);
+    var pendingFresh = (view.key_episode || {}).phase === 'pending'
+      && (ts((view.key_episode || {}).occurred_at) === null
+        || now - ts((view.key_episode || {}).occurred_at) < KEY_PENDING_MAX_MS);
+    var accessOk = (view.last_access || {}).result === 'OK'
+      && (view.last_access || {}).kind !== 'DENIED';
+    var latch = !unassigned && !noDevices && (pendingFresh
+      || (accessOk && lastAccessAt !== null && now - lastAccessAt < LATCH_MS));
 
-    var installed = light.installed === true && !noDevices;
+    var installed = light.installed === true && !noDevices && !unassigned;
     var lightOn = installed && light.state === 'ON';
     var lightUnconfirmed = installed && (light.pending_confirmation === true || light.state === null);
     var lightStale = installed && !light.confirmed && !light.pending_confirmation;
 
     var reserved = view.reservation && view.reservation.active;
+    var stay = stayFor(view, now);
+    var health = healthFor(view);
+    var denied = deniedFor(view, now);
+    var anomalies = anomaliesFor(view);
 
     return {
       code: view.code,
       roomId: view.room_id,
       floor: view.floor,
       slot: view.slot_key,
+      slotType: unassigned ? 'UNASSIGNED' : (noDevices ? 'NO_DEVICES' : 'OPERATIVE'),
       stateName: stateName,
+      unassigned: unassigned,
       noDevices: noDevices,
       door: {
         state: live.door_state || null,
-        open: doorOpen && !noDevices,
-        angle: doorOpen && !noDevices ? 80 : 0,
-        latch: latch && !noDevices,
+        open: doorOpen && !noDevices && !unassigned,
+        sensorOpen: sensorOpen && !noDevices && !unassigned,
+        angle: doorOpen && !noDevices && !unassigned ? 95 : 0,
+        latch: latch,
         stale: live.door_stale === true,
+        openedAt: live.last_open_at || null,
       },
       light: {
         installed: installed,
-        on: lightOn && !noDevices,
-        unconfirmed: lightUnconfirmed && !noDevices,
+        on: lightOn && !noDevices && !unassigned,
+        state: light.state || null,
+        unconfirmed: lightUnconfirmed && !noDevices && !unassigned,
         stale: lightStale,
         unreachable: light.unreachable === true,
       },
-      ring: noDevices ? { kind: 'none', progress: null } : ringFor(view, now),
-      monigote: {
-        pos: noDevices ? 'OUTSIDE' : pos,
-        face: faceFor(stateName, pos),
-        opacity: noDevices ? 0.25 : (stateName === 'FUERA_SERVICIO' ? 0.3 : 1),
-        visible: !noDevices || Boolean(opts.showNoDevices),
+      ring: (noDevices || unassigned) ? { kind: 'none', progress: null } : ringFor(view, now),
+      figure: {
+        kind: figure,
+        // Posición nueva del monigote femenino (la usa la escena). `monigote.pos`
+        // conserva la semántica del croquis para el resto de consumidores.
+        pos: figure === 'INSIDE' ? 'INSIDE' : (figure === 'AT_DOOR' ? 'AT_QR' : 'OUTSIDE'),
+        opacity: unassigned ? 0 : (noDevices ? 0 : (stateName === 'FUERA_SERVICIO' ? 0.3 : 1)),
+        visible: figure !== 'NONE' && !unassigned && !noDevices,
       },
+      monigote: {
+        pos: unassigned || noDevices ? 'OUTSIDE' : pos,
+        face: faceFor(stateName, pos),
+        opacity: unassigned || noDevices ? 0.25 : (stateName === 'FUERA_SERVICIO' ? 0.3 : 1),
+        visible: unassigned
+          ? false
+          : (!noDevices || Boolean(opts.showNoDevices)),
+      },
+      presence: {
+        kind: presenceFor(view),
+        edges: presenceFor(view) !== 'NONE',
+        state: (view.occupancy || {}).state || null,
+      },
+      stay: stay,
+      qrToken: (view.qr || {}).status === 'SCANNABLE',
+      qrStatus: (view.qr || {}).status || 'NONE',
+      denied: denied,
+      health: health,
+      anomalies: anomalies,
       badges: {
         door: live.door_stale ? 'SIN DATOS' : (live.door_state === 'OPEN' ? 'ABIERTA' : (live.door_state === 'CLOSED' ? 'CERRADA' : '—')),
         presence: live.presence_stale ? 'SIN DATOS' : (live.presence_state || '—'),
         light: !installed
           ? '—'
           : (light.confirmed === true && light.state !== null
-              ? (lightOn ? 'ON' : 'OFF')
-              : ((light.last_command === 'ON' ? 'ON' : (light.state === 'ON' ? 'ON' : 'OFF')) + '?')),
+            ? (lightOn ? 'ON' : 'OFF')
+            : ((light.last_command === 'ON' ? 'ON' : (light.state === 'ON' ? 'ON' : 'OFF')) + '?')),
       },
       flags: {
         // Una sala sin dispositivos no está «sin datos»: no tiene sensores.
-        stale: !noDevices && live.door_stale === true && live.presence_stale === true,
+        stale: !noDevices && !unassigned && live.door_stale === true && live.presence_stale === true,
         anomaly: (view.anomalies_open || 0) > 0,
         anomalies: view.anomalies_open || 0,
         reserved: Boolean(reserved),
         guestInside: Boolean(view.stay && view.stay.guest_inside),
+        presence: presenceFor(view) !== 'NONE',
+        overstay: Boolean(stay && stay.overstay),
+        qrPending: (view.qr || {}).status === 'SCANNABLE',
+        healthDown: health.hasDown,
+        batteryLow: health.hasBatteryLow,
       },
       countdown: countdownFor(view, now),
     };
@@ -221,11 +429,19 @@
     derive: derive,
     stateNameFor: stateNameFor,
     monigotePosition: monigotePosition,
+    figureFor: figureFor,
     faceFor: faceFor,
     ringFor: ringFor,
     countdownFor: countdownFor,
+    presenceFor: presenceFor,
+    stayFor: stayFor,
+    healthFor: healthFor,
+    DENIED_REASONS: DENIED_REASONS,
+    ANOMALY_NAMES: ANOMALY_NAMES,
     DOOR_PULSE_MS: DOOR_PULSE_MS,
+    DOOR_VISUAL_MIN_OPEN_MS: DOOR_VISUAL_MIN_OPEN_MS,
     LATCH_MS: LATCH_MS,
+    KEY_PENDING_MAX_MS: KEY_PENDING_MAX_MS,
     DEFAULT_EXIT_VERIFY_SECONDS: DEFAULT_EXIT_VERIFY_SECONDS,
   };
 });
