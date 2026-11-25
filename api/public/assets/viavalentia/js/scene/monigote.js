@@ -163,7 +163,9 @@ export function createMonigote(room) {
 
   // ── Interrogante del umbral ────────────────────────────────────────
   const question = new THREE.Sprite(questionMat);
-  question.name = 'person-' + room.code + '-question';
+  // Nombre propio: no debe empezar por `person-<code>`, porque hay pruebas y
+  // consumidores que buscan la figura recorriendo ese prefijo.
+  question.name = 'question-' + room.code;
   question.position.set(0, 1.78, 0);
   question.scale.set(0.42, 0.42, 0.42);
   question.visible = false;
