@@ -334,29 +334,9 @@ while ($running) {
                             $nextOff = $attempts >= 3 ? null : gmdate('Y-m-d H:i:s', time() + 5) . '.000';
                         }
 
-                        // Tras 3 intentos sin confirmación física, el switch
-                        // está inalcanzable: se marca para que SwitchService
-                        // deje de publicar a ciegas. Un reporte real lo limpia.
-                        if ($attempts >= 3 && $nextOff === null) {
-                            $pdo->prepare(
-                                "UPDATE devices d
-                                   JOIN rooms r ON r.pack_id = d.pack_id
-                                    SET d.meta_json = JSON_SET(
-                                            COALESCE(d.meta_json, JSON_OBJECT()),
-                                            '$.switch_unreachable', true,
-                                            '$.last_error', :err,
-                                            '$.last_error_at', :now,
-                                            '$.switch_unreachable_at', :now
-                                        )
-                                  WHERE r.id = :room
-                                    AND d.kind = 'SWITCH'"
-                            )->execute([
-                                ':err' => $err !== '' ? substr($err, 0, 120) : 'no_state_confirmation',
-                                ':now' => gmdate('Y-m-d\TH:i:s\Z'),
-                                ':room' => $standardRoom,
-                            ]);
-                        }
-
+                        // F180: primero se registra el resultado del apagado y el
+                        // reintento; el marcado del switch como inalcanzable es
+                        // secundario y no debe impedir ese registro.
                         $pdo->prepare(
                             "UPDATE iot_sessions
                                 SET light_last_result = :r,
@@ -370,6 +350,35 @@ while ($running) {
                             ':att' => $attempts,
                             ':room' => $standardRoom,
                         ]);
+
+                        // Tras 3 intentos sin confirmación física, el switch
+                        // está inalcanzable: se marca para que SwitchService
+                        // deje de publicar a ciegas. Un reporte real lo limpia.
+                        if ($attempts >= 3 && $nextOff === null) {
+                            // F180: `:now` aparecía dos veces y el driver
+                            // (prepare nativo) rechazaba el UPDATE con HY093, así
+                            // que no se marcaba el switch inalcanzable.
+                            $stamp = gmdate('Y-m-d\TH:i:s\Z');
+                            $pdo->prepare(
+                                "UPDATE devices d
+                                   JOIN rooms r ON r.pack_id = d.pack_id
+                                    SET d.meta_json = JSON_SET(
+                                            COALESCE(d.meta_json, JSON_OBJECT()),
+                                            '$.switch_unreachable', true,
+                                            '$.last_error', :err,
+                                            '$.last_error_at', :now1,
+                                            '$.switch_unreachable_at', :now2
+                                        )
+                                  WHERE r.id = :room
+                                    AND d.kind = 'SWITCH'"
+                            )->execute([
+                                ':err' => $err !== '' ? substr($err, 0, 120) : 'no_state_confirmation',
+                                ':now1' => $stamp,
+                                ':now2' => $stamp,
+                                ':room' => $standardRoom,
+                            ]);
+                        }
+
                         echo "[exit-scan] [$ts] STANDARD LIGHT OFF room={$standardRoom} ok=" . ($ok ? '1' : '0')
                             . " reported={$reported} fresh=" . ($fresh ? '1' : '0') . " result={$label}\n";
                     }
