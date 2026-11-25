@@ -18440,3 +18440,18 @@ mismo payload que `.../active` para transferencias `IN_PROGRESS`, `PARTIAL`,
 - Se persisten en `devices.meta_json.provisioning` como
   `{reason, count, wifi_status, at}`.
 - Sin estos campos el comportamiento es el actual (histórico compatible).
+
+## F179 — Salud del radar y ausencia por silencio (aditivo, sin cambios de forma)
+
+- `GET /radar/live`, `GET /radar/scope` y `/live` no cambian de forma.
+- `iot_sessions.occupancy_json` y `presence_outcome_json` añaden la clave
+  booleana `radar_silence_absence`.
+- Motivos nuevos en `occupancy_json.reason`:
+  - `radar_silence_absence`: la ausencia se aceptó por silencio del radar con
+    última lectura `ABSENT`.
+  - `entry_cycle_cleared`: incertidumbre sin entrada confirmada resuelta por su
+    propio ciclo de puerta.
+- `occupancy_state` sigue usando los mismos valores; no hay estados nuevos.
+- Variables de entorno: `RADAR_SILENCE_ABSENCE_SECONDS` (0…7200, def. 300;
+  `0` desactiva la aceptación por silencio).
+- Sin rutas nuevas, sin migración y sin cambios en el firmware.

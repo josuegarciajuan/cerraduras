@@ -153,6 +153,10 @@ final class StandardOccupancyEngine
             && is_string($session->occupancyData['cycle_kind'])
             ? (string) $session->occupancyData['cycle_kind'] : '';
         $health = self::healthFor($session, $sensor, $meta, $nowMs);
+        // F179: un radar que lleva mucho tiempo sin publicar nada no se puede
+        // usar para inventar presencia; si lo último que dijo fue AUSENCIA y hay
+        // un ciclo de puerta reciente, la ausencia es evidencia suficiente.
+        $radarSilentAbsent = self::radarSilenceAbsent($meta);
         $isRepeat = $sensor === PresenceEvent::SENSOR_PRESENCE
             && $value === $session->presenceState;
         // Un reporte periódico del contacto repite el valor ya vigente (el
@@ -196,6 +200,7 @@ final class StandardOccupancyEngine
             'entry_confirmed' => $entryConfirmed,
             'is_repeat' => $isRepeat,
             'radar_health' => $health,
+            'radar_silent_absent' => $radarSilentAbsent,
             'policy' => $policy,
             'night' => $night,
             'exit_watch_ms' => StandardOccupancyConfig::exitWatchSeconds($night) * 1000,
@@ -320,6 +325,9 @@ final class StandardOccupancyEngine
                 'range_gate' => $effectiveRangeGate,
                 'range_status' => $effectiveRangeStatus,
                 'range_gate_converted_from' => $effectiveConvertedFrom,
+                // F179: la ausencia se aceptó por silencio del radar con última
+                // lectura ABSENT (no por una trama de presencia dentro de plazo).
+                'radar_silence_absence' => $radarSilentAbsent,
                 'presence_guard_ms' => $presenceGuard,
                 'vacancy_guard_ms' => $vacancyGuard,
                 'entry_window_ms' => $entryWindow,
@@ -348,6 +356,9 @@ final class StandardOccupancyEngine
             'decided_at' => $now->format('Y-m-d\TH:i:s.v\Z'),
             'event_at' => $evtUtc,
             'source' => 'standard_occupancy',
+            // F179: la ausencia se aceptó por silencio del radar con última
+            // lectura ABSENT (no por una trama de presencia dentro de plazo).
+            'radar_silence_absence' => $radarSilentAbsent,
             // F142.2: barrera de alcance aplicada a este evento. El panel la
             // publica sin reinterpretarla.
             'range_gate' => $effectiveRangeGate,
@@ -406,15 +417,19 @@ final class StandardOccupancyEngine
             };
         }
 
-        // F139: la salud la dicta el estado único del radar (tramas recibidas),
-        // no la existencia de una fila nueva en BD.
-        if ($sensor === PresenceEvent::SENSOR_PRESENCE
-            && is_array($meta['radar'] ?? null)
-        ) {
-            $health = (string) ($meta['radar']['health'] ?? '');
-            if (in_array($health, [StandardOccupancyPolicy::HEALTH_OK, StandardOccupancyPolicy::HEALTH_STALE], true)) {
-                return $health;
+        // F179: la salud la dicta el estado VIVO del radar para cualquier
+        // evento, no solo para la presencia. Un evento de puerta calculaba
+        // antes la frescura con la última fila de `presence_events` (que solo
+        // se escribe en transiciones) y la daba por `stale` aunque el radar
+        // estuviera publicando cada ~1,7 s. Eso dejaba la habitación en
+        // OCCUPANCY_UNCERTAIN tras abrir y cerrar con el radar en ausencia.
+        if (is_array($meta['radar'] ?? null)) {
+            $radarHealth = strtolower((string) ($meta['radar']['health'] ?? ''));
+            if (in_array($radarHealth, [StandardOccupancyPolicy::HEALTH_OK, StandardOccupancyPolicy::HEALTH_STALE], true)) {
+                return $radarHealth;
             }
+            // Sin salud utilizable en el snapshot no se inventa: se sigue con
+            // la frescura persistida (protege).
         }
         if ($sensor === PresenceEvent::SENSOR_PRESENCE
             && is_array($meta['presence_report'] ?? null)
@@ -434,6 +449,34 @@ final class StandardOccupancyEngine
         return ($nowMs - $lastMs) > $staleMs
             ? StandardOccupancyPolicy::HEALTH_STALE
             : StandardOccupancyPolicy::HEALTH_OK;
+    }
+
+    /**
+     * F179: el radar lleva `RADAR_SILENCE_ABSENCE_SECONDS` sin publicar NADA y
+     * lo último que reportó fue ausencia. En ese caso la ausencia se acepta como
+     * evidencia (con ciclo de puerta), en lugar de dejar la sala protegida para
+     * siempre. Si lo último conocido era presencia, o no hay dato, se protege.
+     *
+     * @param array<string,mixed> $meta
+     */
+    private static function radarSilenceAbsent(array $meta): bool
+    {
+        $radar = is_array($meta['radar'] ?? null) ? $meta['radar'] : null;
+        if ($radar === null) {
+            return false;
+        }
+        $threshold = self::envInt('RADAR_SILENCE_ABSENCE_SECONDS', 300, 0, 7200);
+        if ($threshold <= 0) {
+            return false;
+        }
+        if (!is_numeric($radar['last_frame_age_seconds'] ?? null)) {
+            return false;
+        }
+        if ((int) $radar['last_frame_age_seconds'] < $threshold) {
+            return false;
+        }
+        $lastPresence = strtoupper((string) ($radar['last_presence_value'] ?? ''));
+        return $lastPresence === PresenceEvent::VALUE_ABSENT;
     }
 
     /**

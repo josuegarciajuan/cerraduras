@@ -64,6 +64,10 @@ final class StandardOccupancyPolicy
     public const REASON_REVERTED                = 'occupancy_reverted';
     public const REASON_UNCERTAIN_RESOLVED      = 'uncertain_resolved_by_silence';
     public const REASON_UNCERTAIN_RESOLVED_DOOR = 'uncertain_resolved_by_door_cycle';
+    // F179: el radar dejó de publicar y lo último que reportó fue ausencia.
+    public const REASON_RADAR_SILENCE_ABSENT   = 'radar_silence_absence';
+    // F179: incertidumbre sin entrada confirmada, resuelta por ciclo de puerta.
+    public const REASON_ENTRY_CYCLE_CLEARED    = 'entry_cycle_cleared';
     public const REASON_RADAR_GAP               = 'radar_gap_invalidates_window';
     // F139: salida por fases (pendiente → residuo → calma → vacío).
     public const REASON_EXIT_RESIDUAL           = 'exit_residual_presence';
@@ -303,6 +307,13 @@ final class StandardOccupancyPolicy
         $exitGrace = max(0, (int) ($in['close_grace_ms'] ?? 3000));
         $exitWatch = max(5000, (int) ($in['exit_watch_ms'] ?? 90000));
         $entryWindowMs = max(1000, (int) ($in['entry_window_ms'] ?? 30000));
+        // F179: la ausencia es fiable si el radar está sano O si llevamos mucho
+        // tiempo sin recibir nada y su última lectura fue AUSENCIA.
+        $radarSilentAbsent = (bool) ($in['radar_silent_absent'] ?? false);
+        $absenceReliable = $health === self::HEALTH_OK || $radarSilentAbsent;
+        $absenceReason = $health === self::HEALTH_OK
+            ? null
+            : ($radarSilentAbsent ? self::REASON_RADAR_SILENCE_ABSENT : self::REASON_RADAR_STALE);
         $hasContext = $activeStay || $accessContext || $door === IotSession::DOOR_OPEN || $recentOpen;
 
         $out = self::base($state, $presence, $cycle, $in);
@@ -324,18 +335,18 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_PRESENT;
                 return $out;
             }
-            if (!$hasContext || $health !== self::HEALTH_OK || $door !== IotSession::DOOR_CLOSED) {
+            if (!$hasContext || !$absenceReliable || $door !== IotSession::DOOR_CLOSED) {
                 $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
                 $out['uncertain_since_ms'] = $uncertainSince ?? $now;
                 $out['light'] = self::LIGHT_ON;
-                $out['reason'] = $health !== self::HEALTH_OK ? self::REASON_RADAR_STALE : self::REASON_UNCERTAIN;
+                $out['reason'] = $absenceReason ?? self::REASON_UNCERTAIN;
                 return $out;
             }
             $out['state'] = self::STATE_VACANT_CONFIRMED;
             $out['entry_deadline_ms'] = null;
             $out['vacancy_deadline_ms'] = null;
             $out['light'] = self::LIGHT_OFF;
-            $out['reason'] = self::REASON_ENTRY_TIMEOUT;
+            $out['reason'] = $absenceReason ?? self::REASON_ENTRY_TIMEOUT;
             return $out;
         }
 
@@ -362,11 +373,11 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_PRESENT;
                 return $out;
             }
-            if ($health !== self::HEALTH_OK || $door !== IotSession::DOOR_CLOSED) {
+            if (!$absenceReliable || $door !== IotSession::DOOR_CLOSED) {
                 $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
                 $out['uncertain_since_ms'] = $uncertainSince ?? $now;
                 $out['light'] = self::LIGHT_ON;
-                $out['reason'] = $health !== self::HEALTH_OK ? self::REASON_RADAR_STALE : self::REASON_UNCERTAIN;
+                $out['reason'] = $absenceReason ?? self::REASON_UNCERTAIN;
                 return $out;
             }
             $out['state'] = self::STATE_VACANT_CONFIRMED;
@@ -388,10 +399,9 @@ final class StandardOccupancyPolicy
                 return $out;
             }
             // F143: la incertidumbre no se resuelve por silencio puro (el radar
-            // puede ser mudo con una persona dentro). Solo se cierra con un
-            // ciclo de puerta real posterior a la incertidumbre, sin actividad
-            // después del cierre y con salud fiable. Es el mismo criterio que
-            // usan el histórico y `exit-scan`.
+            // puede ser mudo con una persona dentro). Se cierra con un ciclo de
+            // puerta real, sin actividad después del cierre y con ausencia
+            // fiable. Es el mismo criterio que usan el histórico y `exit-scan`.
             $since = $uncertainSince ?? $lastActivityMs;
             $doorCycle = $since !== null
                 && $lastOpenMs !== null
@@ -401,14 +411,27 @@ final class StandardOccupancyPolicy
                 && $lastCloseMs >= $since;
             $quietAfterClose = $lastActivityMs === null || $lastCloseMs === null
                 || $lastActivityMs <= $lastCloseMs;
-            if ($health === self::HEALTH_OK
+            // F179: la incertidumbre también puede haber nacido DEL MISMO ciclo
+            // de puerta (entrada no confirmada: abrir y cerrar sin presencia).
+            // Exigir después una apertura nueva la dejaba atascada para siempre
+            // (HOTEL1, 2026-11-25). Sin entrada confirmada la incertidumbre no
+            // protege a ningún ocupante: si la ausencia es fiable AHORA, el
+            // ciclo que creó esa incertidumbre la resuelve.
+            $entryCycle = !$entryConfirmed
+                && $lastOpenMs !== null
+                && $lastCloseMs !== null
+                && $lastCloseMs > $lastOpenMs
+                && $uncertainSince !== null
+                && $uncertainSince >= $lastCloseMs
+                && ($uncertainSince - $lastCloseMs) <= ($entryWindowMs + 60000)
+                && $quietAfterClose;
+            $withinWatch = $lastCloseMs !== null
+                && ($now - $lastCloseMs) >= $exitGrace
+                && ($now - $lastCloseMs) <= $exitWatch;
+            if ($absenceReliable
                 && $door === IotSession::DOOR_CLOSED
                 && $presence !== IotSession::PRESENCE_PRESENT
-                && $doorCycle
-                && $quietAfterClose
-                && $lastCloseMs !== null
-                && ($now - $lastCloseMs) >= $exitGrace
-                && ($now - $lastCloseMs) <= $exitWatch
+                && (($doorCycle && $withinWatch && $quietAfterClose) || $entryCycle)
             ) {
                 $out['state'] = self::STATE_VACANT_CONFIRMED;
                 $out['entry_deadline_ms'] = null;
@@ -416,7 +439,9 @@ final class StandardOccupancyPolicy
                 $out['uncertain_since_ms'] = null;
                 $out['light'] = self::LIGHT_OFF;
                 $out['confirmed_exit'] = true;
-                $out['reason'] = self::REASON_UNCERTAIN_RESOLVED_DOOR;
+                $out['reason'] = $doorCycle
+                    ? self::REASON_UNCERTAIN_RESOLVED_DOOR
+                    : self::REASON_ENTRY_CYCLE_CLEARED;
                 return $out;
             }
             $out['light'] = self::LIGHT_ON;

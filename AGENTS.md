@@ -293,6 +293,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
 | **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código, compilación y OTA): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; OTA verificado en HOTEL1 (`4423d19fc114`, 2026-11-24); resto de packs sin tocar** |
 | **F153 Verdad del cambio de antena y coherencia de dispositivos** | **`ZigbeeAntennaConsistencyTest`/`ZigbeePackTransferEnginePlannerTest`/`ZigbeeTransferEngineContractTest` + BLOCK 114** | **Implementado: verificación por datos reales, `LOST`/`DEGRADED`/`PENDING_VERIFICATION`, limpieza de origen confirmada, reverificación a 20/60/180 s, coherencia BD↔antena (CLI/endpoint/health) y freno de cambios seguidos; migración 0168** |
+| **F179 Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN`** | **`StandardOccupancyRadarHealthTest` (16) + BLOCK 106** | **Implementado: la salud del radar es la misma para puerta y presencia (estado vivo, no la última fila), `RADAR_SILENCE_ABSENCE_SECONDS` (def. 300) acepta ausencia con última lectura ABSENT, la incertidumbre nacida del propio ciclo de puerta se resuelve (`entry_cycle_cleared`), el resolutor no escribe sin cambio material; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2765,3 +2766,36 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Seguimiento**: `esp-iman` y `scanner-relay-prod-r35d` conservan el patrón
   antiguo (una sola lectura LOW); no se han tocado en este cambio.
 - **Sin migración, sin Tuya y sin pollers.**
+
+### F179 — Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN` (RF-659…RF-665)
+
+- **Incidente (HOTEL1, 2026-11-25 15:43 local)**: abrir y cerrar la puerta con el
+  radar en ausencia (`health: ok`, `level: none`) dejaba la sala en
+  `OCCUPANCY_UNCERTAIN` y el plano seguía pintando a alguien dentro.
+- **Causa**: `StandardOccupancyEngine::healthFor()` calculaba la frescura de un
+  evento de **puerta** con `iot_sessions.last_presence_event_at`, que solo avanza
+  con transiciones del radar. Aunque el radar republicaba `ABSENT` cada ~1,7 s,
+  el cierre se etiquetaba `stale`, el vencimiento de `ENTRY_VERIFY` pasaba a
+  incertidumbre y la recuperación exigía un ciclo de puerta **posterior** al
+  `uncertain_since` (el mismo ciclo que la creó no valía).
+- **Salud única**: `applyStandardEvent()` completa `event['radar']` desde
+  `RadarAssessmentProvider::forRoom()` cuando el evento no trae evaluación
+  (puerta y otros) y `healthFor()` usa `radar.health` para cualquier sensor.
+- **Ausencia por silencio**: si el radar lleva `RADAR_SILENCE_ABSENCE_SECONDS`
+  (def. 300; `0` desactiva) sin publicar y su última lectura fue `ABSENT`, esa
+  ausencia cuenta como evidencia. Si la última lectura era `PRESENT` (o no hay
+  dato), la sala sigue protegida.
+- **Desbloqueo**: una `OCCUPANCY_UNCERTAIN` **sin entrada confirmada** se
+  resuelve con ausencia fiable si el cierre que la originó es un ciclo completo
+  (`uncertain_since` entre el cierre y `entry_window + 60 s`) y no hubo
+  actividad posterior. Motivo `entry_cycle_cleared`; con silencio, motivo
+  `radar_silence_absence`.
+- **`exit-scan`**: selecciona las incertidumbres con ciclo reciente y las
+  nacidas de su propio cierre (ventana de 24 h). El resolutor no reescribe la
+  fila si nada material cambia.
+- **Diagnóstico**: `occupancy_json.radar_silence_absence` y
+  `presence_outcome_json.radar_silence_absence`.
+- **Verificación**: `php tests/Unit/StandardOccupancyRadarHealthTest.php` (16),
+  `StandardOccupancyPolicyTest` (40), `StandardOccupancyEngineTest` (38),
+  `StandardOccupancyV2Test` (80) y BLOCK 106 del runner.
+- **Sin migración, sin Tuya y sin pollers.** Rollback: `RADAR_SILENCE_ABSENCE_SECONDS=0`.

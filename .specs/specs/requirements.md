@@ -15631,3 +15631,31 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   lo guarda en `meta_json.provisioning`.
 - **RF-650**: la variante `CERRADURA` declara `2.9-ota-r2` y su copia canónica
   en `docs/esp32-qr-reader/` es idéntica al sketch de `firmware/`.
+
+## F179 — Ausencia real del radar y desbloqueo de la ocupación incierta
+
+- **RF-659. La salud del radar es la misma para todos los eventos.** Abrir o
+  cerrar la puerta debe usar la frescura del estado vivo del radar (tramas
+  recibidas), no la última fila de `presence_events` (que solo se escribe en
+  transiciones). Con el radar publicando ausencia cada ~1,7 s, un cierre de
+  puerta no puede calcularse como `stale`.
+- **RF-660. Puerta cerrada + radar en ausencia ⇒ salida.** Si tras el ciclo de
+  puerta el radar informa ausencia con salud fiable, la sala pasa a
+  `VACANT_CONFIRMED` (luz OFF). No se queda en `OCCUPANCY_UNCERTAIN`.
+- **RF-661. Radar en silencio con última lectura de ausencia.** Si el radar lleva
+  `RADAR_SILENCE_ABSENCE_SECONDS` (def. 300; `0` desactiva) sin publicar nada y
+  su última lectura fue `ABSENT`, esa ausencia cuenta como evidencia para
+  resolver la ocupación cuando existe un ciclo de puerta. Si lo último conocido
+  era presencia, se mantiene la protección.
+- **RF-662. Desbloqueo de la incertidumbre nacida del propio ciclo.** Una
+  `OCCUPANCY_UNCERTAIN` sin entrada confirmada, creada por el mismo cierre de
+  puerta (entrada no verificada), se resuelve con ausencia fiable y sin
+  actividad posterior al cierre. No se exige una apertura nueva.
+- **RF-663. Sin escrituras en bucle.** El resolutor de plazos no actualiza la
+  fila si el estado, los plazos, la luz y el motivo no cambian.
+- **RF-664. Diagnóstico.** `occupancy_json.radar_silence_absence` y
+  `presence_outcome_json.radar_silence_absence` auditan cuándo la ausencia se
+  aceptó por silencio del radar. Estados nuevos de motivo:
+  `radar_silence_absence` y `entry_cycle_cleared`.
+- **RF-665. Sin Tuya ni pollers.** Solo push de Zigbee2MQTT y lectura local del
+  estado del radar.

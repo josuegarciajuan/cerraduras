@@ -205,15 +205,26 @@ while ($running) {
                   -- a la migración o plazo perdido) se revisa igualmente.
                   OR (s.occupancy_state = 'DOOR_OPEN' AND s.vacancy_deadline_at IS NULL)
                   -- F143/RF-501: recuperación segura de OCCUPANCY_UNCERTAIN.
+                  -- F179: la incertidumbre también puede nacer del mismo ciclo
+                  -- (entrada no confirmada). Se selecciona cualquier ciclo
+                  -- completo reciente en vez de exigir apertura posterior.
                   OR (s.occupancy_state = 'OCCUPANCY_UNCERTAIN'
                       AND s.last_close_at IS NOT NULL
                       AND s.last_open_at IS NOT NULL
                       AND s.last_close_at > s.last_open_at
-                      AND s.last_open_at > COALESCE(s.uncertain_since, s.last_activity_at)
-                      AND s.last_close_at > COALESCE(s.uncertain_since, s.last_activity_at)
                       AND s.last_close_at <= UTC_TIMESTAMP(3) - INTERVAL {$exitGraceSeconds} SECOND
                       AND s.last_close_at >= UTC_TIMESTAMP(3) - INTERVAL {$maxExitWatchSeconds} SECOND
                       AND s.last_close_at <= s.last_open_at + INTERVAL {$doorCycleMaxSeconds} SECOND)
+                  -- F179: incertidumbre que nació de su propio cierre de puerta
+                  -- (entrada no confirmada). Se reintenta acotada a 24 h; la
+                  -- política solo vacía con ausencia fiable en el radar vivo.
+                  OR (s.occupancy_state = 'OCCUPANCY_UNCERTAIN'
+                      AND s.uncertain_since IS NOT NULL
+                      AND s.last_close_at IS NOT NULL
+                      AND s.last_open_at IS NOT NULL
+                      AND s.last_close_at > s.last_open_at
+                      AND s.uncertain_since >= s.last_close_at
+                      AND s.last_close_at >= UTC_TIMESTAMP(3) - INTERVAL 86400 SECOND)
                 )"
         )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
 
