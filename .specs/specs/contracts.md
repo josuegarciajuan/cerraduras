@@ -18469,3 +18469,10 @@ mismo payload que `.../active` para transferencias `IN_PROGRESS`, `PARTIAL`,
   number` al marcar `switch_unreachable`; `light_last_result` pasa a
   `off_unconfirmed`/`off_failed` tras 3 intentos.
 - Sin rutas nuevas, sin migración, sin cambios en el firmware y sin Tuya.
+
+### F180.1 — `entry_confirmed` no cambia de significado
+
+La entrada acreditada por sensores viaja como `entry_evidence`: no sustituye a
+`entry_confirmed`. `confirmed_entry` sigue describiendo la estancia, así que
+`stays.entry_confirmed_at` se consolida igual que antes (F41/F42). Sin este
+corte, una habitación que ya estaba ocupada no reportaba la nueva entrada.

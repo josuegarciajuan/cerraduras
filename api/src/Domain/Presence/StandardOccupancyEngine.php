@@ -157,7 +157,6 @@ final class StandardOccupancyEngine
         $entryEvidenceMs = is_array($session->occupancyData)
             && is_numeric($session->occupancyData['entry_evidence_ms'] ?? null)
             ? (int) $session->occupancyData['entry_evidence_ms'] : null;
-        $entryConfirmed = $entryConfirmed || $entryEvidenceMs !== null;
         $cycle = isset($session->occupancyData['cycle_kind'])
             && is_string($session->occupancyData['cycle_kind'])
             ? (string) $session->occupancyData['cycle_kind'] : '';
@@ -210,6 +209,10 @@ final class StandardOccupancyEngine
             'is_repeat' => $isRepeat,
             // F180: una repetición del valor de puerta no cambia el ciclo.
             'door_repeat' => $doorRepeat,
+            // F180: entrada acreditada por sensores (sin estancia). Se usa para
+            // el sentido del ciclo y para no vaciar una sala ocupada, pero no
+            // altera `confirmed_entry` (que sigue siendo de la estancia).
+            'entry_evidence' => $entryEvidenceMs !== null,
             'radar_health' => $health,
             'radar_silent_absent' => $radarSilentAbsent,
             'policy' => $policy,

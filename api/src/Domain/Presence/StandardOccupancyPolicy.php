@@ -106,6 +106,8 @@ final class StandardOccupancyPolicy
         $entryConfirmed = (bool) ($in['entry_confirmed'] ?? false);
         $isRepeat = (bool) ($in['is_repeat'] ?? false);
         $doorRepeat = (bool) ($in['door_repeat'] ?? false);
+        // F180: entrada acreditada por sensores (habitación sin estancia).
+        $entryCredited = (bool) ($in['entry_evidence'] ?? false);
 
         $doorOpen = $door === IotSession::DOOR_OPEN;
         $hasContext = $activeStay || $accessContext || $doorOpen || $recentOpen;
@@ -137,7 +139,7 @@ final class StandardOccupancyPolicy
                 // salida si antes de abrir consta que había alguien dentro:
                 // sala ocupada o incertidumbre con entrada acreditada.
                 $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY], true)
-                    || ($state === self::STATE_OCCUPANCY_UNCERTAIN && $entryConfirmed)
+                    || ($state === self::STATE_OCCUPANCY_UNCERTAIN && ($entryConfirmed || $entryCredited))
                     ? self::CYCLE_EXIT : self::CYCLE_ENTRY;
                 $out['state'] = self::STATE_DOOR_OPEN;
                 $out['door_state'] = IotSession::DOOR_OPEN;
@@ -320,6 +322,8 @@ final class StandardOccupancyPolicy
         $vacancyDue = self::nullableInt($in['vacancy_deadline_ms'] ?? null);
         $uncertainSince = self::nullableInt($in['uncertain_since_ms'] ?? null);
         $entryConfirmed = (bool) ($in['entry_confirmed'] ?? false);
+        // F180: entrada acreditada por sensores (no por estancia).
+        $entryCredited = (bool) ($in['entry_evidence'] ?? false);
         $cycle = strtolower((string) ($in['cycle_kind'] ?? ''));
         $activeStay = (bool) ($in['active_stay'] ?? false);
         $accessContext = (bool) ($in['access_context'] ?? false);
@@ -440,7 +444,7 @@ final class StandardOccupancyPolicy
             // (HOTEL1, 2026-11-25). Sin entrada confirmada la incertidumbre no
             // protege a ningún ocupante: si la ausencia es fiable AHORA, el
             // ciclo que creó esa incertidumbre la resuelve.
-            $entryCycle = !$entryConfirmed
+            $entryCycle = !$entryConfirmed && !$entryCredited
                 && $lastOpenMs !== null
                 && $lastCloseMs !== null
                 && $lastCloseMs > $lastOpenMs
@@ -560,6 +564,8 @@ final class StandardOccupancyPolicy
         $doorOpen = $door === IotSession::DOOR_OPEN;
         $recentOpen = (bool) ($in['recent_open'] ?? false);
         $entryConfirmed = (bool) ($in['entry_confirmed'] ?? false);
+        // F180: entrada acreditada por sensores (habitación sin estancia).
+        $entryCredited = (bool) ($in['entry_evidence'] ?? false);
         $isRepeat = (bool) ($in['is_repeat'] ?? false);
         $lastCloseMs = self::nullableInt($in['last_close_ms'] ?? null);
         $lastOpenMs = self::nullableInt($in['last_open_ms'] ?? null);
@@ -594,7 +600,7 @@ final class StandardOccupancyPolicy
                     return $out;
                 }
                 $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY], true)
-                    || ($state === self::STATE_OCCUPANCY_UNCERTAIN && $entryConfirmed)
+                    || ($state === self::STATE_OCCUPANCY_UNCERTAIN && ($entryConfirmed || $entryCredited))
                     ? self::CYCLE_EXIT : self::CYCLE_ENTRY;
                 $out['state'] = self::STATE_DOOR_OPEN;
                 $out['door_state'] = IotSession::DOOR_OPEN;

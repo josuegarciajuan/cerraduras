@@ -229,7 +229,8 @@ while (($line = fgets($handle)) !== false) {
             'last_activity_ms' => $lastActivity,
             'vacated_ms' => $vacatedMs,
             'ghost_since_ms' => $ghostSince,
-            'entry_confirmed' => $entryEvidence,
+            'entry_confirmed' => false,
+            'entry_evidence' => $entryEvidence,
         ]);
         $applyDecision($decision);
     }
@@ -307,7 +308,8 @@ while (($line = fgets($handle)) !== false) {
         'access_context' => false,
         'recent_open' => $lastOpen !== null && ($nowMs - $lastOpen) <= $entryWindow,
         'recent_close' => $lastClose !== null && ($nowMs - $lastClose) <= $exitCycleLinkMs,
-        'entry_confirmed' => $entryEvidence,
+        'entry_confirmed' => false,
+        'entry_evidence' => $entryEvidence,
         'door_repeat' => $doorRepeat,
         'is_repeat' => $isRepeat,
         'radar_health' => $health,
