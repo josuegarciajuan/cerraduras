@@ -45,7 +45,7 @@ export function createRoomCard(room, options) {
   root.appendChild(label);
 
   const object = new CSS2DObject(root);
-  object.position.set(cx, 2.55, cz);
+  object.position.set(cx, 2.95, cz);
   object.center.set(0.5, 0.5);
   object.userData = { room: room.code, kind: 'room-label' };
 
