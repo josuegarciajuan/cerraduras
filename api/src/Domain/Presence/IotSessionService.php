@@ -1040,6 +1040,24 @@ final class IotSessionService
             throw new \RuntimeException('standard_room_type_missing');
         }
 
+        // F179: la salud del radar debe ser la MISMA para todos los eventos de
+        // la sala. Los eventos de presencia ya traen su evaluación en `radar`;
+        // los de puerta (y cualquier otro) no. Se completa aquí, dentro de la
+        // transacción, con el estado vivo del radar: antes un cierre de puerta
+        // calculaba la frescura con la última fila de `presence_events` y
+        // marcaba `stale` aunque el radar publicara cada ~1,7 s.
+        if (!is_array($event['radar'] ?? null) && $this->radarAssessments !== null) {
+            try {
+                $radarSnapshot = $this->radarAssessments->forRoom($room->id);
+            } catch (\Throwable $e) {
+                $radarSnapshot = null;
+                error_log('[standard-radar] ' . $e->getMessage());
+            }
+            if ($radarSnapshot !== null) {
+                $event['radar'] = $radarSnapshot;
+            }
+        }
+
         $result = StandardOccupancyEngine::apply($session, $event, $activeStay, $roomType, $now);
 
         if (in_array((string) ($result['reason'] ?? ''), ['stale', 'too_old'], true)) {
@@ -1280,6 +1298,9 @@ final class IotSessionService
                 // ser de hace horas si no hubo hechos nuevos).
                 $radarHealth = $session->radarHealth ?? StandardOccupancyPolicy::HEALTH_UNAVAILABLE;
                 $presenceForPolicy = $session->presenceState;
+                // F179: ausencia fiable aunque el radar lleve mucho tiempo en
+                // silencio, siempre que su última lectura fuese ABSENT.
+                $radarSilentAbsent = false;
                 // F143: la salud sale del estado único del radar para CUALQUIER
                 // sala con radar, no solo para las de F139.1. Así una trama
                 // cacheada mantiene el sensor vivo sin escribir en BD y la
@@ -1293,6 +1314,14 @@ final class IotSessionService
                             StandardOccupancyPolicy::HEALTH_STALE => StandardOccupancyPolicy::HEALTH_STALE,
                             default => StandardOccupancyPolicy::HEALTH_UNAVAILABLE,
                         };
+                        // F179: silencio prolongado con última lectura ABSENT.
+                        $silenceSeconds = max(0, (int) (\App\Support\Config::get('RADAR_SILENCE_ABSENCE_SECONDS') ?? 300));
+                        $frameAge = $radarSnapshot['last_frame_age_seconds'] ?? null;
+                        $lastPresence = strtoupper((string) ($radarSnapshot['last_presence_value'] ?? ''));
+                        $radarSilentAbsent = $silenceSeconds > 0
+                            && is_numeric($frameAge)
+                            && (int) $frameAge >= $silenceSeconds
+                            && $lastPresence === PresenceEvent::VALUE_ABSENT;
                         if (\App\Domain\Radar\RadarAuthority::enforces($roomId)) {
                             if ($radarSignal->isPresent()) {
                                 $presenceForPolicy = IotSession::PRESENCE_PRESENT;
@@ -1309,6 +1338,7 @@ final class IotSessionService
                     'presence' => $presenceForPolicy,
                     'door_state' => $session->doorState,
                     'radar_health' => $radarHealth,
+                    'radar_silent_absent' => $radarSilentAbsent,
                     'now_ms' => $nowMs,
                     'entry_deadline_ms' => $entryDue,
                     'vacancy_deadline_ms' => $vacancyDue,
@@ -1348,6 +1378,20 @@ final class IotSessionService
                 ]);
 
                 $previousState = $session->occupancyState;
+                // F179: un resolutor que no cambia nada (sala protegida sin
+                // novedades) no debe reescribir la fila cada tick. Antes cada
+                // pasada actualizaba `resolved_at` aunque el estado fuese el
+                // mismo y generaba escrituras inútiles en bucle.
+                $before = [
+                    'state' => $session->occupancyState,
+                    'presence' => $session->presenceState,
+                    'entry' => $session->entryDeadlineAt,
+                    'vacancy' => $session->vacancyDeadlineAt,
+                    'uncertain' => $session->uncertainSince,
+                    'light' => $session->lightDesired,
+                    'light_off' => $session->lightOffAt,
+                    'reason' => $occData['reason'] ?? null,
+                ];
                 $session->occupancyState = (string) ($decision['state'] ?? $session->occupancyState);
                 // F139.1: al resolver un acceso pendiente se limpia su plazo
                 // para que el worker no vuelva a seleccionar la sala cada tick.
@@ -1382,8 +1426,33 @@ final class IotSessionService
                         'ghost_since_ms' => $decision['ghost_since_ms'] ?? ($occData['ghost_since_ms'] ?? null),
                         'exit_phase' => $decision['exit_phase'] ?? ($occData['exit_phase'] ?? null),
                         'exit_close_ms' => $decision['exit_close_ms'] ?? ($occData['exit_close_ms'] ?? null),
+                        // F179: la ausencia se aceptó por silencio del radar con
+                        // última lectura ABSENT (diagnóstico del panel y auditoría).
+                        'radar_silence_absence' => $radarSilentAbsent,
                     ]
                 );
+
+                // F179: sin cambio material no se persiste nada. Antes el
+                // resolutor reescribía la fila cada tick (solo cambiaba
+                // `resolved_at`) y una sala protegida generaba escrituras en bucle.
+                $materialChange = $before['state'] !== $session->occupancyState
+                    || $before['presence'] !== $session->presenceState
+                    || $before['entry'] !== $session->entryDeadlineAt
+                    || $before['vacancy'] !== $session->vacancyDeadlineAt
+                    || $before['uncertain'] !== $session->uncertainSince
+                    || $before['light'] !== $session->lightDesired
+                    || ($before['light_off'] !== null && $session->lightOffAt === null)
+                    || $before['reason'] !== ($decision['reason'] ?? null);
+                if (!$materialChange && !($decision['confirmed_exit'] ?? false)) {
+                    $this->iotSessions->rollBack();
+                    return [
+                        'result' => 'noop',
+                        'reason' => (string) ($decision['reason'] ?? 'unchanged'),
+                        'occupancy_state' => $session->occupancyState,
+                        'light' => $session->lightDesired,
+                    ];
+                }
+
                 $session->presenceOutcome = [
                     'state' => $session->occupancyState,
                     'occupancy_state' => $session->occupancyState,

@@ -38,6 +38,10 @@ final class RadarAssessmentProvider implements RadarAssessmentProviderInterface
         }
         $nowMs = RadarTime::nowMs();
         $assessment = $this->store->assess($deviceId, $nowMs);
+        // F179: el motor necesita saber cuál fue la ÚLTIMA lectura de presencia
+        // del radar para no confundir «sin tramas» con «sensor averiado».
+        $snapshot = $this->store->snapshot($deviceId);
+        $lastPresence = $snapshot['last_presence_value'] ?? null;
         if ($assessment === null) {
             return [
                 'level' => 'unknown',
@@ -47,9 +51,12 @@ final class RadarAssessmentProvider implements RadarAssessmentProviderInterface
                 'reasons' => ['no_state_snapshot'],
                 'revision' => 0,
                 'last_frame_age_seconds' => null,
+                'last_presence_value' => $lastPresence,
             ];
         }
-        return $assessment->toArray($nowMs);
+        $out = $assessment->toArray($nowMs);
+        $out['last_presence_value'] = $lastPresence;
+        return $out;
     }
 
     public function revisionForRoom(int $roomId): int

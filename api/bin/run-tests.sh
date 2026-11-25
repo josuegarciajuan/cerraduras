@@ -10998,6 +10998,13 @@ else
     fail "F138: unit StandardOccupancyEngine" "$(tail -3 /tmp/f138-engine.log | tr '\n' ' ')"
 fi
 
+# F179: salud del radar en puerta, ausencia por silencio y desbloqueo de UNCERTAIN.
+if php tests/Unit/StandardOccupancyRadarHealthTest.php >/tmp/f179-radar-health.log 2>&1; then
+    pass "F179: unit StandardOccupancyRadarHealth"
+else
+    fail "F179: unit StandardOccupancyRadarHealth" "$(tail -3 /tmp/f179-radar-health.log | tr '\n' ' ')"
+fi
+
 if php tests/Unit/ZigbeeSpoolRecoveryTest.php >/tmp/f138-spool-recovery.log 2>&1; then
     pass "F138: recuperación de claims del spool"
 else
