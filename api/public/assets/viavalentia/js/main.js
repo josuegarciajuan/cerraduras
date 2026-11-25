@@ -214,12 +214,14 @@ function buildRoomAssets(plan, group, materials) {
       assignedSpan.textContent = assignedCode;
       if (codeEl) {
         codeEl.textContent = room.code;
-        (codeEl.parentNode || el).insertBefore(assignedSpan, codeEl.nextSibling);
+        // El hueco visible une los dos códigos; el nombre accesible lo incluye.
+        codeEl.parentNode.insertBefore(document.createTextNode(' '), codeEl.nextSibling);
+        codeEl.parentNode.insertBefore(assignedSpan, codeEl.nextSibling.nextSibling);
       } else {
-        el.textContent = room.code;
+        el.textContent = room.code + ' ';
         el.appendChild(assignedSpan);
       }
-      el.setAttribute('aria-label', `Abrir la posición ${room.code}, habitación ${assignedCode}`);
+      el.setAttribute('aria-label', `${room.code} ${assignedCode} · abrir habitación`);
       el.dataset.vvAssigned = assignedCode;
     }
   });
@@ -492,7 +494,15 @@ function startTicker() {
 }
 
 /** Atenúa (no oculta) las salas que no cumplen el filtro. */
-function applyFilter(filter) {
+function applyFilter(filter, force) {
+  const key = String(filter || '');
+  // Repetir el mismo filtro no cambia nada: evita recorrer 60 salas en cada
+  // cambio de planta (el viaje con movimiento reducido tiene presupuesto).
+  if (!force && state.lastFilterKey === key) {
+    if (state.navUi) state.navUi.renderCounts();
+    return;
+  }
+  state.lastFilterKey = key;
   const dimmed = new Set(VVNav.dimmedFor(Object.values(state.visuals), filter));
   Object.keys(state.assets).forEach((code) => {
     const asset = state.assets[code];
@@ -1069,7 +1079,7 @@ function build(floors, layout) {
     logoutBtn.type = 'button';
     logoutBtn.textContent = 'Salir';
     logoutBtn.title = 'Cerrar la sesión de este panel';
-    logoutBtn.setAttribute('aria-label', 'Cerrar sesión del panel del plano');
+    logoutBtn.setAttribute('aria-label', 'Salir · cerrar sesión del panel del plano');
     logoutBtn.addEventListener('click', async () => {
       logoutBtn.disabled = true;
       try {

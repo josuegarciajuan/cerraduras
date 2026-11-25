@@ -68,7 +68,8 @@ let page;
 
 test.beforeAll(async ({ browser }) => {
   setupLayout();
-  const token = execFileSync('node', [`${GATE_DIR}/bin/test-issue.js`], { encoding: 'utf8' }).trim();
+  // El editor exige el rol de edición: con viewer no se crea `window.__vv.editor`.
+  const token = execFileSync('node', [`${GATE_DIR}/bin/test-issue.js`, '--role=editor'], { encoding: 'utf8' }).trim();
   context = await browser.newContext({ viewport: { width: 1400, height: 900 }, ignoreHTTPSErrors: true });
   await context.addCookies([
     { name: 'vv_session', value: token, domain: new URL(WEB).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' },

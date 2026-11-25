@@ -35,7 +35,7 @@ export function createRoomCard(room, options) {
   label.querySelector('.vv-label__code').textContent = room.code;
   label.dataset.vvRoom = room.code;
   if (room.floor !== undefined) label.dataset.vvFloor = String(room.floor);
-  label.setAttribute('aria-label', 'Abrir la habitación ' + room.code);
+  label.setAttribute('aria-label', room.code + ' · abrir habitación');
   label.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();

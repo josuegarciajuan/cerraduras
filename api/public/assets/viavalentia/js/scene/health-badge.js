@@ -52,6 +52,7 @@ export function createHealthBadge(room, options) {
   const el = document.createElement('div');
   el.className = 'vv-health-badge';
   el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', 'Estado de los dispositivos');
   el.setAttribute('tabindex', '0');
   el.hidden = true;
   el.innerHTML = '<span class="vv-health-badge__cloud" aria-hidden="true">☁<b>?</b></span>'
