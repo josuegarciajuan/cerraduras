@@ -15,12 +15,15 @@
  */
 import * as THREE from 'three';
 
-const SKIN = 0xe9b79b;
-const HAIR = 0x4a3123;
-const BLOUSE = 0xfdf4f7;
-const SKIRT = 0xd4276b;
-const SHOES = 0x2b2430;
-const BUST = 0xf6d9c9;
+const SKIN = 0xd79a72;
+const HAIR = 0x1e1510;
+const BLOUSE = 0x3a2b4d;
+const SKIRT = 0x8f1339;
+const SHOES = 0x120e15;
+const BUST = 0x4a375f;
+
+/** Tamaño de la figura: se ve desde la vista general de la planta. */
+const FIGURE_SCALE = 1.55;
 
 const OFFSETS = {
   OUTSIDE: 2.4,
@@ -41,11 +44,11 @@ export function createMonigote(room) {
   group.name = 'person-' + room.code;
   group.userData.pick = null;
 
-  const skinMat = mat(SKIN);
-  const skirtMat = mat(SKIRT, { roughness: 0.5 });
-  const blouseMat = mat(BLOUSE);
-  const hairMat = mat(HAIR, { roughness: 0.8 });
-  const shoeMat = mat(SHOES, { roughness: 0.4 });
+  const skinMat = mat(SKIN, { roughness: 0.55 });
+  const skirtMat = mat(SKIRT, { roughness: 0.45, emissive: 0x3d0718, emissiveIntensity: 0.45 });
+  const blouseMat = mat(BLOUSE, { emissive: 0x1c1327, emissiveIntensity: 0.5 });
+  const hairMat = mat(HAIR, { roughness: 0.85 });
+  const shoeMat = mat(SHOES, { roughness: 0.35 });
 
   // ── Piernas ────────────────────────────────────────────────────────
   const legGeo = new THREE.CylinderGeometry(0.045, 0.038, 0.42, 8);
@@ -68,8 +71,9 @@ export function createMonigote(room) {
   torso.position.y = 0.98;
   group.add(torso);
   const bustGeo = new THREE.SphereGeometry(0.098, 12, 10);
+  const bustMat = mat(BUST, { emissive: 0x1c1327, emissiveIntensity: 0.45 });
   [-0.072, 0.072].forEach((x) => {
-    const b = new THREE.Mesh(bustGeo, mat(BUST));
+    const b = new THREE.Mesh(bustGeo, bustMat);
     b.position.set(x, 1.05, 0.075);
     b.scale.set(1, 0.92, 0.78);
     group.add(b);
@@ -202,11 +206,11 @@ export function createMonigote(room) {
       && (f.opacity === undefined || f.opacity > 0.05);
     group.visible = visible;
     const opacity = f.opacity === undefined ? 1 : f.opacity;
-    [skinMat, skirtMat, blouseMat, hairMat, shoeMat].forEach((m) => {
+    [skinMat, skirtMat, blouseMat, hairMat, shoeMat, bustMat].forEach((m) => {
       m.transparent = opacity < 1;
       m.opacity = opacity;
     });
-    shadow.material.opacity = 0.18 * opacity;
+    shadow.material.opacity = 0.34 * opacity;
 
     if (nextKind === 'NONE') {
       kind = 'NONE';
@@ -222,7 +226,7 @@ export function createMonigote(room) {
       walkFrom = target.clone();
       walkTo = target.clone();
       walking = false;
-      scale = 0.35;
+      scale = FIGURE_SCALE * 0.35;
     } else if (kind !== nextKind) {
       walkFrom = group.position.clone();
       walkTo = target;
@@ -231,7 +235,7 @@ export function createMonigote(room) {
       if (!walking) group.position.copy(target);
     }
     kind = nextKind;
-    scaleTarget = visible ? 1 : 0;
+    scaleTarget = visible ? FIGURE_SCALE : 0;
     if (kind === 'AT_DOOR' && !walking) group.position.copy(target);
     ensureLoop();
   }
@@ -246,13 +250,13 @@ export function createMonigote(room) {
       doorOffset.z + doorOffset.nz * offset
     );
     const opacity = nextOpacity === undefined ? 1 : nextOpacity;
-    [skinMat, skirtMat, blouseMat, hairMat, shoeMat].forEach((m) => {
+    [skinMat, skirtMat, blouseMat, hairMat, shoeMat, bustMat].forEach((m) => {
       m.transparent = opacity < 1;
       m.opacity = opacity;
     });
-    scale = 1;
-    scaleTarget = 1;
-    group.scale.setScalar(1);
+    scale = FIGURE_SCALE;
+    scaleTarget = FIGURE_SCALE;
+    group.scale.setScalar(FIGURE_SCALE);
     kind = 'AT_DOOR';
     ensureLoop();
   }

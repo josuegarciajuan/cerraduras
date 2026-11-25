@@ -1221,6 +1221,7 @@ body { -webkit-font-smoothing: antialiased; }
   box-shadow: 0 1px 3px rgba(60, 50, 35, 0.22);
 }
 .vv-health-badge:hover { background: #fffdf9; }
+.vv-health-badge[hidden] { display: none; }
 .vv-health-badge__cloud b { color: #6b7280; margin-left: 1px; }
 .vv-health-badge__battery { color: #b45309; font-variant-numeric: tabular-nums; }
 .vv-health-badge__battery--critical { color: #b91c1c; }

@@ -2643,6 +2643,25 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   comprobaciones estáticas en BLOCK 112I del runner, fase 22 de
   `verify-f149.sh` y Playwright `explore-reset.spec.js`.
 
+### F149.7 — Nube en huecos vacíos, aristas puntuales y monigote visible
+
+- **Nube `☁?` en huecos sin habitación**: era un fallo. `render()` salía antes
+  de ocultar el `☁?` del marcado inicial y `.vv-health-badge` tenía
+  `display:inline-flex`, que anula el atributo `hidden`. Ahora `derive()` no
+  calcula salud para un hueco `unassigned`, la nube oculta a sus hijos y el CSS
+  añade `.vv-health-badge[hidden]{display:none}`.
+- **Aristas rojas**: solo en momentos clave. Se encienden al abrirse la puerta y
+  cuando aparece presencia con la puerta abierta (o en los 3,5 s posteriores),
+  con fundido final; se apagan aunque la sala siga ocupada. `UNCERTAIN` conserva
+  el parpadeo de alerta. Ventana en `scene/room-lantern.js`
+  (`PRESENCE_EDGE_FLASH_MS`).
+- **Monigote femenino**: prendas oscuras (blusa `0x3a2b4d`, falda `0x8f1339`,
+  pelo casi negro) con emisión baja para no perderlo sobre el marfil, escala
+  `FIGURE_SCALE` (1,55) y sombra de contacto más marcada.
+- **Sin migración, sin endpoints, sin Tuya y sin pollers.**
+- **Verificación**: `node api/tests/Unit/room-visual.test.js` (caso de hueco sin
+  habitación) y fase 23 de `verify-f149.sh` (greps + unit).
+
 ### F149.5.1 — Numeración de la rejilla (1–9 visual vs 0–8 interna)
 
 - **Motivo**: los patrones configurados en F149.5 se guardaron en numeración

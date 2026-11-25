@@ -343,7 +343,11 @@
 
     var reserved = view.reservation && view.reservation.active;
     var stay = stayFor(view, now);
-    var health = healthFor(view);
+    // Un hueco sin habitación no tiene dispositivos que vigilar: no se pinta
+    // la nube de sensores caídos (antes salía con un «?» sin sentido).
+    var health = unassigned
+      ? { down: [], batteryLow: [], hasDown: false, hasBatteryLow: false }
+      : healthFor(view);
     var denied = deniedFor(view, now);
     var anomalies = anomaliesFor(view);
 

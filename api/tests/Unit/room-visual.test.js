@@ -212,6 +212,13 @@ const health = VV.derive(baseView({
 }), NOW);
 check(health.health.hasDown === true && health.health.down.length === 1, 'dispositivo caído listado');
 check(health.health.hasBatteryLow === true && health.health.batteryLow[0].critical === true, 'batería crítica detectada');
+// Un hueco sin habitación no tiene dispositivos: la nube «☁?» no debe salir.
+const unassignedHealth = VV.derive({
+  unassigned: true, code: '415', floor: 4, slot_key: 'H05',
+  devices: [{ kind: 'PRESENCE', online: false, reason: 'no_signal' }],
+}, NOW, { unassigned: true });
+check(unassignedHealth.health.hasDown === false && unassignedHealth.health.hasBatteryLow === false, 'hueco sin habitación sin nube de sensores');
+check(unassignedHealth.health.down.length === 0 && unassignedHealth.health.batteryLow.length === 0, 'hueco sin habitación sin lista de caídos');
 const anomalies = VV.derive(baseView({ anomalies_open: 1, anomalies: [{ type: 'A7', severity: 'HIGH', detected_at: '2026-11-23T11:50:00Z' }] }), NOW);
 check(anomalies.anomalies[0].name === 'Puerta abierta sin presencia', 'anomalía con nombre legible');
 
