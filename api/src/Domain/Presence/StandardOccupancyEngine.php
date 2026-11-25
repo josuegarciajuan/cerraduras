@@ -149,6 +149,15 @@ final class StandardOccupancyEngine
             $recentClose = $closeMs !== null && ($nowMs - $closeMs) <= $exitCycleMax;
         }
         $entryConfirmed = $activeStay !== null && $activeStay->entryConfirmedAt !== null;
+        // F180: la entrada también queda acreditada por evidencia física. Antes
+        // solo contaba `stays.entry_confirmed_at`, así que en una habitación sin
+        // reserva (ficha/NFC) nadie estaba "dentro" para el motor y una ausencia
+        // podía vaciarla. La evidencia se guarda mientras la sala siga ocupada y
+        // se borra al confirmar el vacío.
+        $entryEvidenceMs = is_array($session->occupancyData)
+            && is_numeric($session->occupancyData['entry_evidence_ms'] ?? null)
+            ? (int) $session->occupancyData['entry_evidence_ms'] : null;
+        $entryConfirmed = $entryConfirmed || $entryEvidenceMs !== null;
         $cycle = isset($session->occupancyData['cycle_kind'])
             && is_string($session->occupancyData['cycle_kind'])
             ? (string) $session->occupancyData['cycle_kind'] : '';
@@ -199,6 +208,8 @@ final class StandardOccupancyEngine
             'recent_close' => $recentClose,
             'entry_confirmed' => $entryConfirmed,
             'is_repeat' => $isRepeat,
+            // F180: una repetición del valor de puerta no cambia el ciclo.
+            'door_repeat' => $doorRepeat,
             'radar_health' => $health,
             'radar_silent_absent' => $radarSilentAbsent,
             'policy' => $policy,
@@ -262,6 +273,17 @@ final class StandardOccupancyEngine
 
         $session->presenceState = (string) ($decision['presence'] ?? $session->presenceState);
         $session->occupancyState = (string) ($decision['state'] ?? $currentState);
+
+        // F180: la entrada confirmada por sensores se recuerda mientras la sala
+        // siga ocupada. Es la prueba de "hay alguien dentro" cuando no hay
+        // estancia, y la que impide vaciar por una simple ausencia del radar.
+        if ($session->occupancyState === StandardOccupancyPolicy::STATE_OCCUPIED) {
+            if ($previousState !== StandardOccupancyPolicy::STATE_OCCUPIED || $entryEvidenceMs === null) {
+                $entryEvidenceMs = $evtMs;
+            }
+        } elseif ($session->occupancyState === StandardOccupancyPolicy::STATE_VACANT_CONFIRMED) {
+            $entryEvidenceMs = null;
+        }
         $session->entryDeadlineAt = self::fromMs($decision['entry_deadline_ms'] ?? null);
         $session->vacancyDeadlineAt = self::fromMs($decision['vacancy_deadline_ms'] ?? null);
         $session->uncertainSince = self::fromMs($decision['uncertain_since_ms'] ?? null);
@@ -302,6 +324,7 @@ final class StandardOccupancyEngine
             [
                 'reason' => $decision['reason'] ?? null,
                 'cycle_kind' => $decision['cycle_kind'] ?? null,
+                'entry_evidence_ms' => $entryEvidenceMs,
                 'vacated_ms' => $decision['vacated_ms'] ?? null,
                 'ghost_since_ms' => $decision['ghost_since_ms'] ?? null,
                 'exit_phase' => $decision['exit_phase'] ?? null,

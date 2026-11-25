@@ -85,6 +85,10 @@ $ghostSince = null;
 $lastActivity = null;
 $lastOpen = null;
 $lastClose = null;
+// F180: valor de puerta previo para detectar rebotes/repúblicas cacheadas.
+$lastDoorValue = null;
+// F180: entrada acreditada por sensores (sin estancia). Se borra al vaciar.
+$entryEvidence = false;
 $lastState = $state;
 $lastLight = P::LIGHT_OFF;
 
@@ -110,13 +114,19 @@ if ($handle === false) {
 
 $applyDecision = static function (array $d) use (
     &$state, &$presence, &$door, &$cycle, &$entryDue, &$vacancyDue, &$uncertainSince,
-    &$vacatedMs, &$ghostSince, &$lastLight, &$counters, &$vacancyTimes, &$transitions, &$lastState, $quiet
+    &$vacatedMs, &$ghostSince, &$lastLight, &$counters, &$vacancyTimes, &$transitions, &$lastState,
+    &$entryEvidence, &$lastActivity, $quiet
 ): void {
     $previous = $state;
     $state = (string) ($d['state'] ?? $state);
     $presence = (string) ($d['presence'] ?? $presence);
     if (array_key_exists('door_state', $d)) {
         $door = (string) $d['door_state'];
+    }
+    if ($state === P::STATE_OCCUPIED) {
+        $entryEvidence = true;
+    } elseif ($state === P::STATE_VACANT_CONFIRMED) {
+        $entryEvidence = false;
     }
     $cycle = $d['cycle_kind'] ?? $cycle;
     $entryDue = $d['entry_deadline_ms'] ?? null;
@@ -219,7 +229,7 @@ while (($line = fgets($handle)) !== false) {
             'last_activity_ms' => $lastActivity,
             'vacated_ms' => $vacatedMs,
             'ghost_since_ms' => $ghostSince,
-            'entry_confirmed' => true,
+            'entry_confirmed' => $entryEvidence,
         ]);
         $applyDecision($decision);
     }
@@ -274,6 +284,10 @@ while (($line = fgets($handle)) !== false) {
     }
 
     $isRepeat = $sensor === PresenceEvent::SENSOR_PRESENCE && strtoupper($value) === strtoupper($presence);
+    // F180: una repetición del contacto no es una transición de puerta.
+    $doorRepeat = $sensor === PresenceEvent::SENSOR_PROXIMITY
+        && $lastDoorValue !== null
+        && strtoupper($value) === $lastDoorValue;
 
     if (!isset($health)) {
         $health = ($nowMs - ($lastActivity ?? 0)) > 30_000 ? P::HEALTH_STALE : P::HEALTH_OK;
@@ -293,7 +307,8 @@ while (($line = fgets($handle)) !== false) {
         'access_context' => false,
         'recent_open' => $lastOpen !== null && ($nowMs - $lastOpen) <= $entryWindow,
         'recent_close' => $lastClose !== null && ($nowMs - $lastClose) <= $exitCycleLinkMs,
-        'entry_confirmed' => true,
+        'entry_confirmed' => $entryEvidence,
+        'door_repeat' => $doorRepeat,
         'is_repeat' => $isRepeat,
         'radar_health' => $health,
         'policy' => $policy,
@@ -314,6 +329,7 @@ while (($line = fgets($handle)) !== false) {
 
     if ($sensor === PresenceEvent::SENSOR_PROXIMITY) {
         $door = strtoupper($value);
+        $lastDoorValue = strtoupper($value);
         if ($value === PresenceEvent::VALUE_OPEN) {
             $lastOpen = $nowMs;
             $lastActivity = $nowMs;
