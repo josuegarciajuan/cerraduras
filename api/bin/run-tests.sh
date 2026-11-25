@@ -946,8 +946,11 @@ else
         skip "GET /stays/{id}/overstay → 200" "No hay stays en la BD para probar"
     fi
 
-    http_test GET /api/v1/stays/9999/overstay 404 \
-        "GET /stays/9999/overstay → 404 (stay no existe)" \
+    # F180.1: un id fijo bajo (9999) choca con AUTO_INCREMENT de `stays`; el
+    # test pasó a fallar cuando la secuencia llegó a ese número. Se usa un id
+    # imposible para la tabla.
+    http_test GET /api/v1/stays/2147483500/overstay 404 \
+        "GET /stays/{id imposible}/overstay → 404 (stay no existe)" \
         --key ADMIN-CLI
 
     # ---- GET /debts ----
