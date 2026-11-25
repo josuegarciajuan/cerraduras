@@ -28777,3 +28777,49 @@ API guarda en `meta_json.provisioning`.
 Incidente que lo motiva: HOTEL1 `4423d19fc114` perdió las credenciales a las
 10:13 del 2026-11-24 (NVS del backup sin `ssid`/`pass` y `build_marker`
 regenerado) por una única lectura LOW en GPIO21.
+
+## F179 — Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN`
+
+Incidente (HOTEL1, 2026-11-25 15:43 local): apertura 14:43:37 y cierre 14:43:45
+UTC recibidos correctamente; el radar seguía publicando `ABSENT` con salud `ok`.
+La sala quedó en `OCCUPANCY_UNCERTAIN` y el plano mantuvo al monigote dentro.
+
+Cadena de la causa:
+
+1. `StandardOccupancyEngine::healthFor()` calculaba la salud de un evento de
+   puerta con `iot_sessions.last_presence_event_at`, que solo avanza con
+   transiciones. El radar republica su estado cacheado y el motor lo etiquetaba
+   `stale`.
+2. Con `stale`, el vencimiento de `ENTRY_VERIFY` pasaba a
+   `OCCUPANCY_UNCERTAIN` en lugar de `VACANT_CONFIRMED`.
+3. La recuperación exigía un ciclo de puerta POSTERIOR a `uncertain_since`; el
+   ciclo que creó la incertidumbre no servía y la sala quedaba atascada.
+
+Cambios:
+
+- `IotSessionService::applyStandardEvent()` completa `event['radar']` con
+  `RadarAssessmentProvider::forRoom()` cuando el evento no trae evaluación
+  (puerta y otros). Se hace dentro de la transacción, con la sesión bloqueada.
+- `RadarAssessmentProvider` añade `last_presence_value` (última lectura DP1 del
+  snapshot) junto al assessment.
+- `StandardOccupancyEngine::healthFor()` usa `radar.health` para cualquier
+  evento (`ok`/`stale`). Sin snapshot utilizable se mantiene la frescura
+  persistida (protege).
+- `StandardOccupancyEngine::radarSilenceAbsent()` marca la ausencia por silencio:
+  edad de la última trama ≥ `RADAR_SILENCE_ABSENCE_SECONDS` (300 s, `0`
+  desactiva) y `radar.last_presence_value = ABSENT`. La edad de la trama sale de
+  la recepción, no del último hecho material.
+- `StandardOccupancyPolicy::resolve()` usa `absenceReliable = health==ok ||
+  radar_silent_absent` en `ENTRY_VERIFY`, `EXIT_VERIFY` y `OCCUPANCY_UNCERTAIN`.
+- `OCCUPANCY_UNCERTAIN` sin entrada confirmada: se resuelve con un ciclo
+  completo cuyo cierre originó la incertidumbre (`uncertain_since` entre el
+  cierre y `entry_window + 60 s`), sin actividad posterior y con ausencia
+  fiable. Motivo `entry_cycle_cleared`; la ausencia por silencio usa
+  `radar_silence_absence`.
+- `exit-scan` selecciona también las incertidumbres con ciclo completo reciente
+  y las nacidas de su propio cierre (ventana de 24 h); la política decide.
+- El resolutor de plazos no escribe si no hay cambio material
+  (estado/presencia/plazos/luz/motivo), evitando escrituras cada tick.
+
+Criterio de seguridad: si la última lectura conocida del radar era `PRESENT`, o
+no hay dato, no se declara ausencia; la sala continúa protegida.

@@ -12674,3 +12674,12 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [x] TSK-F151.1-04: `recordProvisioningReason()` + `meta_json.provisioning` en `device-heartbeat`. → RF-649
 - [x] TSK-F151.1-05: `OTA_FW_VERSION` a `2.9-ota-r2` y copia canónica sincronizada. → RF-650
 - [x] TSK-F151.1-06: `WifiProvisioningResetTest`, compilación con `--pack=HOTEL1` y flasheo USB de HOTEL1. → RF-646…RF-650
+
+- [x] TSK-F179-01: `event['radar']` desde el estado vivo en `applyStandardEvent`. → RF-659
+- [x] TSK-F179-02: `healthFor()` usa `radar.health` en cualquier evento. → RF-659, RF-660
+- [x] TSK-F179-03: `last_presence_value` en `RadarAssessmentProvider`. → RF-661
+- [x] TSK-F179-04: `radarSilenceAbsent()` y `RADAR_SILENCE_ABSENCE_SECONDS`. → RF-661, RF-664
+- [x] TSK-F179-05: `absenceReliable` en `ENTRY_VERIFY`/`EXIT_VERIFY`/`UNCERTAIN`. → RF-660, RF-661
+- [x] TSK-F179-06: resolución por el propio ciclo (`entry_cycle_cleared`). → RF-662
+- [x] TSK-F179-07: selector de `exit-scan` y corte de escrituras sin cambio material. → RF-662, RF-663
+- [x] TSK-F179-08: `StandardOccupancyRadarHealthTest` (16) + BLOCK 106. → RF-659…RF-665
