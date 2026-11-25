@@ -97,6 +97,47 @@ final class MapStateService
         $stmt->execute([':l' => (int) $layout['id']]);
         $devices = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
+        // F178: estancias, QR, fichas y eventos de puerta/presencia también
+        // cambian la vista (fin de estancia, QR pendiente, acceso denegado,
+        // fase de la llave). Sin esto el plano podía quedarse con datos viejos
+        // hasta que cambiara otra tabla.
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(MAX(s.id), 0) AS max_stay,
+                    COALESCE(MAX(s.entry_confirmed_at), '') AS last_entry,
+                    COALESCE(MAX(s.exit_detected_at), '') AS last_exit,
+                    COALESCE(MAX(s.closed_at), '') AS last_closed
+               FROM stays s
+               JOIN map_slot_assignments a ON a.room_id = s.room_id AND a.kind='ROOM' AND a.layout_id = :l"
+        );
+        $stmt->execute([':l' => (int) $layout['id']]);
+        $stays = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(MAX(q.id), 0) AS max_qr,
+                    COALESCE(MAX(q.first_used_at), '') AS last_qr_use,
+                    COALESCE(MAX(q.revoked_at), '') AS last_qr_revoke
+               FROM qr_credentials q
+               JOIN map_slot_assignments a ON a.room_id = q.room_id AND a.kind='ROOM' AND a.layout_id = :l"
+        );
+        $stmt->execute([':l' => (int) $layout['id']]);
+        $qr = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(MAX(k.id), 0) AS max_key
+               FROM key_access_events k
+               JOIN map_slot_assignments a ON a.room_id = k.room_id AND a.kind='ROOM' AND a.layout_id = :l"
+        );
+        $stmt->execute([':l' => (int) $layout['id']]);
+        $keys = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(MAX(p.id), 0) AS max_presence
+               FROM presence_events p
+               JOIN map_slot_assignments a ON a.room_id = p.room_id AND a.kind='ROOM' AND a.layout_id = :l"
+        );
+        $stmt->execute([':l' => (int) $layout['id']]);
+        $presence = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
         return sha1(json_encode([
             'revision' => (int) $layout['revision'],
             'floor' => $floor,
@@ -105,6 +146,10 @@ final class MapStateService
             'occupation' => $occ,
             'anomalies' => $anomalies,
             'devices' => $devices,
+            'stays' => $stays,
+            'qr' => $qr,
+            'keys' => $keys,
+            'presence' => $presence,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '');
     }
 

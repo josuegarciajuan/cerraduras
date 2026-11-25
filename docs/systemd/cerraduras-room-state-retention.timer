@@ -1,0 +1,10 @@
+[Unit]
+Description=Cerraduras — retención diaria del historial de estados (F178)
+
+[Timer]
+OnCalendar=*-*-* 04:44:00
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

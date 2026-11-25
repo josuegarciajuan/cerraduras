@@ -2402,6 +2402,13 @@ $router->get(
     $authFactory(['map:read'])
 );
 $router->get(
+    '/api/v1/map/replay',
+    function (\App\Http\Request $request) use ($pdoProvider) {
+        return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->replay($request);
+    },
+    $authFactory(['map:read'])
+);
+$router->get(
     '/api/v1/map/layouts/{code}',
     function (\App\Http\Request $request) use ($pdoProvider) {
         return (new \App\Http\Controllers\HotelMapController($pdoProvider()))->layout($request);

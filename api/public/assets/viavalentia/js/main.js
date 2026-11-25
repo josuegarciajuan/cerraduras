@@ -19,6 +19,11 @@ import { createRig } from './scene/rig.js';
 import { createRoomLantern } from './scene/room-lantern.js';
 import { createMonigote } from './scene/monigote.js';
 import { createDoorController } from './scene/door.js';
+import { createHourglass } from './scene/hourglass.js';
+import { createQrToken } from './scene/qr-token.js';
+import { createHealthBadge } from './scene/health-badge.js';
+import { createRoomToasts } from './scene/room-toast.js';
+import { createRoomCard } from './scene/room-card.js';
 import { createLiveClient } from './net/live.js';
 import { createApi } from './net/api.js';
 import { createPicking } from './scene/picking.js';
@@ -31,6 +36,8 @@ import { createExplorePanel } from './ui/explore-panel.js';
 import { createDemoActions } from './ui/demo-actions.js';
 import { createNav } from './net/nav-bridge.js';
 import { createEditor } from './editor/editor.js';
+import { createReplayEngine } from './replay/replay-engine.js';
+import { createReplayPanel } from './ui/replay-panel.js';
 
 const VVGeometry = window.VVGeometry;
 const VVRoomVisual = window.VVRoomVisual;
@@ -41,6 +48,7 @@ const VVCameraMap = window.VVCameraMap;
 const VVFloorTransition = window.VVFloorTransition;
 const VVDemoRoom = window.VVDemoRoom;
 const VVRoomMap = window.VVRoomMap;
+const VVRoomEvents = window.VVRoomEvents;
 
 const mode = document.querySelector('meta[name="vv-mode"]')?.content || 'standalone';
 const csrf = document.querySelector('meta[name="vv-csrf"]')?.content || '';
@@ -149,18 +157,49 @@ function buildRoomAssets(plan, group, materials) {
     group.add(person.group);
 
     const leaf = group.children.find((c) => c.name === 'door-' + room.code);
-    const roomLabel = group.children.find((c) => c.isCSS2DObject
-      && c.userData && c.userData.room === room.code && c.userData.kind === 'room-label');
+    // F178: una sola tarjeta DOM por habitación (número + insignias + avisos).
+    const card = createRoomCard(room);
+    group.add(card.object);
+    const roomLabel = card.object;
+    const hourglass = createHourglass(room);
+    group.add(hourglass.group);
+    const qrToken = createQrToken(room);
+    group.add(qrToken.group);
+    const toasts = createRoomToasts();
+    card.addBadge(toasts.element);
+    const health = createHealthBadge(room, {
+      onOpen: (html, code) => {
+        if (!state.modal) return;
+        state.modal.show('Estado de los dispositivos · ' + escHtml(code), html);
+      },
+    });
+    card.addBadge(health.element);
+    card.addBadge(hourglass.labelEl);
+    const badgeEl = null;
     const asset = leaf
       ? {
         room,
         lantern,
         person,
-        roomLabel: roomLabel || null,
-        door: createDoorController(leaf, { width: room.door.width, openAngleDeg: room.door.openAngle }),
+        card,
+        roomLabel: { element: card.labelEl, object: card.object },
+        door: createDoorController(leaf, {
+          width: room.door.width,
+          openAngleDeg: room.door.openAngle || 95,
+          glow: leaf.userData.glow || null,
+        }),
         leaf,
+        hourglass,
+        qrToken,
+        health,
+        toasts,
+        badgeEl,
+        lastDeniedAt: null,
       }
-      : { room, lantern, person, roomLabel: roomLabel || null, door: null, leaf: null };
+      : {
+        room, lantern, person, card, roomLabel: { element: card.labelEl, object: card.object },
+        door: null, leaf: null, hourglass, qrToken, health, toasts, badgeEl, lastDeniedAt: null,
+      };
     bucket[room.code] = asset;
     state.assets[room.code] = asset;
     // F149.4: si el hueco contiene otra sala (303 → HOTEL1), se rotula debajo
@@ -169,33 +208,138 @@ function buildRoomAssets(plan, group, materials) {
     if (assignedCode && assignedCode !== room.code && asset.roomLabel) {
       const el = asset.roomLabel.element;
       el.classList.add('vv-label--assigned');
-      el.innerHTML = `${escHtml(room.code)}<span class="vv-label__assigned">${escHtml(assignedCode)}</span>`;
+      const codeEl = el.querySelector('.vv-label__code');
+      const assignedSpan = document.createElement('span');
+      assignedSpan.className = 'vv-label__assigned';
+      assignedSpan.textContent = assignedCode;
+      if (codeEl) {
+        codeEl.textContent = room.code;
+        (codeEl.parentNode || el).insertBefore(assignedSpan, codeEl.nextSibling);
+      } else {
+        el.textContent = room.code;
+        el.appendChild(assignedSpan);
+      }
       el.setAttribute('aria-label', `Abrir la posición ${room.code}, habitación ${assignedCode}`);
       el.dataset.vvAssigned = assignedCode;
     }
   });
 }
 
-function applyRoom(view) {
+function applyRoom(view, options) {
   if (!view || !view.code) return;
+  const opts = options || {};
+  const now = Date.now();
+  const prevView = state.views[view.code] || null;
+  const prevVisual = state.visuals[view.code] || null;
   state.views[view.code] = view;
   if (!VVRoomVisual) return;
-  const visual = VVRoomVisual.derive(view, Date.now());
+  const visual = VVRoomVisual.derive(view, now);
   state.visuals[view.code] = visual;
   const asset = assetFor(view.code);
   if (!asset) return;
-  asset.lantern.update(visual, Date.now());
-  asset.person.set(visual.monigote.pos, visual.monigote.face, visual.monigote.opacity);
-  asset.person.setVisible(visual.monigote.visible);
+
+  asset.lantern.update(visual, now);
+  asset.person.setFigure(visual.figure);
   if (asset.door) asset.door.setOpen(visual.door.open);
+  if (asset.hourglass) asset.hourglass.update(visual, now);
+  if (asset.qrToken) asset.qrToken.update(visual, now);
+  if (asset.health) asset.health.update(visual);
+
   if (asset.roomLabel) {
     const el = asset.roomLabel.element;
     if (el) {
       el.classList.toggle('vv-label--no-devices', Boolean(visual.noDevices));
       el.classList.toggle('vv-label--alert', Boolean(visual.flags && visual.flags.anomaly));
       el.classList.toggle('vv-label--occupied', Boolean(visual.flags && visual.flags.guestInside));
+      el.classList.toggle('vv-label--overstay', Boolean(visual.stay && visual.stay.overstay));
+      el.classList.toggle('vv-label--unassigned', Boolean(visual.unassigned));
+      // Atenuar el rótulo mientras la sala «hace algo» para no taparlo.
+      const busy = Boolean(
+        (visual.flags && (visual.flags.anomaly || visual.flags.presence))
+        || visual.countdown || visual.figure.kind !== 'NONE' || visual.stay
+      );
+      el.classList.toggle('vv-label--busy', busy);
     }
   }
+
+  // Avisos flotantes: solo cambios reales, nunca la primera vista.
+  if (!opts.silent && VVRoomEvents && prevView && asset.toasts) {
+    VVRoomEvents.diff(
+      { view: prevView, visual: prevVisual },
+      { view, visual }
+    ).forEach((evt) => asset.toasts.push(evt));
+  }
+  if (asset.toasts) asset.toasts.tick();
+
+  // Acceso denegado: temblor de la puerta + doble destello.
+  const denied = visual.denied;
+  if (denied && denied.fresh && denied.at !== asset.lastDeniedAt) {
+    asset.lastDeniedAt = denied.at;
+    flashDenied(asset);
+  }
+
+  startTicker();
+}
+
+/** Flash de acceso denegado (solo representación). */
+function flashDenied(asset) {
+  if (!asset) return;
+  const shell = asset.lantern && asset.lantern.shell;
+  if (shell && shell.material) {
+    let n = 0;
+    const original = shell.material.emissive.getHex();
+    const timer = setInterval(() => {
+      shell.material.emissive.setHex(n % 2 ? 0xd64545 : original);
+      shell.material.emissiveIntensity = n % 2 ? 0.9 : 0;
+      if (++n >= 6) {
+        clearInterval(timer);
+        shell.material.emissive.setHex(original);
+        shell.material.emissiveIntensity = 0;
+      }
+    }, 140);
+  }
+  const leaf = asset.leaf;
+  if (leaf && (!asset.door || !asset.door.isAnimating())) {
+    const base = leaf.rotation.y;
+    let n = 0;
+    const shake = setInterval(() => {
+      leaf.rotation.y = base + (n % 2 ? 0.07 : -0.07);
+      if (++n >= 8) {
+        clearInterval(shake);
+        leaf.rotation.y = base;
+      }
+    }, 60);
+  }
+}
+
+/** Huecos sin habitación asignada: solo contorno y rótulo tenue. */
+function applyUnassigned(now) {
+  Object.keys(state.assets).forEach((code) => {
+    const asset = state.assets[code];
+    if (!asset || !asset.room) return;
+    const assigned = assignmentForPosition(code);
+    const view = viewForCode(code);
+    if (assigned || view) return;
+    const visual = VVRoomVisual.derive({
+      unassigned: true,
+      code,
+      floor: asset.room.floor || Number(String(code)[0]),
+      slot_key: asset.room.slot,
+    }, now, { unassigned: true });
+    state.visuals[code] = visual;
+    asset.lantern.update(visual, now);
+    asset.person.setFigure(visual.figure);
+    if (asset.hourglass) asset.hourglass.update(visual, now);
+    if (asset.qrToken) asset.qrToken.update(visual, now);
+    if (asset.health) asset.health.update(visual);
+    if (asset.roomLabel && asset.roomLabel.element) {
+      const el = asset.roomLabel.element;
+      el.classList.add('vv-label--unassigned');
+      el.setAttribute('aria-label', 'Hueco libre para asignar: ' + code);
+      const codeEl = el.querySelector('.vv-label__code');
+      if (codeEl) codeEl.textContent = code;
+    }
+  });
 }
 
 /** Aplica la demo si procede y devuelve la vista que debe pintarse. */
@@ -233,6 +377,7 @@ function roomIdFor(code) {
 function applySnapshot(payload) {
   if (!payload || !Array.isArray(payload.rooms)) return;
   payload.rooms.forEach((room) => applyRoom(resolveView(room)));
+  applyUnassigned(Date.now());
   state.viewport.requestRender();
   scheduleNavRefresh();
   updateStatus();
@@ -330,10 +475,14 @@ function startTicker() {
       const v = state.visuals[code];
       const asset = assetFor(code);
       if (!v || !asset) return;
-      if (v.light.unconfirmed || v.ring.kind === 'pending' || v.ring.kind === 'countdown' || v.countdown) {
-        asset.lantern.update(v, now);
-        needMore = true;
-      }
+      const needsLantern = v.light.unconfirmed || v.ring.kind === 'pending' || v.ring.kind === 'countdown'
+        || v.countdown || (v.presence && v.presence.edges) || (v.flags && v.flags.anomaly);
+      const needsExtras = Boolean(v.stay) || v.qrToken || (asset.toasts && asset.toasts.hasPending && asset.toasts.hasPending());
+      if (needsLantern) asset.lantern.update(v, now);
+      if (v.stay && asset.hourglass) asset.hourglass.update(v, now);
+      if (v.qrToken && asset.qrToken) asset.qrToken.update(v, now);
+      if (asset.toasts) asset.toasts.tick();
+      if (needsLantern || needsExtras) needMore = true;
     });
     if (needMore) state.ticker = requestAnimationFrame(step);
     else state.ticker = null;
@@ -351,12 +500,26 @@ function applyFilter(filter) {
     const dim = dimmed.has(code) || dimmed.has(roomCodeFor(code));
     if (asset.lantern) {
       asset.lantern.shell.material.opacity = dim ? 0.1 : 0.42;
-      asset.lantern.tag.element.classList.toggle('vv-dim', dim);
+      if (asset.lantern.tag && asset.lantern.tag.element) {
+        asset.lantern.tag.element.classList.toggle('vv-dim', dim);
+      }
+      if (asset.lantern.group) asset.lantern.group.visible = true;
     }
     if (asset.roomLabel && asset.roomLabel.element) {
       asset.roomLabel.element.classList.toggle('vv-dim', dim);
     }
-    if (asset.person) asset.person.setVisible(!dim && asset.person.isVisible());
+    const codeVisual = visualForCode(code);
+    if (asset.hourglass && codeVisual) {
+      asset.hourglass.update(codeVisual, Date.now());
+      if (dim) asset.hourglass.group.visible = false;
+    }
+    if (asset.qrToken && codeVisual) {
+      asset.qrToken.update(codeVisual, Date.now());
+      if (dim) asset.qrToken.group.visible = false;
+    }
+    if (asset.person && codeVisual && codeVisual.figure) {
+      asset.person.setFigure(Object.assign({}, codeVisual.figure, { visible: codeVisual.figure.visible && !dim }));
+    }
   });
   if (state.navUi) state.navUi.renderCounts();
   state.viewport && state.viewport.requestRender();
@@ -417,7 +580,13 @@ function wireKeyboard() {
       openExplore();
       return;
     }
+    // Con la barra de reproducción abierta, sus atajos mandan.
+    if (state.replayPanel && state.replayPanel.hasBar()) return;
     if (ev.key === 'Escape') {
+      if (state.replayPanel && state.replayPanel.isOpen() && !state.replayPanel.hasBar()) {
+        state.replayPanel.exit();
+        return;
+      }
       if (state.cameraPopup && state.cameraPopup.isOpen()) { state.cameraPopup.hide(); return; }
       if (state.modal && state.modal.isOpen()) { state.modal.hide(); return; }
       // F149.6: con ficha o menú abiertos, `Esc` cierra y vuelve a la vista
@@ -617,6 +786,73 @@ function build(floors, layout) {
   state.cameraPopup = cameraPopup;
   state.modal = modal;
 
+  // ── Modo Reproducir (F178) ─────────────────────────────────────────
+  const replayToggle = document.getElementById('vv-replay-toggle');
+
+  function applyReplayState(map) {
+    Object.keys(map || {}).forEach((rid) => {
+      const view = map[rid];
+      if (view && view.code) applyRoom(view, { silent: true });
+    });
+    state.viewport.requestRender();
+  }
+
+  const replayEngine = createReplayEngine({
+    fetchReplay: async ({ from, to }) => {
+      const url = '/api/v1/map/replay?layout=' + encodeURIComponent(layoutCode)
+        + '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to);
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error('replay_' + res.status);
+      return res.json();
+    },
+    onInitial: (payload) => {
+      replayPanel.onInitial(payload);
+      applyReplayState(replayEngine.stateMap());
+      state.viewport.requestRender();
+    },
+    onBatch: (batch) => {
+      const map = replayEngine.stateMap() || {};
+      const rooms = new Set();
+      batch.forEach((ev) => rooms.add(ev.room_id));
+      rooms.forEach((rid) => {
+        const view = map[rid];
+        if (view && view.code) applyRoom(view, { silent: batch.length > 150 });
+      });
+      replayPanel.renderCounters(map);
+      state.viewport.requestRender();
+    },
+    onTick: (tick) => replayPanel.onTick(tick),
+    onEnd: () => {
+      replayPanel.renderPlayButton();
+    },
+    onError: () => {
+      if (state.interaction) state.interaction.showToast('No se pudo cargar la repetición', 'error');
+    },
+  });
+
+  const replayPanel = createReplayPanel({
+    root: uiRoot,
+    engine: replayEngine,
+    onStart: () => {
+      if (appEl) appEl.dataset.replay = 'true';
+      if (state.live) state.live.pause();
+      state.transport = 'replay';
+    },
+    onExit: () => {
+      if (appEl) appEl.dataset.replay = 'false';
+      if (state.live) state.live.resume();
+    },
+  });
+  state.replayEngine = replayEngine;
+  state.replayPanel = replayPanel;
+  if (replayToggle) {
+    replayToggle.addEventListener('click', () => replayPanel.open());
+  }
+
   if (state.demo.enabled) {
     state.demo.actions = createDemoActions({
       demoRoom: VVDemoRoom,
@@ -774,6 +1010,27 @@ function build(floors, layout) {
   });
   state.explore.setFocusTarget(() => state.navUi.focusSearch());
 
+  // Leyenda de efectos (F178): disponible sin salir del plano.
+  const legend = document.createElement('details');
+  legend.className = 'vv-legend';
+  legend.innerHTML = `
+    <summary>¿Qué significa cada efecto?</summary>
+    <ul class="vv-legend__list">
+      <li><b>Habitación iluminada</b> · la luz está encendida</li>
+      <li><b>Aristas rojas</b> · presencia confirmada dentro (hasta el próximo ciclo de puerta)</li>
+      <li><b>Aristas rojas intermitentes</b> · presencia dudosa</li>
+      <li><b>Monigote dentro</b> · habitación ocupada</li>
+      <li><b>Monigote en el lector</b> · se ha leído un QR o una ficha</li>
+      <li><b>Reloj de arena</b> · tiempo restante de la estancia (naranja si se pasó)</li>
+      <li><b>Tarjeta QR girando</b> · QR emitido y sin usar</li>
+      <li><b>Destello y temblor de puerta</b> · acceso denegado</li>
+      <li><b>Baliza magenta</b> · anomalía abierta (pulsa la habitación para el detalle)</li>
+      <li><b>Nube gris con ?</b> · sensores caídos (púlsala para ver cuáles)</li>
+      <li><b>Pila</b> · batería baja o crítica</li>
+      <li><b>Sin figura</b> · habitación libre</li>
+    </ul>`;
+  state.explore.body.appendChild(legend);
+
   state.elevator = createElevator({
     root: document.body,
     stage: container,
@@ -870,6 +1127,12 @@ function build(floors, layout) {
     applyState: (payload) => applySnapshot(payload),
     transport: () => state.live.transport(),
     interaction: () => state.interaction,
+    replay: () => ({
+      engine: state.replayEngine,
+      panel: state.replayPanel,
+      open: () => state.replayPanel && state.replayPanel.open(),
+      exit: () => state.replayPanel && state.replayPanel.exit(),
+    }),
     openMenu: (code) => {
       const roomCode = roomCodeFor(code);
       const position = positionFor(code);

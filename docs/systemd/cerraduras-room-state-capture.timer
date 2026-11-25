@@ -1,0 +1,11 @@
+[Unit]
+Description=Cerraduras — transiciones de estado cada 30 s (F178)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

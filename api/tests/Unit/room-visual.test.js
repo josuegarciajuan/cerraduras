@@ -94,13 +94,13 @@ check(noDevices.monigote.pos === 'OUTSIDE', 'sin dispositivos el monigote queda 
 
 // ── Puerta ───────────────────────────────────────────────────────────
 const open = VV.derive(baseView({ live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false } }), NOW);
-check(open.door.open === true && open.door.angle === 80, 'puerta OPEN gira 80°');
+check(open.door.open === true && open.door.angle === 95, 'puerta OPEN gira 95°');
 check(open.badges.door === 'ABIERTA', 'badge de puerta ABIERTA');
 
 const pulse = VV.derive(baseView({ live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: false, presence_stale: false, last_open_at: '2026-11-23T11:59:59.500Z' } }), NOW);
-check(pulse.door.open === true, 'pulso anti-colapso a 1,2 s de la apertura');
+check(pulse.door.open === true, 'la puerta sigue abierta durante el ciclo visual mínimo');
 const noPulse = VV.derive(baseView({ live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: false, presence_stale: false, last_open_at: '2026-11-23T11:59:57.000Z' } }), NOW);
-check(noPulse.door.open === false, 'sin pulso pasados 1,2 s');
+check(noPulse.door.open === false, 'cerrada pasados 1,5 s (ciclo visual completo)');
 
 const stale = VV.derive(baseView({ live: { door_state: null, presence_state: null, door_stale: true, presence_stale: true } }), NOW);
 check(stale.badges.door === 'SIN DATOS', 'sin push de puerta → SIN DATOS');
@@ -127,10 +127,15 @@ check(noLight.badges.light === '—', 'sin bombilla el badge es —');
 // ── Anillos de ocupación ─────────────────────────────────────────────
 const ringPending = VV.derive(baseView({ occupancy: { state: 'ACCESS_PENDING' } }), NOW);
 check(ringPending.ring.kind === 'pending', 'ACCESS_PENDING → anillo girando');
+// F178: la ocupación se representa con la figura dentro y las aristas rojas,
+// no con un anillo sólido.
 const ringOccupied = VV.derive(baseView({ occupancy: { state: 'OCCUPIED' } }), NOW);
-check(ringOccupied.ring.kind === 'occupied', 'OCCUPIED → anillo sólido');
+check(ringOccupied.ring.kind === 'none', 'OCCUPIED → sin anillo (lo cuenta la figura)');
+check(ringOccupied.presence.kind === 'LATCHED', 'OCCUPIED → presencia enganchada');
+check(ringOccupied.figure.kind === 'INSIDE', 'OCCUPIED → figura dentro');
 const ringUncertain = VV.derive(baseView({ occupancy: { state: 'OCCUPANCY_UNCERTAIN' } }), NOW);
-check(ringUncertain.ring.kind === 'uncertain', 'incierto → anillo partido');
+check(ringUncertain.ring.kind === 'none', 'incierto → sin anillo');
+check(ringUncertain.presence.kind === 'UNCERTAIN', 'incierto → presencia dudosa');
 const ringCountdown = VV.derive(baseView({ occupancy: { state: 'EXIT_VERIFY', deadline_at: '2026-11-23T12:00:05Z' } }), NOW);
 check(ringCountdown.ring.kind === 'countdown', 'EXIT_VERIFY → cuenta atrás');
 check(ringCountdown.ring.progress > 0.7 && ringCountdown.ring.progress < 1, 'la cuenta atrás avanza', String(ringCountdown.ring.progress));
@@ -147,10 +152,68 @@ check(VV.derive(baseView({ stay: { guest_inside: true } }), NOW).stateName === '
 check(VV.derive(baseView({ reservation: { active: true } }), NOW).stateName === 'ESPERANDO_HUESPED', 'reserva activa → ESPERANDO_HUESPED');
 check(VV.derive(baseView({ anomalies_open: 2 }), NOW).stateName === 'ANOMALIA_RP', 'anomalías → ANOMALIA_RP');
 
-// ── Cara y opacidad ──────────────────────────────────────────────────
-check(VV.derive(baseView({ key_episode: { phase: 'pending' } }), NOW).monigote.face === 'thumbs', 'QR_OK → pulgar');
-check(VV.derive(baseView({ occupancy: { state: 'OCCUPIED' } }), NOW).monigote.face === 'happy', 'dentro → cara feliz');
+// ── Figura y opacidad (F178: sin emojis) ─────────────────────────────
+const atDoor = VV.derive(baseView({ key_episode: { phase: 'pending', occurred_at: '2026-11-23T11:59:50Z' } }), NOW);
+check(atDoor.figure.kind === 'AT_DOOR', 'acceso pendiente → figura en el lector');
+check(atDoor.monigote.face !== 'thumbs', 'ya no se dibuja el pulgar');
+const pendingStale = VV.derive(baseView({ key_episode: { phase: 'pending', occurred_at: '2026-11-23T11:00:00Z' } }), NOW);
+check(pendingStale.figure.kind === 'NONE', 'pendiente caducado (>90 s) → sin figura');
+check(pendingStale.door.latch === false, 'pendiente caducado no enciende el pestillo');
+const inside = VV.derive(baseView({ occupancy: { state: 'OCCUPIED' } }), NOW);
+check(inside.figure.kind === 'INSIDE', 'ocupada → figura dentro');
+const free = VV.derive(baseView({ occupancy: { state: 'VACANT_CONFIRMED' } }), NOW);
+check(free.figure.kind === 'NONE', 'libre → sin figura');
 check(VV.derive(baseView({ status: 'OUT_OF_SERVICE' }), NOW).monigote.opacity === 0.3, 'fuera de servicio atenúa el monigote');
+
+// ── Pestillo solo con acceso OK ──────────────────────────────────────
+const deniedLatch = VV.derive(baseView({
+  last_access: { occurred_at: '2026-11-23T11:59:55Z', result: 'FAIL', kind: 'DENIED' },
+  key_episode: { phase: 'idle' },
+}), NOW);
+check(deniedLatch.door.latch === false, 'un acceso denegado no enciende el pestillo');
+
+// ── Hueco sin habitación ─────────────────────────────────────────────
+const unassigned = VV.derive({ unassigned: true }, NOW);
+check(unassigned.slotType === 'UNASSIGNED', 'hueco sin asignar marcado');
+check(unassigned.light.installed === false && unassigned.figure.visible === false, 'sin figura ni luz');
+check(unassigned.monigote.visible === false, 'sin monigote por defecto');
+
+// ── Estancia: fin real y reloj ───────────────────────────────────────
+const stay = VV.derive(baseView({
+  occupancy: { state: 'OCCUPIED' },
+  stay: {
+    status: 'OCCUPIED', guest_inside: true, kind: 'RENTAL_QR',
+    ends_at: '2026-11-23T12:30:00Z', entry_confirmed_at: '2026-11-23T11:30:00Z',
+  },
+}), NOW);
+check(stay.stay.remainingMs === 30 * 60 * 1000, 'tiempo restante calculado');
+check(stay.stay.showLabel === true, 'alquiler por QR muestra etiqueta');
+check(stay.stay.overstay === false, 'aún no se ha pasado');
+const overstay = VV.derive(baseView({
+  stay: { status: 'OVERSTAY', guest_inside: true, kind: 'RENTAL_QR', ends_at: '2026-11-23T11:50:00Z' },
+}), NOW);
+check(overstay.stay.overstay === true, 'OVERSTAY marcado');
+
+// ── QR pendiente ─────────────────────────────────────────────────────
+check(VV.derive(baseView({ qr: { status: 'SCANNABLE' } }), NOW).qrToken === true, 'QR sin usar → token flotante');
+check(VV.derive(baseView({ qr: { status: 'EXPIRED' } }), NOW).qrToken === false, 'QR caducado → sin token');
+
+// ── Acceso denegado y salud de dispositivos ──────────────────────────
+const denied = VV.derive(baseView({
+  last_denied: { occurred_at: '2026-11-23T11:59:58Z', reason: 'qr_revoked', credential: 'QR' },
+}), NOW);
+check(denied.denied.text === 'QR revocado', 'motivo denegado en español');
+check(denied.denied.fresh === true, 'denegado reciente marcado');
+const health = VV.derive(baseView({
+  devices: [
+    { kind: 'PRESENCE', online: false, last_seen_at: '2026-11-23T10:00:00Z', reason: 'no_signal' },
+    { kind: 'LOCK', online: true, battery_pct: 8 },
+  ],
+}), NOW);
+check(health.health.hasDown === true && health.health.down.length === 1, 'dispositivo caído listado');
+check(health.health.hasBatteryLow === true && health.health.batteryLow[0].critical === true, 'batería crítica detectada');
+const anomalies = VV.derive(baseView({ anomalies_open: 1, anomalies: [{ type: 'A7', severity: 'HIGH', detected_at: '2026-11-23T11:50:00Z' }] }), NOW);
+check(anomalies.anomalies[0].name === 'Puerta abierta sin presencia', 'anomalía con nombre legible');
 
 // ── Robustez ─────────────────────────────────────────────────────────
 check(VV.derive({}, NOW).code === undefined || VV.derive({}, NOW) !== null, 'vista vacía no rompe');

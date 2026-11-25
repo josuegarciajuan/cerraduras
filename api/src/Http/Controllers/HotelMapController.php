@@ -96,6 +96,32 @@ final class HotelMapController
     }
 
     /**
+     * GET /api/v1/map/replay?layout=&from=&to=&floor=  (map:read)
+     *
+     * F178: reconstrucción para el modo «Reproducir».
+     */
+    public function replay(Request $request): Response
+    {
+        $code = (string) ($request->query('layout') ?? 'viavalentia');
+        $from = (string) ($request->query('from') ?? '');
+        $to = (string) ($request->query('to') ?? '');
+        if ($from === '' || $to === '') {
+            throw new BadRequestException('from y to son obligatorios');
+        }
+        $floorParam = $request->query('floor');
+        $floor = ($floorParam === null || $floorParam === '') ? null : (int) $floorParam;
+
+        $service = new \App\Domain\HotelMap\MapReplayService($this->pdo);
+        try {
+            $replay = $service->replay($code, $from, $to, $floor);
+        } catch (\RuntimeException $e) {
+            throw new NotFoundException('layout_not_found', ['code' => $code]);
+        }
+
+        return Response::json(200, $replay);
+    }
+
+    /**
      * PUT /api/v1/map/layouts/{code}/assignments  (map:write)
      *
      * Cuerpo: {"revision": 7, "changes": [{floor, slot_key, kind, room_id|room_id:null,

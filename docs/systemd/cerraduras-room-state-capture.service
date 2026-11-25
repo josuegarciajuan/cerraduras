@@ -1,0 +1,11 @@
+[Unit]
+Description=Cerraduras — captura de transiciones de luz/ocupación/estado (F178)
+Documentation=file:///root/cerraduras/docs/ops-viavalentia.md
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/cerraduras/api
+ExecStart=/usr/bin/php bin/room-state-capture.php
+Nice=10
+IOSchedulingClass=idle

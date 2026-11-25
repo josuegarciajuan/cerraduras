@@ -99,7 +99,7 @@ check(
     'las consultas principales filtran por lote con IN (...)'
 );
 check(str_contains($src, 'FOR EACH') === false, 'sin bucles de consulta por sala');
-check(substr_count($src, '->rows(') <= 14, 'número acotado de consultas', (string) substr_count($src, '->rows('));
+check(substr_count($src, '->rows(') <= 16, 'número acotado de consultas', (string) substr_count($src, '->rows('));
 
 // ── Reutiliza las derivaciones del dashboard ──────────────────────────
 check(str_contains($src, 'ExitRuleEvaluator::resolveGuardSeconds'), 'usa la guarda de salida del dashboard');
@@ -109,7 +109,33 @@ check(str_contains($src, 'RoomKpiScope::deviceState'), 'usa el estado de disposi
 
 // ── Sin estados inventados ────────────────────────────────────────────
 check(str_contains($src, "['lock' => false, 'light' => false"), 'las salas sin dispositivos desactivan capacidades');
-check(str_contains($src, "presence_outcome_json") === false, 'no reimplementa la política de presencia');
+// F178: el plano no calcula la presencia: solo expone la decisión del motor.
+check(str_contains($src, "presence_outcome_json"), 'expone la decisión de presencia del motor');
+check(str_contains($src, 'KeyEpisodePolicy::derive('), 'deriva la fase de llave');
+check(str_contains($src, '$presenceAfterKey'), 'pasa los eventos de puerta a la fase de llave (fix 👍)');
+check(preg_match('/StandardOccupancyPolicy/', $src) === 0, 'no reimplementa la política de presencia');
+
+// ── F178: campos nuevos de la vista ──────────────────────────────────
+check(str_contains($src, "'slot_kind'"), 'expone el tipo de hueco');
+check(str_contains($src, "'last_denied'"), 'expone el último acceso denegado');
+check(str_contains($src, "'device_health'"), 'expone la salud de los dispositivos');
+check(str_contains($src, "'anomalies' =>"), 'expone la lista de anomalías');
+check(str_contains($src, 'valid_until'), 'el fin de estancia usa la validez del QR');
+
+$hashView = [
+    'room_id' => 1, 'code' => '201', 'live' => ['door_state' => 'CLOSED'],
+    'devices' => [['kind' => 'LOCK', 'online' => true, 'last_seen_at' => '2026-11-25T10:00:00Z']],
+    'hash' => 'x',
+];
+$h1 = MapRoomViewBuilder::hash($hashView);
+$hashView['devices'][0]['last_seen_at'] = '2026-11-25T11:30:00Z';
+check($h1 === MapRoomViewBuilder::hash($hashView), 'last_seen_at no reemite la sala');
+
+// ── F178: servicio de repetición ─────────────────────────────────────
+$replaySrc = (string) file_get_contents($root . '/src/Domain/HotelMap/MapReplayService.php');
+check(str_contains($replaySrc, 'function replay'), 'MapReplayService expone replay()');
+check(str_contains($replaySrc, 'MAX_RANGE_SECONDS'), 'limita el intervalo de repetición');
+check(str_contains($replaySrc, 'room_state_transitions'), 'usa el historial de transiciones');
 
 // ── ETag ──────────────────────────────────────────────────────────────
 $state = ['layout' => 'viavalentia', 'revision' => 3, 'template_version' => 1, 'rooms' => [
