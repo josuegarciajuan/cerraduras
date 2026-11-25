@@ -372,5 +372,25 @@ $r = resolve(['state' => P::STATE_DOOR_OPEN, 'door_state' => IotSession::DOOR_OP
 check('puerta abierta sin plazo fija revisión', ($r['vacancy_deadline_ms'] ?? 0) === NOW - 60_000 + 10_800_000);
 check('la revisión mantiene la luz', $r['light'] === P::LIGHT_ON);
 
+// F180: un OPEN repetido no invierte el ciclo en v2.
+$d = decide([
+    'state' => P::STATE_DOOR_OPEN,
+    'door_state' => IotSession::DOOR_OPEN,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+    'cycle_kind' => P::CYCLE_ENTRY,
+    'door_repeat' => true,
+]);
+check('F180 v2 OPEN repetido conserva el ciclo', ($d['cycle_kind'] ?? '') === P::CYCLE_ENTRY);
+check('F180 v2 OPEN repetido no reinicia plazos', ($d['reason'] ?? '') === P::REASON_DOOR_REPEAT);
+
+$d = decide([
+    'state' => P::STATE_VACANT_CONFIRMED,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+]);
+check('F180 v2 apertura desde vacío → entrada', ($d['cycle_kind'] ?? '') === P::CYCLE_ENTRY);
+
 echo "\n{$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

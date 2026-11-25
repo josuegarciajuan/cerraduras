@@ -75,6 +75,9 @@ final class StandardOccupancyPolicy
     public const REASON_EXIT_UNCONFIRMED        = 'exit_unconfirmed';
     public const REASON_ACCESS_PENDING          = 'credential_pending';
     public const REASON_DEGRADED_DOOR           = 'door_sensor_untrusted';
+    // F180: el sensor repitió el valor de puerta (rebote/república cacheada).
+    // No es una transición y no puede cambiar el sentido del ciclo.
+    public const REASON_DOOR_REPEAT              = 'door_repeat_ignored';
 
     /**
      * @param array<string,mixed> $in
@@ -102,6 +105,7 @@ final class StandardOccupancyPolicy
         $recentClose = (bool) ($in['recent_close'] ?? false);
         $entryConfirmed = (bool) ($in['entry_confirmed'] ?? false);
         $isRepeat = (bool) ($in['is_repeat'] ?? false);
+        $doorRepeat = (bool) ($in['door_repeat'] ?? false);
 
         $doorOpen = $door === IotSession::DOOR_OPEN;
         $hasContext = $activeStay || $accessContext || $doorOpen || $recentOpen;
@@ -114,7 +118,26 @@ final class StandardOccupancyPolicy
 
         if ($sensor === PresenceEvent::SENSOR_PROXIMITY) {
             if ($value === PresenceEvent::VALUE_OPEN) {
-                $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY, self::STATE_DOOR_OPEN], true)
+                // F180: una apertura repetida (rebote del contacto) o una
+                // apertura con la puerta ya abierta NO es una transición. Antes
+                // se reclasificaba la entrada como salida y la habitación se
+                // vaciaba sin que nadie hubiera salido (HOTEL1, 2026-11-25).
+                if ($doorRepeat || $doorOpen || $state === self::STATE_DOOR_OPEN) {
+                    $out['state'] = self::STATE_DOOR_OPEN;
+                    $out['door_state'] = IotSession::DOOR_OPEN;
+                    $out['cycle_kind'] = $cycle !== '' ? $cycle : null;
+                    $out['light'] = self::LIGHT_CANCEL_OFF;
+                    $out['entry_deadline_ms'] = null;
+                    $out['vacancy_deadline_ms'] = null;
+                    $out['uncertain_since_ms'] = null;
+                    $out['reason'] = self::REASON_DOOR_REPEAT;
+                    return $out;
+                }
+                // F180: el sentido del ciclo se decide al abrir y solo puede ser
+                // salida si antes de abrir consta que había alguien dentro:
+                // sala ocupada o incertidumbre con entrada acreditada.
+                $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY], true)
+                    || ($state === self::STATE_OCCUPANCY_UNCERTAIN && $entryConfirmed)
                     ? self::CYCLE_EXIT : self::CYCLE_ENTRY;
                 $out['state'] = self::STATE_DOOR_OPEN;
                 $out['door_state'] = IotSession::DOOR_OPEN;
@@ -544,6 +567,7 @@ final class StandardOccupancyPolicy
         $vacatedMs = self::nullableInt($in['vacated_ms'] ?? null);
         $ghostSince = self::nullableInt($in['ghost_since_ms'] ?? null);
         $accessPending = (bool) ($in['access_pending'] ?? false);
+        $doorRepeat = (bool) ($in['door_repeat'] ?? false);
         $hasContext = $activeStay || $recentOpen || $doorOpen || $accessPending;
 
         $out = self::base($state, $presence, $cycle, $in);
@@ -556,7 +580,21 @@ final class StandardOccupancyPolicy
 
         if ($sensor === PresenceEvent::SENSOR_PROXIMITY) {
             if ($value === PresenceEvent::VALUE_OPEN) {
-                $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY, self::STATE_DOOR_OPEN], true)
+                // F180: una apertura repetida (rebote del contacto) o con la
+                // puerta ya abierta conserva el ciclo vigente; no lo invierte.
+                if ($doorRepeat || $doorOpen || $state === self::STATE_DOOR_OPEN) {
+                    $out['state'] = self::STATE_DOOR_OPEN;
+                    $out['door_state'] = IotSession::DOOR_OPEN;
+                    $out['cycle_kind'] = $cycle !== '' ? $cycle : null;
+                    $out['light'] = self::LIGHT_CANCEL_OFF;
+                    $out['entry_deadline_ms'] = null;
+                    $out['uncertain_since_ms'] = null;
+                    $out['ghost_since_ms'] = null;
+                    $out['reason'] = self::REASON_DOOR_REPEAT;
+                    return $out;
+                }
+                $cycle = in_array($state, [self::STATE_OCCUPIED, self::STATE_EXIT_VERIFY], true)
+                    || ($state === self::STATE_OCCUPANCY_UNCERTAIN && $entryConfirmed)
                     ? self::CYCLE_EXIT : self::CYCLE_ENTRY;
                 $out['state'] = self::STATE_DOOR_OPEN;
                 $out['door_state'] = IotSession::DOOR_OPEN;

@@ -258,5 +258,97 @@ $d = P::decide(base([
 ]));
 check('PRESENT con contexto → OCCUPIED', $d['state'] === P::STATE_OCCUPIED);
 
+// ---------------------------------------------------------------------------
+// F180 — el sentido del ciclo lo decide la apertura, no un rebote del sensor.
+// Incidente HOTEL1 (2026-11-25): OPEN + OPEN repetido reclasificaba la entrada
+// como salida y la habitación se vaciaba con alguien dentro.
+// ---------------------------------------------------------------------------
+$d = P::decide(base([
+    'state' => P::STATE_OCCUPIED,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+]));
+check('F180 OPEN desde ocupada → ciclo de salida', $d['cycle_kind'] === P::CYCLE_EXIT);
+
+$d = P::decide(base([
+    'state' => P::STATE_DOOR_OPEN,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+    'cycle_kind' => P::CYCLE_ENTRY,
+    'door_repeat' => true,
+]));
+check('F180 OPEN repetido conserva el ciclo de entrada', $d['cycle_kind'] === P::CYCLE_ENTRY);
+check('F180 OPEN repetido sigue en el umbral', $d['state'] === P::STATE_DOOR_OPEN);
+check('F180 OPEN repetido no enciende de nuevo', $d['light'] === P::LIGHT_CANCEL_OFF);
+check('F180 OPEN repetido se audita', $d['reason'] === P::REASON_DOOR_REPEAT);
+
+$d = P::decide(base([
+    'state' => P::STATE_DOOR_OPEN,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+    'cycle_kind' => P::CYCLE_ENTRY,
+]));
+check('F180 OPEN con la puerta ya abierta no invierte el ciclo', $d['cycle_kind'] === P::CYCLE_ENTRY);
+
+// Cierre con presencia tras una entrada: dentro y sin ciclo de salida.
+$d = P::decide(base([
+    'state' => P::STATE_DOOR_OPEN,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_CLOSED,
+    'cycle_kind' => P::CYCLE_ENTRY,
+]));
+check('F180 cierre con presencia → OCCUPIED', $d['state'] === P::STATE_OCCUPIED);
+check('F180 cierre con presencia no deja ciclo de salida', $d['cycle_kind'] === null);
+check('F180 cierre con presencia confirma entrada', $d['confirmed_entry'] === true);
+
+// Ausencia después, sin abrir la puerta: no se vacía.
+$d = P::decide(base([
+    'state' => P::STATE_OCCUPIED,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PRESENCE,
+    'value' => PresenceEvent::VALUE_ABSENT,
+    'cycle_kind' => null,
+    'recent_close' => true,
+]));
+check('F180 ABSENT sin ciclo de salida → UNCERTAIN', $d['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('F180 ABSENT sin ciclo de salida mantiene la luz', $d['light'] === P::LIGHT_ON);
+check('F180 ABSENT sin ciclo de salida sigue ocupada', $d['confirmed_exit'] === false);
+
+// Apertura desde incertidumbre: sin entrada acreditada es entrada.
+$d = P::decide(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'presence' => IotSession::PRESENCE_ABSENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+    'entry_confirmed' => false,
+]));
+check('F180 OPEN en incertidumbre sin entrada acreditada → entrada', $d['cycle_kind'] === P::CYCLE_ENTRY);
+
+$d = P::decide(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'presence' => IotSession::PRESENCE_PRESENT,
+    'sensor' => PresenceEvent::SENSOR_PROXIMITY,
+    'value' => PresenceEvent::VALUE_OPEN,
+    'entry_confirmed' => true,
+]));
+check('F180 OPEN en incertidumbre con entrada acreditada → salida', $d['cycle_kind'] === P::CYCLE_EXIT);
+
+// La incertidumbre con entrada acreditada NO se resuelve por ausencia sola.
+$d = P::resolve(base([
+    'state' => P::STATE_OCCUPANCY_UNCERTAIN,
+    'uncertain_since_ms' => 96000,
+    'last_open_ms' => 70000,
+    'last_close_ms' => 95000,
+    'last_activity_ms' => 95000,
+    'entry_confirmed' => true,
+    'now_ms' => 120000,
+]));
+check('F180 incertidumbre con entrada acreditada no se vacía', $d['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+check('F180 incertidumbre con entrada acreditada mantiene luz', $d['light'] === P::LIGHT_ON);
+
 echo "\nTotal: {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

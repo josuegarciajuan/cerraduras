@@ -12683,3 +12683,11 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [x] TSK-F179-06: resolución por el propio ciclo (`entry_cycle_cleared`). → RF-662
 - [x] TSK-F179-07: selector de `exit-scan` y corte de escrituras sin cambio material. → RF-662, RF-663
 - [x] TSK-F179-08: `StandardOccupancyRadarHealthTest` (16) + BLOCK 106. → RF-659…RF-665
+
+- [x] TSK-F180-01: `door_repeat` llega a la política (v1 y v2) y una apertura repetida conserva el ciclo. → RF-666
+- [x] TSK-F180-02: `cycle_kind` decidido con el estado previo (`OCCUPIED`/`EXIT_VERIFY`, o `UNCERTAIN` con entrada acreditada). → RF-667
+- [x] TSK-F180-03: `entry_evidence_ms` en `occupancy_json` como entrada acreditada por sensores; se borra al vaciar. → RF-668
+- [x] TSK-F180-04: `entry_confirmed` del motor = estancia confirmada **o** evidencia de entrada. → RF-668, RF-669
+- [x] TSK-F180-05: `exit-scan` sin `:now` duplicado y resultado del apagado antes de marcar el switch. → RF-670
+- [x] TSK-F180-06: replay con el corpus real de HOTEL1 (`tests/fixtures/f180-hotel1-frames.tsv`). → RF-669
+- [x] TSK-F180-07: ampliaciones de `StandardOccupancyPolicyTest`, `StandardOccupancyEngineTest` y `StandardOccupancyV2Test` + BLOCK 115. → RF-666…RF-670
