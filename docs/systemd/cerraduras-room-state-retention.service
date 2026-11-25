@@ -1,0 +1,10 @@
+[Unit]
+Description=Cerraduras — retención de room_state_transitions (F178)
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/cerraduras/api
+ExecStart=/usr/bin/php bin/room-state-capture.php --purge --days=90
+Nice=10
+IOSchedulingClass=idle

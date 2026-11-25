@@ -353,3 +353,107 @@ bash api/bin/verify-f149.sh --only=22   # greps + units + Playwright explore-res
 `resetView()` vive en `js/main.js` y es la misma ruta que usan el clic en vacío
 (`onMiss` de `js/scene/picking.js`) y `Esc`, así que ambos comportamientos no
 pueden divergir. Sin migración, sin endpoints, sin Tuya y sin pollers.
+
+---
+
+## F178 — Efectos por habitación y modo «Reproducir»
+
+### Qué se ve en cada habitación
+
+| Señal | Representación | Dato de origen |
+|---|---|---|
+| Luz encendida | prisma ámbar con luz interior y charco delante de la puerta | `light.state = ON` (meta del SWITCH) |
+| Luz sin confirmar | parpadeo ámbar lento | `light.pending_confirmation` |
+| Presencia confirmada | **aristas rojas** del prisma, pulso lento | `occupancy.state ∈ {OCCUPIED, EXIT_VERIFY}` (lo decide el motor de presencia; el plano solo lee) |
+| Presencia dudosa | aristas rojas intermitentes | `occupancy.state = OCCUPANCY_UNCERTAIN` |
+| Huésped dentro | monigote femenino en el centro | ocupación confirmada / estancia con `guest_inside` |
+| QR o ficha leídos | monigote delante del lector (solo si la sala está libre) | `key_episode.phase` u ocupación `ACCESS_PENDING` |
+| Puerta | giro 95°, 900 ms con rebote, cierre 600 ms; mínimo en pantalla 1,5 s | `presence_events` PROXIMITY |
+| Estancia | reloj de arena + tiempo restante (solo alquiler con QR) | `stay.ends_at` = `qr_credentials.valid_until` |
+| Se pasó de hora | reloj naranja que late y gira | `stay.status = OVERSTAY` o `ends_at < ahora` |
+| Reserva con QR sin usar | tarjeta QR girando delante de la puerta | `qr.status = SCANNABLE` |
+| Acceso denegado | puerta tiembla + doble destello + aviso | `last_denied` (`access_events` DENIED / `key_access_events` FAIL) |
+| Anomalía abierta | baliza **magenta** girando con contador | `anomalies` abiertas (el rojo es ahora la presencia) |
+| Sensores caídos | nube gris con «?» | `devices[].online = false` (`DeviceLivenessService`) |
+| Batería baja | pila con % | `devices.battery_pct ≤ 20` (**hoy nunca se escribe**: ver nota) |
+| Hueco sin habitación | solo contorno discontinuo, sin figura | sin asignación en `map_slot_assignments` |
+| Habitación sin dispositivos | prisma gris con trama diagonal | `device_state = NO_DEVICES` |
+
+Avisos flotantes: cada cambio real entre dos vistas del SSE aparece como
+burbuja sobre el techo (máx. 3, 4 s, agrupados). La primera vista no genera
+avisos. Código: `model/room-events.js` + `scene/room-toast.js`.
+
+Etiquetas: **una tarjeta DOM por habitación** (`scene/room-card.js`) a 2,55 m,
+con insignias arriba, número abajo y guía vertical. Mientras la sala «hace
+algo» la tarjeta baja a opacidad 0,32 y se restaura al pasar el ratón.
+
+### Bug corregido: el pulgar 👍 de la 303
+
+`MapRoomViewBuilder` llamaba a `KeyEpisodePolicy::derive()` con la lista de
+eventos de puerta **vacía**. Sin ciclo abrir/cerrar la fase quedaba en
+`pending` para siempre y el monigote (antiguo, con caras emoji) mostraba el
+pulgar. Ahora se cargan los `presence_events` posteriores al acceso y, como red
+de seguridad, un `pending` de más de 90 s se descarta. También se corrigió
+`stay.ends_at`, que era `reserved_at` en vez de la validez del QR, y el pestillo
+verde, que se encendía con accesos denegados.
+
+### Modo «Reproducir»
+
+- Botón en la cabecera, junto a «Explorar habitaciones».
+- Diálogo: hora de inicio (atajos última hora / hoy / ayer) y velocidad x1…x100.
+- Barra de cine: reloj grande, `● REPETICIÓN`, play/pausa, línea de tiempo con
+  histograma de densidad, contadores (dentro, entradas, denegados, anomalías) y
+  salida. Atajos: espacio, ←/→ (±1 min), +/−, Esc.
+- Al salir: snapshot en vivo y resumen (entradas, ocupación máxima, denegados,
+  habitación más usada).
+- Endpoint: `GET /api/v1/map/replay?layout=&from=&to=` (`map:read`, máximo 24 h,
+  8 000 eventos). Servicio: `Domain/HotelMap/MapReplayService.php`.
+- Reconstrucción inicial: último valor anterior a `from` de `presence_events`,
+  `room_state_transitions`, `stays`, `qr_credentials` y `access_events`.
+- Parches en cliente: `model/replay-view.js` (puro, con tests).
+
+### Historial de luz / ocupación / estado
+
+`room_state_transitions` (migración `0170`) guarda `LIGHT`, `OCCUPANCY` y
+`ROOM_STATUS`. La escribe `bin/room-state-capture.php` cada 30 s comparando el
+estado vigente con el último registrado; no toca ninguna ruta caliente.
+
+```bash
+cd /root/cerraduras/api
+php bin/room-state-capture.php --dry-run   # ver cambios sin escribir
+php bin/room-state-capture.php             # aplicar
+php bin/room-state-capture.php --purge --days=90
+```
+
+Instalación de los timers (una vez):
+
+```bash
+cp /root/cerraduras/docs/systemd/cerraduras-room-state-*.service \
+   /root/cerraduras/docs/systemd/cerraduras-room-state-*.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now cerraduras-room-state-capture.timer cerraduras-room-state-retention.timer
+```
+
+Retención: 90 días. El histórico empieza a llenarse al instalar el timer: la
+repetición de fechas anteriores no muestra luces ni cambios de ocupación
+(sí puertas, accesos, estancias, QR y anomalías, que ya estaban historizados).
+
+### Nota sobre la batería
+
+`devices.battery_pct` existe y el plano ya pinta la pila, pero **ningún
+firmware/integración la escribe hoy** (NULL en todos los dispositivos). El
+icono no aparecerá hasta que se persista el dato.
+
+### Verificación
+
+```bash
+cd /root/cerraduras/api
+node tests/Unit/room-visual.test.js
+node tests/Unit/room-events.test.js
+node tests/Unit/replay-view.test.js
+php tests/Unit/MapRoomViewBuilderTest.php
+php bin/f149-http-checks.php --phase=1
+
+cd /root/cerraduras/tools/map3d-e2e
+npx playwright test static.spec.js live-fixtures.spec.js demo-320.spec.js room-effects.spec.js replay.spec.js
+```

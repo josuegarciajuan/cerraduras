@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Domain\HotelMap;
 
+use App\Domain\Devices\DeviceLivenessService;
 use App\Domain\Presence\ExitRuleEvaluator;
 use App\Domain\Presence\KeyEpisodePolicy;
 use App\Domain\Rooms\RoomKpiScope;
@@ -24,6 +25,9 @@ use PDO;
  */
 final class MapRoomViewBuilder
 {
+    private const KEY_PENDING_MAX_SECONDS = 90;
+    private const BATTERY_LOW_PCT = 20;
+
     private PDO $pdo;
 
     public function __construct(PDO $pdo)
@@ -89,7 +93,7 @@ final class MapRoomViewBuilder
         $stays = [];
         foreach ($this->rows(
             "SELECT id, room_id, status, duracion_minutos, entry_confirmed_at, exit_detected_at,
-                    reserved_at
+                    first_entry_at, reserved_at, vb6_codalq
                FROM stays
               WHERE room_id IN ({$in}) AND status IN ('RESERVED','OCCUPIED','OVERSTAY','EXITED')
               ORDER BY id DESC"
@@ -108,7 +112,11 @@ final class MapRoomViewBuilder
         $devicesByPack = [];
         if ($packs !== []) {
             $packIn = implode(',', $packs);
-            foreach ($this->rows("SELECT pack_id, kind, id, meta_json FROM devices WHERE pack_id IN ({$packIn})") as $d) {
+            foreach ($this->rows(
+                "SELECT pack_id, kind, id, subtype, label, external_id, transport, meta_json,
+                        last_seen_at, online_state, online_probed_at, battery_pct, updated_at
+                   FROM devices WHERE pack_id IN ({$packIn})"
+            ) as $d) {
                 $devicesByPack[(int) $d['pack_id']][strtoupper((string) $d['kind'])][] = $d;
             }
         }
@@ -134,10 +142,20 @@ final class MapRoomViewBuilder
 
         $anomalies = [];
         foreach ($this->rows(
-            "SELECT room_id, COUNT(*) AS c FROM anomalies
-              WHERE status = 'OPEN' AND room_id IN ({$in}) GROUP BY room_id"
+            "SELECT room_id, anomaly_type, severity, detected_at FROM anomalies
+              WHERE status = 'OPEN' AND room_id IN ({$in})
+              ORDER BY room_id ASC, detected_at DESC"
         ) as $a) {
-            $anomalies[(int) $a['room_id']] = (int) $a['c'];
+            $rid = (int) $a['room_id'];
+            $anomalies[$rid][] = [
+                'type' => (string) $a['anomaly_type'],
+                'severity' => (string) $a['severity'],
+                'detected_at' => $a['detected_at'],
+            ];
+        }
+        $anomalyCounts = [];
+        foreach ($anomalies as $rid => $list) {
+            $anomalyCounts[$rid] = count($list);
         }
 
         $occupationOpen = [];
@@ -187,12 +205,93 @@ final class MapRoomViewBuilder
         }
 
         // Episodio de llave (F118.3/F118.4): solo para salas con acceso de llave.
-        $keyEvents = $this->latestPerRoom(
-            "SELECT room_id, key_id, worker_id, credential_type, occurred_at
-               FROM key_access_events
-              WHERE room_id IN ({$in}) AND result = 'OK'
-              ORDER BY room_id ASC, occurred_at DESC"
+        // `MAX(id)` desempata dos accesos con la misma marca de tiempo.
+        $keyEvents = $this->keyedRows(
+            "SELECT k.room_id, k.key_id, k.worker_id, k.credential_type, k.occurred_at
+               FROM key_access_events k
+               JOIN (SELECT room_id, MAX(id) AS mid
+                       FROM key_access_events
+                      WHERE room_id IN ({$in}) AND result = 'OK'
+                      GROUP BY room_id) x
+                 ON x.room_id = k.room_id AND x.mid = k.id"
         );
+
+        // Eventos de puerta/presencia posteriores al acceso más antiguo con
+        // llave: `KeyEpisodePolicy` necesita el ciclo abrir/cerrar para salir de
+        // `pending`. Sin esto cualquier acceso OK dejaba la sala «pendiente» para
+        // siempre (y el monigote con el pulgar en la puerta).
+        $presenceAfterKey = [];
+        $minKeyTs = null;
+        foreach ($keyEvents as $ev) {
+            $ts = self::sqlEpoch($ev['occurred_at'] ?? null);
+            if ($ts !== null && ($minKeyTs === null || $ts < $minKeyTs)) {
+                $minKeyTs = $ts;
+            }
+        }
+        if ($minKeyTs !== null) {
+            foreach ($this->rows(
+                "SELECT room_id, sensor, value, occurred_at
+                   FROM presence_events
+                  WHERE room_id IN ({$in}) AND applied = 1
+                    AND sensor IN ('PROXIMITY','PRESENCE')
+                    AND occurred_at >= :since
+                  ORDER BY room_id ASC, occurred_at ASC, id ASC",
+                [':since' => gmdate('Y-m-d H:i:s', $minKeyTs)]
+            ) as $pe) {
+                $presenceAfterKey[(int) $pe['room_id']][] = [
+                    'sensor' => (string) $pe['sensor'],
+                    'value' => (string) $pe['value'],
+                    'occurred_at' => (string) $pe['occurred_at'],
+                ];
+            }
+        }
+
+        // Último acceso denegado: QR de cliente (`access_events`) o ficha/llave
+        // (`key_access_events`). Se resuelve la credencial con `meta_json`.
+        $lastDenied = [];
+        foreach ($this->rows(
+            "SELECT room_id, occurred_at, reason, meta_json
+               FROM access_events
+              WHERE room_id IN ({$in}) AND kind = 'DENIED'
+              ORDER BY room_id ASC, occurred_at DESC, id DESC"
+        ) as $denied) {
+            $rid = (int) $denied['room_id'];
+            if (isset($lastDenied[$rid])) {
+                continue;
+            }
+            $meta = json_decode((string) ($denied['meta_json'] ?? '{}'), true) ?: [];
+            $credential = 'QR';
+            if (!empty($meta['key_id'])) {
+                $credential = 'NFC';
+            } elseif (!empty($meta['worker_id'])) {
+                $credential = 'WORKER_QR';
+            }
+            $lastDenied[$rid] = [
+                'occurred_at' => $denied['occurred_at'],
+                'reason' => $denied['reason'] !== null ? (string) $denied['reason'] : null,
+                'credential' => $credential,
+            ];
+        }
+        foreach ($this->rows(
+            "SELECT room_id, occurred_at, reason, credential_type
+               FROM key_access_events
+              WHERE room_id IN ({$in}) AND result = 'FAIL'
+              ORDER BY room_id ASC, occurred_at DESC, id DESC"
+        ) as $denied) {
+            $rid = (int) $denied['room_id'];
+            $candidate = [
+                'occurred_at' => $denied['occurred_at'],
+                'reason' => $denied['reason'] !== null ? (string) $denied['reason'] : null,
+                'credential' => (string) ($denied['credential_type'] ?? 'NFC'),
+            ];
+            $currentTs = self::sqlEpoch($lastDenied[$rid]['occurred_at'] ?? null);
+            $candidateTs = self::sqlEpoch($candidate['occurred_at'] ?? null);
+            if (!isset($lastDenied[$rid])
+                || ($candidateTs !== null && ($currentTs === null || $candidateTs > $currentTs))
+            ) {
+                $lastDenied[$rid] = $candidate;
+            }
+        }
 
         $arrivalMinutes = (int) (Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15);
         $globalGuard = Config::getInt('EXIT_ABSENCE_GUARD_SECONDS', null);
@@ -231,25 +330,43 @@ final class MapRoomViewBuilder
             }
 
             $stay = $stays[$rid] ?? null;
+            $qrRow = $qrRows[$rid] ?? null;
+            $qr = ['status' => 'NONE', 'valid_until' => null];
+            if ($qrRow !== null) {
+                $qr = $this->qrView($qrRow, $now, $arrivalMinutes);
+            }
             $stayView = null;
             if ($stay !== null) {
+                // El fin real de la estancia es la validez del QR (primer uso +
+                // duración), no la hora de la reserva. `reserved_at` se conserva
+                // como respaldo cuando todavía no hay QR emitido.
+                $endsAt = $qrRow['valid_until'] ?? null;
+                if ($endsAt === null) {
+                    $endsAt = $stay['reserved_at'] ?? null;
+                }
+                $entryCredential = null;
+                if ($qrRow !== null && !empty($qrRow['first_used_at'])) {
+                    $entryCredential = 'RESERVATION_QR';
+                } elseif (isset($keyEvents[$rid])) {
+                    $entryCredential = $keyEvents[$rid]['credential_type'] !== null
+                        ? (string) $keyEvents[$rid]['credential_type'] : 'NFC';
+                }
                 $stayView = [
                     'id' => (int) $stay['id'],
                     'status' => (string) $stay['status'],
                     'guest_inside' => $stay['entry_confirmed_at'] !== null && $stay['exit_detected_at'] === null,
                     'entry_confirmed_at' => $stay['entry_confirmed_at'],
-                    'ends_at' => $stay['reserved_at'] ?? null,
+                    'first_entry_at' => $stay['first_entry_at'] ?? null,
+                    'duration_minutes' => $stay['duracion_minutos'] !== null ? (int) $stay['duracion_minutos'] : null,
+                    'ends_at' => $endsAt,
+                    'kind' => ($stay['vb6_codalq'] ?? null) !== null ? 'RENTAL_QR' : 'STAY',
+                    'entry_credential' => $entryCredential,
                 ];
             }
             $reservation = [
                 'active' => $stay !== null && in_array((string) $stay['status'], ['RESERVED', 'OCCUPIED', 'OVERSTAY'], true),
                 'status' => $stay['status'] ?? null,
             ];
-
-            $qr = ['status' => 'NONE', 'valid_until' => null];
-            if (isset($qrRows[$rid])) {
-                $qr = $this->qrView($qrRows[$rid], $now, $arrivalMinutes);
-            }
 
             $guardSeconds = ExitRuleEvaluator::resolveGuardSeconds(
                 $row['presence_check_seconds'] !== null ? (int) $row['presence_check_seconds'] : null,
@@ -277,25 +394,39 @@ final class MapRoomViewBuilder
             if (isset($keyEvents[$rid])) {
                 $keyEpisode = KeyEpisodePolicy::derive(
                     $keyEvents[$rid],
-                    [],
+                    $presenceAfterKey[$rid] ?? [],
                     (string) ($iot['presence_state'] ?? 'UNKNOWN'),
                     $iot['last_absent_since'] ?? null,
                     $now,
                     $exitMaxVerify
                 );
+                // Red de seguridad: un acceso sin ciclo de puerta no debe dejar
+                // la sala «pendiente» eternamente (y con el pulgar en la puerta).
+                if (($keyEpisode['phase'] ?? '') === KeyEpisodePolicy::PHASE_PENDING) {
+                    $keyTs = self::sqlEpoch($keyEvents[$rid]['occurred_at'] ?? null);
+                    if ($keyTs !== null && ($now - $keyTs) > self::KEY_PENDING_MAX_SECONDS) {
+                        $keyEpisode['phase'] = KeyEpisodePolicy::PHASE_IDLE;
+                    }
+                }
             }
 
             $occupied = ($stay !== null && $stayView['guest_inside'])
                 || ($iot['occupancy_state'] ?? null) === 'OCCUPIED';
-            $anomalyCount = $anomalies[$rid] ?? 0;
+            $anomalyList = $anomalies[$rid] ?? [];
+            $anomalyCount = $anomalyCounts[$rid] ?? 0;
 
             $iot['recent_presence'] = $recentPresence[$rid] ?? [];
+
+            $deviceView = $this->deviceHealthView($roomDevices, $now);
+            $occupancyMeta = $iot['occupancy_meta'] ?? [];
+            unset($iot['occupancy_meta']);
 
             $view = [
                 'room_id' => $rid,
                 'code' => (string) $row['code'],
                 'floor' => (int) $row['floor'],
                 'slot_key' => (string) $row['slot_key'],
+                'slot_kind' => $deviceState === RoomKpiScope::DEVICE_STATE_NO_DEVICES ? 'NO_DEVICES' : 'OPERATIVE',
                 'status' => (string) $row['status'],
                 'capabilities' => $caps,
                 'device_state' => $deviceState,
@@ -305,15 +436,26 @@ final class MapRoomViewBuilder
                     'since' => $iot['last_activity_at'] ?? null,
                     'deadline_at' => $iot['vacancy_deadline_at'] ?? $iot['entry_deadline_at'] ?? null,
                     'light_desired' => $iot['light_desired'] ?? null,
+                    'reason' => $occupancyMeta['reason'] ?? null,
+                    'cycle_kind' => $occupancyMeta['cycle_kind'] ?? null,
+                    'exit_phase' => $occupancyMeta['exit_phase'] ?? null,
                 ],
-                'key_episode' => ['phase' => (string) ($keyEpisode['phase'] ?? 'none')],
+                'key_episode' => [
+                    'phase' => (string) ($keyEpisode['phase'] ?? 'none'),
+                    'credential_type' => $keyEpisode['credential_type'] ?? null,
+                    'occurred_at' => $keyEpisode['at'] ?? null,
+                ],
                 'light' => $light,
                 'qr' => $qr,
                 'stay' => $stayView,
                 'reservation' => $reservation,
                 'occupation' => $occupationOpen[$rid] ?? null,
                 'anomalies_open' => $anomalyCount,
+                'anomalies' => $anomalyList,
+                'devices' => $deviceView['devices'],
+                'device_health' => $deviceView['health'],
                 'last_access' => $lastAccess[$rid] ?? null,
+                'last_denied' => $lastDenied[$rid] ?? null,
                 'exit_deadline' => $exitDeadline,
                 'cameras' => $camerasByRoom[$rid] ?? [],
             ];
@@ -357,6 +499,15 @@ final class MapRoomViewBuilder
                 unset($copy['live'][$k]);
             }
         }
+        // `last_seen_at` de cada dispositivo cambia con cada latido: no es un
+        // cambio visible, así que no debe reemitir la sala.
+        if (isset($copy['devices']) && is_array($copy['devices'])) {
+            foreach ($copy['devices'] as $i => $device) {
+                if (is_array($device)) {
+                    unset($copy['devices'][$i]['last_seen_at']);
+                }
+            }
+        }
         return substr(sha1(json_encode($copy, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: ''), 0, 16);
     }
 
@@ -377,7 +528,7 @@ final class MapRoomViewBuilder
                 'presence_decision' => null, 'recent_presence' => [],
                 'occupancy_state' => null, 'light_desired' => null,
                 'entry_deadline_at' => null, 'vacancy_deadline_at' => null,
-                'last_activity_at' => null, 'radar_stale' => true,
+                'last_activity_at' => null, 'radar_stale' => true, 'occupancy_meta' => [],
             ];
         }
         $doorStaleSeconds = max(1, (int) (Config::getInt('DOOR_STALE_SECONDS', 300) ?? 300));
@@ -388,6 +539,31 @@ final class MapRoomViewBuilder
         $presenceAge = $presenceTs !== null ? max(0, $now - $presenceTs) : null;
         $doorState = $row['door_state'] ?? null;
         $presenceState = $row['presence_state'] ?? null;
+
+        // Decisión del sistema de presencia (motor de ocupación + radar). El
+        // plano solo la muestra: no la recalcula. Se exponen los campos estables
+        // (los volátiles, como `decided_at`, se dejan fuera del hash).
+        $presenceDecision = null;
+        $outcome = json_decode((string) ($row['presence_outcome_json'] ?? ''), true);
+        if (is_array($outcome)) {
+            $presenceDecision = [
+                'state' => $outcome['state'] ?? null,
+                'outcome' => $outcome['outcome'] ?? null,
+                'reason' => $outcome['reason'] ?? null,
+                'effective_presence' => $outcome['effective_presence'] ?? null,
+                'radar_health' => $outcome['radar_health'] ?? null,
+            ];
+        }
+
+        $occupancyMeta = [];
+        $occJson = json_decode((string) ($row['occupancy_json'] ?? ''), true);
+        if (is_array($occJson)) {
+            foreach (['reason', 'cycle_kind', 'exit_phase'] as $k) {
+                if (array_key_exists($k, $occJson) && !is_array($occJson[$k])) {
+                    $occupancyMeta[$k] = $occJson[$k];
+                }
+            }
+        }
 
         return [
             'door_state' => $doorState,
@@ -401,7 +577,7 @@ final class MapRoomViewBuilder
             'presence_stale' => $presenceAge !== null && $presenceAge > $presenceStaleSeconds,
             'door_age_seconds' => $doorAge,
             'presence_age_seconds' => $presenceAge,
-            'presence_decision' => null,
+            'presence_decision' => $presenceDecision,
             'recent_presence' => [],
             'occupancy_state' => $row['occupancy_state'] ?? null,
             'light_desired' => $row['light_desired'] ?? null,
@@ -409,6 +585,64 @@ final class MapRoomViewBuilder
             'vacancy_deadline_at' => $row['vacancy_deadline_at'] ?? null,
             'last_activity_at' => $row['last_activity_at'] ?? null,
             'radar_stale' => RadarFreshness::stale($row['last_presence_event_at'] ?? null),
+            'occupancy_meta' => $occupancyMeta,
+        ];
+    }
+
+    /**
+     * Salud de los dispositivos del pack: qué está caído y qué batería baja.
+     * Usa la misma política que el panel (`DeviceLivenessService`), sin sondeos.
+     *
+     * @param array<string,list<array<string,mixed>>> $roomDevices
+     * @return array{devices:list<array<string,mixed>>,health:array{down:int,battery_low:int,unknown:int}}
+     */
+    private function deviceHealthView(array $roomDevices, int $now): array
+    {
+        $liveness = new DeviceLivenessService();
+        $devices = [];
+        $down = 0;
+        $batteryLow = 0;
+        $unknown = 0;
+        foreach ($roomDevices as $kind => $list) {
+            foreach ($list as $d) {
+                $meta = json_decode((string) ($d['meta_json'] ?? ''), true);
+                $row = [
+                    'kind' => $kind,
+                    'transport' => $d['transport'] ?? null,
+                    'last_seen_at' => $d['last_seen_at'] ?? null,
+                    'online_state' => $d['online_state'] ?? null,
+                    'online_probed_at' => $d['online_probed_at'] ?? null,
+                    'meta' => is_array($meta) ? $meta : [],
+                ];
+                $live = $liveness->resolve($row, $now);
+                $online = $live['online'] ?? null;
+                $retired = ($live['state'] ?? '') === DeviceLivenessService::STATE_RETIRED;
+                $battery = isset($d['battery_pct']) && $d['battery_pct'] !== null ? (int) $d['battery_pct'] : null;
+                if ($online === false && !$retired) {
+                    $down++;
+                } elseif ($online === null && !$retired) {
+                    $unknown++;
+                }
+                if ($battery !== null && $battery <= self::BATTERY_LOW_PCT) {
+                    $batteryLow++;
+                }
+                $devices[] = [
+                    'id' => (int) $d['id'],
+                    'kind' => $kind,
+                    'label' => $d['label'] !== null ? (string) $d['label'] : null,
+                    'external_id' => $d['external_id'] !== null ? (string) $d['external_id'] : null,
+                    'online' => $online,
+                    'state' => $live['state'] ?? null,
+                    'reason' => $live['reason'] ?? null,
+                    'source' => $live['source'] ?? null,
+                    'last_seen_at' => $d['last_seen_at'] ?? null,
+                    'battery_pct' => $battery,
+                ];
+            }
+        }
+        return [
+            'devices' => $devices,
+            'health' => ['down' => $down, 'battery_low' => $batteryLow, 'unknown' => $unknown],
         ];
     }
 
