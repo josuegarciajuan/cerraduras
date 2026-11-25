@@ -619,7 +619,12 @@ final class IotSessionService
 
         // --- 4. (D) Post-commit effects (never under the row lock) ---
         if (($applied || $doorRefreshed) && $session !== null) {
-            if ($sensor === PresenceEvent::SENSOR_PROXIMITY
+            // F86: un REFRESH de puerta mantiene la frescura y alimenta al motor
+            // del almacén, pero no es una apertura nueva: no se reenvía `ON`.
+            // El heartbeat del SNZB-04P repite el valor cada ~1 h y encendía la
+            // luz (incidente HOTEL4 2026-11-23).
+            if ($applied
+                && $sensor === PresenceEvent::SENSOR_PROXIMITY
                 && $value === PresenceEvent::VALUE_OPEN
                 && $this->switchService !== null
                 && !$this->isWarehouseRoom($room)
@@ -1087,7 +1092,12 @@ final class IotSessionService
         ?PresenceEvent $rawEvent = null
     ): void {
         $light = (string) ($result['light'] ?? StandardOccupancyEngine::LIGHT_NONE);
+        // Un reporte periódico del contacto (mismo valor, instante nuevo) no es
+        // una apertura: no se reenvía `ON`. Evita que el heartbeat horario del
+        // SNZB-04P encienda la luz (incidente HOTEL4 2026-11-23).
+        $doorRepeat = (bool) ($result['door_repeat'] ?? false);
         if ($this->switchService !== null
+            && !$doorRepeat
             && ($light === StandardOccupancyEngine::LIGHT_ON
                 || $light === StandardOccupancyPolicy::LIGHT_CANCEL_OFF)
         ) {

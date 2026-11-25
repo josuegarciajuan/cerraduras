@@ -155,6 +155,15 @@ final class StandardOccupancyEngine
         $health = self::healthFor($session, $sensor, $meta, $nowMs);
         $isRepeat = $sensor === PresenceEvent::SENSOR_PRESENCE
             && $value === $session->presenceState;
+        // Un reporte periódico del contacto repite el valor ya vigente (el
+        // SNZB-04P republica su estado cacheado cada ~1 h). No es una apertura
+        // nueva: la luz no debe volver a encenderse por un simple refresco
+        // (incidente HOTEL4 2026-11-23). `lastDoorValue` aún no se ha mutado.
+        $doorRepeat = $sensor === PresenceEvent::SENSOR_PROXIMITY
+            && (($session->lastDoorValue !== null && $value === (string) $session->lastDoorValue)
+                // Sesión sembrada por bootstrap: `door_state` ya refleja el
+                // valor y este reporte no es una transición.
+                || ($session->lastDoorValue === null && $value === (string) $session->doorState));
 
         // F139: la actividad sale de la evaluación única del radar (presencia
         // sostenida o distancia nueva en zona). Una república cacheada no crea
@@ -356,6 +365,7 @@ final class StandardOccupancyEngine
             'occupancy_state' => $session->occupancyState,
             'presence_state' => $session->presenceState,
             'light' => $light,
+            'door_repeat' => $doorRepeat,
             'reason' => $decision['reason'] ?? null,
             'confirmed_entry' => (bool) ($decision['confirmed_entry'] ?? false),
             'confirmed_exit' => (bool) ($decision['confirmed_exit'] ?? false),
