@@ -2662,6 +2662,35 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `node api/tests/Unit/room-visual.test.js` (caso de hueco sin
   habitación) y fase 23 de `verify-f149.sh` (greps + unit).
 
+### F149.8 — Monigote femenino legible y secuencia del umbral
+
+- **Motivo**: la figura de F178 existía, pero desde la vista general se leía
+  como un cilindro y no había forma de representar el momento en el que la
+  puerta está abierta y aún no se sabe si la persona entra o sale.
+- **Figura**: caricatura elegante con perfil de reloj de arena
+  (`LatheGeometry`), cintura marcada, cadera, busto generoso, falda acampanada,
+  melena con volumen y coleta. Los zapatos llevan empeine, puntera y **tacón**
+  fino, y la escala sube a `FIGURE_SCALE` 1,7. La sombra de contacto se
+  mantiene.
+- **Estados**: `figure.kind` pasa a `NONE | AT_DOOR | THRESHOLD | INSIDE`.
+  `THRESHOLD` coloca al monigote ligeramente dentro del umbral y añade un
+  **interrogante** flotante (sprite dibujado en canvas, sin recursos externos).
+- **Secuencia**: habitación vacía sin acceso, sin figura; acceso correcto por
+  llave, ficha o QR, delante del lector; puerta abierta durante una entrada o
+  una salida, umbral con `?`; puerta cerrada con presencia acreditada, dentro;
+  puerta cerrada sin presencia, desaparece; habitación ocupada estable,
+  claramente dentro.
+- **Prioridad**: con la puerta abierta el umbral manda sobre `OCCUPIED`,
+  `ENTRY_VERIFY`, `EXIT_VERIFY` y `DOOR_OPEN`. La semántica antigua
+  `monigote.pos` no cambia (`WAITING`/`CROSSING`), así que el croquis y el
+  dashboard siguen igual.
+- **Cronología**: `room-events.js` añade el aviso `figure-threshold`
+  («Huésped en el umbral», tono de aviso).
+- **Sin migración, sin endpoints, sin Tuya y sin pollers.**
+- **Verificación**: `node api/tests/Unit/room-visual.test.js` (91),
+  `replay-view.test.js` (22), `room-events.test.js` (16) y fase 24 de
+  `api/bin/verify-f149.sh`.
+
 ### F149.5.1 — Numeración de la rejilla (1–9 visual vs 0–8 interna)
 
 - **Motivo**: los patrones configurados en F149.5 se guardaron en numeración

@@ -383,6 +383,41 @@ bash api/bin/verify-f149.sh --only=23   # greps + unit room-visual
 
 Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
 
+## F149.8 — Monigote femenino y secuencia del umbral
+
+La figura del plano pasa a ser una caricatura femenina legible desde la vista
+general y aprende a representar el momento en el que la puerta está abierta:
+
+| Situación | Figura |
+|---|---|
+| Habitación vacía sin acceso | No aparece |
+| Acceso correcto por llave, ficha o QR | Delante del lector (`AT_DOOR`) |
+| Puerta abierta, entrando o saliendo | Ligeramente dentro del umbral con `?` (`THRESHOLD`) |
+| Puerta cerrada y presencia confirmada | Claramente dentro (`INSIDE`) |
+| Puerta cerrada sin presencia | Desaparece |
+| Habitación ocupada estable | Claramente dentro |
+
+- La puerta abierta tiene prioridad sobre `OCCUPIED`, `ENTRY_VERIFY`,
+  `EXIT_VERIFY` y `DOOR_OPEN`: el plano no afirma si la persona entra o sale.
+- `figure.question` publica el interrogante; la escena lo dibuja como sprite
+  sobre la cabeza y solo en `THRESHOLD`.
+- Anatomía: perfil de reloj de arena, cintura marcada, cadera, busto, falda
+  acampanada, melena con coleta y tacones. `FIGURE_SCALE` 1,7.
+- `monigote.pos` conserva los valores del croquis (`OUTSIDE`, `AT_QR`,
+  `WAITING`, `INSIDE`), así que `/dashboard` y el resto de consumidores no
+  cambian.
+
+Comprobación:
+
+```bash
+node api/tests/Unit/room-visual.test.js
+node api/tests/Unit/replay-view.test.js
+node api/tests/Unit/room-events.test.js
+bash api/bin/verify-f149.sh --only=24
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
 ---
 
 ## F178 — Efectos por habitación y modo «Reproducir»

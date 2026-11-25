@@ -28,9 +28,11 @@ function view(over) {
 const scenarios = [
   ['libre', view({}), { pos: 'OUTSIDE', stateName: 'ESPERANDO', doorOpen: false, lightOn: false, ring: 'none', figure: 'NONE', presence: 'NONE' }],
   ['qr-ok', view({ key_episode: { phase: 'pending', occurred_at: new Date().toISOString() } }), { pos: 'AT_QR', stateName: 'QR_OK', latch: true, figure: 'AT_DOOR' }],
-  ['puerta-abierta', view({ occupancy: { state: 'DOOR_OPEN' }, live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false } }), { doorOpen: true, stateName: 'HUESPED_EN_PUERTA' }],
+  ['puerta-abierta', view({ occupancy: { state: 'DOOR_OPEN' }, live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false } }), { doorOpen: true, stateName: 'HUESPED_EN_PUERTA', figure: 'THRESHOLD' }],
   ['dentro', view({ occupancy: { state: 'OCCUPIED' }, stay: { guest_inside: true } }), { pos: 'INSIDE', stateName: 'OCUPADA', ring: 'none', figure: 'INSIDE', presence: 'LATCHED' }],
-  ['salida-verificando', view({ occupancy: { state: 'EXIT_VERIFY', deadline_at: new Date(Date.now() + 8000).toISOString() } }), { pos: 'WAITING', ring: 'countdown', countdown: true, presence: 'LATCHED', figure: 'INSIDE' }],
+  ['entrada-verificando', view({ occupancy: { state: 'ENTRY_VERIFY' }, live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: false, presence_stale: false } }), { pos: 'WAITING', figure: 'INSIDE' }],
+  ['salida-verificando', view({ occupancy: { state: 'EXIT_VERIFY', deadline_at: new Date(Date.now() + 8000).toISOString() } }), { pos: 'WAITING', ring: 'countdown', countdown: true, presence: 'LATCHED', figure: 'NONE' }],
+  ['salida-puerta-abierta', view({ occupancy: { state: 'EXIT_VERIFY' }, live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false } }), { doorOpen: true, figure: 'THRESHOLD' }],
   ['salida-confirmada', view({ occupancy: { state: 'VACANT_CONFIRMED' }, stay: { guest_inside: false } }), { pos: 'OUTSIDE', stateName: 'ESPERANDO', figure: 'NONE' }],
   ['qr-rechazado', view({ key_episode: { phase: 'idle' }, anomalies_open: 1 }), { stateName: 'ANOMALIA_RP', anomaly: true }],
   ['luz-sin-confirmar', view({ light: { installed: true, state: 'OFF', confirmed: false, pending_confirmation: true } }), { lightUnconfirmed: true, stateName: 'ESPERANDO' }],

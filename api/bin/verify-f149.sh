@@ -19,7 +19,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=23
+TOTAL_PHASES=24
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1297,6 +1297,38 @@ phase23() {
   done
 }
 
+phase24() {
+  title "FASE 24 — Monigote femenino y secuencia del umbral (F149.8)"
+
+  # Modelo puro: cuatro estados de figura y puerta abierta con prioridad.
+  grep_pass "el modelo incluye el estado de umbral" "THRESHOLD" "$VV_JS/model/room-visual.js"
+  grep_pass "el umbral publica el interrogante" "question: figure === 'THRESHOLD'" "$VV_JS/model/room-visual.js"
+  grep_pass "la puerta abierta decide antes que la ocupación" "doorOpen && activity" "$VV_JS/model/room-visual.js"
+  grep_pass "la figura del umbral conserva su posición" "figure === 'THRESHOLD' \\? 'THRESHOLD'" "$VV_JS/model/room-visual.js"
+
+  # Escena: posición ligeramente dentro, interrogante y tacones.
+  grep_pass "la escena conoce la posición de umbral" "OFFSETS.THRESHOLD" "$VV_JS/scene/monigote.js"
+  grep_pass "el interrogante se dibuja sin recursos externos" "function questionTexture" "$VV_JS/scene/monigote.js"
+  grep_pass "el interrogante solo aparece en el umbral" "nextKind === 'THRESHOLD'" "$VV_JS/scene/monigote.js"
+  grep_pass "los zapatos llevan tacón" "heel" "$VV_JS/scene/monigote.js"
+  grep_pass "la silueta usa un perfil de reloj de arena" "LatheGeometry" "$VV_JS/scene/monigote.js"
+
+  # Cronología visual.
+  grep_pass "la cronología nombra el umbral" "figure-threshold" "$VV_JS/model/room-events.js"
+
+  unit_node room-visual.test.js
+  unit_node replay-view.test.js
+  unit_node room-events.test.js
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.8' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.8"
+    fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1305,7 +1337,7 @@ run_phase() {
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
-    20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;;
+    20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;; 24) phase24 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1344,6 +1376,8 @@ case "${1:-}" in
   printf '  20 Mejoras de uso del plano (F149.2)\n'
   printf '  21 Orientación real del plano (F149.3)\n'
   printf '  22 Listado numérico y vuelta a la vista normal (F149.6)\n'
+  printf '  23 Nube, aristas y monigote visible (F149.7)\n'
+  printf '  24 Monigote femenino y secuencia del umbral (F149.8)\n'
     exit 0
     ;;
   *)

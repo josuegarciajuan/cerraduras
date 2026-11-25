@@ -34,6 +34,7 @@
   function figureLabel(v) {
     if (!v || !v.figure) return null;
     if (v.figure.kind === 'INSIDE') return { type: 'figure-inside', icon: '👤', text: 'Huésped dentro', tone: 'ok' };
+    if (v.figure.kind === 'THRESHOLD') return { type: 'figure-threshold', icon: '❓', text: 'Huésped en el umbral', tone: 'warn' };
     if (v.figure.kind === 'AT_DOOR') return { type: 'figure-door', icon: '👤', text: 'Huésped en el lector', tone: 'info' };
     return null;
   }
