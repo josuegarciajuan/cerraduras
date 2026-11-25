@@ -294,6 +294,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código, compilación y OTA): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; OTA verificado en HOTEL1 (`4423d19fc114`, 2026-11-24); resto de packs sin tocar** |
 | **F153 Verdad del cambio de antena y coherencia de dispositivos** | **`ZigbeeAntennaConsistencyTest`/`ZigbeePackTransferEnginePlannerTest`/`ZigbeeTransferEngineContractTest` + BLOCK 114** | **Implementado: verificación por datos reales, `LOST`/`DEGRADED`/`PENDING_VERIFICATION`, limpieza de origen confirmada, reverificación a 20/60/180 s, coherencia BD↔antena (CLI/endpoint/health) y freno de cambios seguidos; migración 0168** |
 | **F179 Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN`** | **`StandardOccupancyRadarHealthTest` (16) + BLOCK 106** | **Implementado: la salud del radar es la misma para puerta y presencia (estado vivo, no la última fila), `RADAR_SILENCE_ABSENCE_SECONDS` (def. 300) acepta ausencia con última lectura ABSENT, la incertidumbre nacida del propio ciclo de puerta se resuelve (`entry_cycle_cleared`), el resolutor no escribe sin cambio material; sin migración, sin Tuya y sin pollers** |
+| **F180 Sentido del ciclo de puerta y vacío imposible sin salida** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest`/`StandardOccupancyV2Test` + BLOCK 115** | **Implementado: un `OPEN` repetido (rebote del SNZB-04P) ya no invierte el ciclo de entrada en salida, el sentido se decide con el estado previo, la entrada queda acreditada por sensores (`occupancy_json.entry_evidence_ms`) y el resolutor de plazos la respeta; `exit-scan` deja de fallar con HY093 al marcar el switch inalcanzable; replay del corpus real de HOTEL1 sin vacíos; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2847,3 +2848,27 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `StandardOccupancyPolicyTest` (40), `StandardOccupancyEngineTest` (38),
   `StandardOccupancyV2Test` (80) y BLOCK 106 del runner.
 - **Sin migración, sin Tuya y sin pollers.** Rollback: `RADAR_SILENCE_ABSENCE_SECONDS=0`.
+
+### F180 — Sentido del ciclo de puerta y vacío imposible sin salida
+
+- **Incidente (HOTEL1, 2026-11-25)**: abrir, presencia, cerrar y quedarse dentro.
+  Un minuto después el radar perdió la señal (persona quieta, fading 15 s) y la
+  sala pasó a `VACANT_CONFIRMED` con la luz apagada, sin ninguna apertura.
+- **Causa**: el sensor de puerta mandó dos `OPEN` (rebote, 158 ms) y la política
+  incluía `DOOR_OPEN` entre los estados que convertían la apertura en ciclo de
+  salida; además `entry_confirmed` solo miraba `stays`, así que una habitación
+  sin reserva no tenía entrada acreditada y el resolutor podía vaciarla.
+- **Corrección**: `door_repeat` llega a la política (v1 y v2) y una apertura
+  repetida conserva ciclo, plazos y umbral (`door_repeat_ignored`); el sentido
+  del ciclo se decide con el estado previo (`OCCUPIED`/`EXIT_VERIFY`, o
+  `OCCUPANCY_UNCERTAIN` con entrada acreditada); `occupancy_json.entry_evidence_ms`
+  acredita la entrada por sensores y lo respetan motor y resolutor; se borra al
+  confirmar el vacío.
+- **`exit-scan`**: usaba `:now` dos veces en el `UPDATE` de `switch_unreachable`
+  y fallaba con `HY093`; ahora `:now1`/`:now2` y el resultado del apagado se
+  guarda antes de esa marca.
+- **Diagnóstico**: `bin/occupancy-replay.php` reproduce el corpus
+  `tests/fixtures/f180-hotel1-frames.tsv` y termina en `OCCUPANCY_UNCERTAIN` con
+  luz encendida y `vacíos=0`.
+- **Verificación**: units F180 (policy 56, engine 46, v2 83) y BLOCK 115 del
+  runner. Sin migración, sin Tuya y sin pollers.
