@@ -87,7 +87,7 @@ test('reloj de arena con el tiempo restante y etiqueta', async () => {
     reservation: { active: true, status: 'OCCUPIED' },
   }));
   await page.waitForTimeout(300);
-  const text = await page.locator('.vv-hourglass-label').first().innerText();
+  const text = await page.locator('[data-vv-hourglass="201"]').innerText();
   expect(text).toMatch(/\d+ min/);
 });
 
