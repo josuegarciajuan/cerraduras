@@ -7,7 +7,7 @@
  *
  * F178 añade al resultado:
  *   - `slot`        UNASSIGNED | NO_DEVICES | OPERATIVE,
- *   - `figure`      NONE | AT_DOOR | INSIDE (monigote femenino, sin emojis),
+ *   - `figure`      NONE | AT_DOOR | THRESHOLD | INSIDE (monigote femenino, sin emojis),
  *   - `presence`    LATCHED | UNCERTAIN | NONE (aristas rojas),
  *   - `stay`        tiempo restante real (QR = primer uso + duración),
  *   - `qrToken`     QR emitido y sin usar,
@@ -153,34 +153,50 @@
 
   /**
    * F178: figura del monigote femenino.
-   *   INSIDE  → dentro de la habitación (ocupada),
-   *   AT_DOOR → delante de la puerta tras leer QR o ficha,
-   *   NONE    → no se dibuja.
+   *   INSIDE    → dentro de la habitación con la puerta cerrada,
+   *   THRESHOLD → ligeramente dentro del umbral con «?» (puerta abierta),
+   *   AT_DOOR   → delante de la puerta tras leer QR o ficha,
+   *   NONE      → no se dibuja.
+   *
+   * Con la puerta abierta nunca se afirma si la persona entra o sale: queda
+   * en el umbral con un interrogante. Si la puerta se cierra y no hay
+   * presencia acreditada, la figura desaparece.
    */
-  function figureFor(view, now, stateName) {
+  function figureFor(view, now, stateName, doorOpen) {
     var occ = (view.occupancy || {}).state;
     var live = view.live || {};
     if (view.unassigned === true || view.device_state === 'NO_DEVICES') return 'NONE';
     if (view.status === 'OUT_OF_SERVICE') return 'NONE';
 
-    var inside = occ === 'OCCUPIED' || occ === 'ENTRY_VERIFY'
-      || occ === 'EXIT_VERIFY' || occ === 'DOOR_OPEN'
-      || (view.stay && view.stay.guest_inside === true);
-    if (inside) return 'INSIDE';
-
+    var presencePresent = live.presence_state === 'PRESENT';
     var key = view.key_episode || {};
     var keyAt = ts(key.occurred_at);
-    if (key.phase === 'pending' && (keyAt === null || now - keyAt < KEY_PENDING_MAX_MS)) return 'AT_DOOR';
-    if (occ === 'ACCESS_PENDING') return 'AT_DOOR';
+    var pendingKey = key.phase === 'pending'
+      && (keyAt === null || now - keyAt < KEY_PENDING_MAX_MS);
+    var access = view.last_access || {};
+    var accessAt = ts(access.occurred_at);
+    var accessOk = access.result === 'OK' && access.kind !== 'DENIED';
+    var recentAccess = accessOk && accessAt !== null && now - accessAt < ACCESS_FLASH_MS;
 
-    // QR validado hace muy poco o ficha leída: aparece en el lector.
-    var accessAt = ts((view.last_access || {}).occurred_at);
-    var accessOk = (view.last_access || {}).result === 'OK'
-      && (view.last_access || {}).kind !== 'DENIED';
-    if (accessOk && accessAt !== null && now - accessAt < ACCESS_FLASH_MS
-      && live.door_state !== 'OPEN') {
-      return 'AT_DOOR';
+    var occupied = occ === 'OCCUPIED' || (view.stay && view.stay.guest_inside === true);
+    var inTransition = occ === 'DOOR_OPEN' || occ === 'ENTRY_VERIFY'
+      || occ === 'EXIT_VERIFY' || occ === 'OCCUPANCY_UNCERTAIN'
+      || occ === 'ACCESS_PENDING';
+
+    // 1) Puerta abierta durante un acceso o una salida: umbral con «?».
+    var activity = presencePresent || occupied || inTransition
+      || pendingKey || recentAccess || stateName === 'QR_OK';
+    if (doorOpen && activity) return 'THRESHOLD';
+
+    // 2) Puerta cerrada con presencia interior acreditada: dentro.
+    if (occupied) return 'INSIDE';
+    if (presencePresent && (occ === 'DOOR_OPEN' || occ === 'ENTRY_VERIFY'
+      || occ === 'EXIT_VERIFY' || occ === 'OCCUPANCY_UNCERTAIN')) {
+      return 'INSIDE';
     }
+
+    // 3) Acceso concedido sin puerta abierta: en el lector.
+    if (pendingKey || occ === 'ACCESS_PENDING' || recentAccess) return 'AT_DOOR';
     return 'NONE';
   }
 
@@ -326,7 +342,7 @@
     var doorOpen = sensorOpen || pulse;
 
     var pos = unassigned ? 'OUTSIDE' : monigotePosition(view, stateName, doorOpen);
-    var figure = figureFor(view, now, stateName);
+    var figure = figureFor(view, now, stateName, doorOpen);
     var lastAccessAt = ts((view.last_access || {}).occurred_at);
     var pendingFresh = (view.key_episode || {}).phase === 'pending'
       && (ts((view.key_episode || {}).occurred_at) === null
@@ -382,7 +398,9 @@
         kind: figure,
         // Posición nueva del monigote femenino (la usa la escena). `monigote.pos`
         // conserva la semántica del croquis para el resto de consumidores.
-        pos: figure === 'INSIDE' ? 'INSIDE' : (figure === 'AT_DOOR' ? 'AT_QR' : 'OUTSIDE'),
+        pos: figure === 'INSIDE' ? 'INSIDE'
+          : (figure === 'THRESHOLD' ? 'THRESHOLD' : (figure === 'AT_DOOR' ? 'AT_QR' : 'OUTSIDE')),
+        question: figure === 'THRESHOLD',
         opacity: unassigned ? 0 : (noDevices ? 0 : (stateName === 'FUERA_SERVICIO' ? 0.3 : 1)),
         visible: figure !== 'NONE' && !unassigned && !noDevices,
       },

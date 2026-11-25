@@ -2,12 +2,15 @@
  * monigote.js — figura del huésped en el plano (F149 / F178).
  *
  * F178 sustituye el peón gris con cara emoji por una **figura femenina de
- * caricatura** (melena, busto marcado, falda acampanada, piernas) construida
- * con geometría low-poly. Tres situaciones:
+ * caricatura elegante** (melena, cintura marcada, busto generoso, falda
+ * acampanada, piernas y tacones) construida con geometría low-poly. Cuatro
+ * situaciones:
  *
  *   - `AT_DOOR`: al leer un QR o una ficha con la habitación libre aparece
  *     delante del lector con un «pop» de escala y un balanceo de espera.
- *   - `INSIDE`: con la habitación ocupada camina hacia el centro y respira.
+ *   - `THRESHOLD`: con la puerta abierta espera ligeramente dentro del umbral,
+ *     con un interrogante flotante: el plano aún no sabe si entra o sale.
+ *   - `INSIDE`: con la habitación ocupada y la puerta cerrada está dentro.
  *   - `NONE`:   no se dibuja.
  *
  * `set(pos, face, opacity)` se conserva por compatibilidad con el modelo
@@ -23,12 +26,13 @@ const SHOES = 0x120e15;
 const BUST = 0x4a375f;
 
 /** Tamaño de la figura: se ve desde la vista general de la planta. */
-const FIGURE_SCALE = 1.55;
+const FIGURE_SCALE = 1.7;
 
 const OFFSETS = {
   OUTSIDE: 2.4,
   NEAR_QR: 1.4,
   AT_QR: 0.75,
+  THRESHOLD: -0.4,
   WAITING: 0.45,
   CROSSING: 0.15,
   EXITING: 0.45,
@@ -37,6 +41,27 @@ const OFFSETS = {
 
 function mat(color, extra) {
   return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.0 }, extra || {}));
+}
+
+/** Interrogante flotante dibujado en un canvas (sin recursos externos). */
+function questionTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  ctx.font = 'bold 96px system-ui, -apple-system, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 12;
+  ctx.strokeStyle = 'rgba(14, 10, 18, 0.9)';
+  ctx.strokeText('?', size / 2, size / 2 + 4);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('?', size / 2, size / 2 + 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
 }
 
 export function createMonigote(room) {
@@ -49,66 +74,104 @@ export function createMonigote(room) {
   const blouseMat = mat(BLOUSE, { emissive: 0x1c1327, emissiveIntensity: 0.5 });
   const hairMat = mat(HAIR, { roughness: 0.85 });
   const shoeMat = mat(SHOES, { roughness: 0.35 });
-
-  // ── Piernas ────────────────────────────────────────────────────────
-  const legGeo = new THREE.CylinderGeometry(0.045, 0.038, 0.42, 8);
-  [-0.075, 0.075].forEach((x) => {
-    const leg = new THREE.Mesh(legGeo, skinMat);
-    leg.position.set(x, 0.21, 0);
-    group.add(leg);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.16), shoeMat);
-    shoe.position.set(x, 0.025, 0.03);
-    group.add(shoe);
+  const bustMat = mat(BUST, { emissive: 0x1c1327, emissiveIntensity: 0.45 });
+  const questionMat = new THREE.SpriteMaterial({
+    map: questionTexture(), transparent: true, depthWrite: false, depthTest: false,
   });
 
-  // ── Falda acampanada ───────────────────────────────────────────────
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.31, 0.44, 14), skirtMat);
+  // ── Piernas y tacones ──────────────────────────────────────────────
+  const legGeo = new THREE.CylinderGeometry(0.043, 0.032, 0.5, 10);
+  [-0.085, 0.085].forEach((x) => {
+    const leg = new THREE.Mesh(legGeo, skinMat);
+    leg.position.set(x, 0.27, 0);
+    group.add(leg);
+    // Empeine y puntera.
+    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.05, 0.19), shoeMat);
+    toe.position.set(x, 0.03, 0.05);
+    group.add(toe);
+    // Tacón fino: la silueta se lee como zapato de mujer desde lejos.
+    const heel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.011, 0.075, 6), shoeMat);
+    heel.position.set(x, 0.038, -0.028);
+    group.add(heel);
+  });
+
+  // ── Caderas y falda acampanada ─────────────────────────────────────
+  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 10), skirtMat);
+  hips.position.y = 0.78;
+  hips.scale.set(1.0, 0.62, 0.82);
+  group.add(hips);
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.345, 0.42, 18, 1, true), skirtMat);
   skirt.position.y = 0.58;
   group.add(skirt);
+  const waistband = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.022, 8, 18), blouseMat);
+  waistband.position.y = 0.8;
+  waistband.rotation.x = Math.PI / 2;
+  group.add(waistband);
 
-  // ── Torso y busto ──────────────────────────────────────────────────
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.17, 0.44, 12), blouseMat);
-  torso.position.y = 0.98;
+  // ── Torso de reloj de arena y busto ────────────────────────────────
+  const profile = [
+    new THREE.Vector2(0.148, 0.78),
+    new THREE.Vector2(0.112, 0.88),
+    new THREE.Vector2(0.128, 0.96),
+    new THREE.Vector2(0.158, 1.06),
+    new THREE.Vector2(0.152, 1.14),
+    new THREE.Vector2(0.118, 1.22),
+    new THREE.Vector2(0.095, 1.27),
+  ];
+  const torso = new THREE.Mesh(new THREE.LatheGeometry(profile, 20), blouseMat);
   group.add(torso);
-  const bustGeo = new THREE.SphereGeometry(0.098, 12, 10);
-  const bustMat = mat(BUST, { emissive: 0x1c1327, emissiveIntensity: 0.45 });
-  [-0.072, 0.072].forEach((x) => {
+  const bustGeo = new THREE.SphereGeometry(0.118, 14, 12);
+  [-0.082, 0.082].forEach((x) => {
     const b = new THREE.Mesh(bustGeo, bustMat);
-    b.position.set(x, 1.05, 0.075);
-    b.scale.set(1, 0.92, 0.78);
+    b.position.set(x, 1.08, 0.088);
+    b.scale.set(1, 0.94, 0.82);
     group.add(b);
   });
 
   // ── Brazos ─────────────────────────────────────────────────────────
-  const armGeo = new THREE.CylinderGeometry(0.038, 0.032, 0.46, 8);
+  const armGeo = new THREE.CylinderGeometry(0.036, 0.029, 0.5, 8);
   const leftArm = new THREE.Mesh(armGeo, skinMat);
-  leftArm.position.set(-0.205, 1.0, 0);
-  leftArm.rotation.z = 0.22;
+  leftArm.position.set(-0.208, 1.02, 0);
+  leftArm.rotation.z = 0.16;
   group.add(leftArm);
   const rightArm = new THREE.Mesh(armGeo, skinMat);
-  rightArm.position.set(0.205, 1.0, 0);
-  rightArm.rotation.z = -0.22;
+  rightArm.position.set(0.208, 1.02, 0);
+  rightArm.rotation.z = -0.16;
   group.add(rightArm);
 
-  // ── Cabeza, melena y coleta ────────────────────────────────────────
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 12), skinMat);
-  head.position.y = 1.32;
+  // ── Cabeza, melena, flequillo y coleta ─────────────────────────────
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.128, 18, 14), skinMat);
+  head.position.y = 1.39;
   group.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), hairMat);
-  hair.position.set(0, 1.35, -0.03);
-  hair.scale.set(1.02, 0.95, 1.0);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.152, 18, 14), hairMat);
+  hair.position.set(0, 1.42, -0.035);
+  hair.scale.set(1.04, 0.98, 1.02);
   group.add(hair);
-  const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.1), hairMat);
-  fringe.position.set(0, 1.4, 0.1);
+  const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.065, 0.1), hairMat);
+  fringe.position.set(0, 1.47, 0.105);
   group.add(fringe);
-  const ponytail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.025, 0.3, 8), hairMat);
-  ponytail.position.set(0, 1.22, -0.16);
-  ponytail.rotation.x = 0.5;
+  [-0.13, 0.13].forEach((x) => {
+    const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.26, 8), hairMat);
+    strand.position.set(x, 1.3, -0.02);
+    strand.rotation.z = x > 0 ? -0.08 : 0.08;
+    group.add(strand);
+  });
+  const ponytail = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.026, 0.34, 8), hairMat);
+  ponytail.position.set(0, 1.27, -0.19);
+  ponytail.rotation.x = 0.55;
   group.add(ponytail);
+
+  // ── Interrogante del umbral ────────────────────────────────────────
+  const question = new THREE.Sprite(questionMat);
+  question.name = 'person-' + room.code + '-question';
+  question.position.set(0, 1.78, 0);
+  question.scale.set(0.42, 0.42, 0.42);
+  question.visible = false;
+  group.add(question);
 
   // Sombra de contacto.
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.24, 20),
+    new THREE.CircleGeometry(0.27, 22),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false })
   );
   shadow.rotation.x = -Math.PI / 2;
@@ -136,6 +199,14 @@ export function createMonigote(room) {
         doorOffset.x - doorOffset.nx * (depth * 0.55),
         0,
         doorOffset.z - doorOffset.nz * (depth * 0.55)
+      );
+    }
+    if (nextKind === 'THRESHOLD') {
+      const offset = OFFSETS.THRESHOLD;
+      return new THREE.Vector3(
+        doorOffset.x + doorOffset.nx * offset,
+        0,
+        doorOffset.z + doorOffset.nz * offset
       );
     }
     if (nextKind === 'AT_DOOR') {
@@ -178,9 +249,18 @@ export function createMonigote(room) {
       alive = true;
     }
 
-    // Balanceo de espera en el lector.
+    // Interrogante: flota sobre la cabeza mientras la puerta está abierta.
+    if (kind === 'THRESHOLD') {
+      question.position.y = 1.78 + Math.sin(t / 300) * 0.05;
+      alive = true;
+    }
+
+    // Balanceo de espera en el lector; respiración dentro.
     if (kind === 'AT_DOOR' && !walking) {
       group.rotation.y = Math.sin(t / 520) * 0.12;
+      alive = true;
+    } else if (kind === 'THRESHOLD') {
+      group.rotation.y = Math.sin(t / 900) * 0.05;
       alive = true;
     } else if (kind === 'INSIDE') {
       group.rotation.y = Math.sin(t / 900) * 0.06;
@@ -210,11 +290,14 @@ export function createMonigote(room) {
       m.transparent = opacity < 1;
       m.opacity = opacity;
     });
+    questionMat.opacity = opacity;
     shadow.material.opacity = 0.34 * opacity;
+    question.visible = visible && nextKind === 'THRESHOLD';
 
     if (nextKind === 'NONE') {
       kind = 'NONE';
       scaleTarget = 0;
+      question.visible = false;
       ensureLoop();
       return;
     }
@@ -236,7 +319,7 @@ export function createMonigote(room) {
     }
     kind = nextKind;
     scaleTarget = visible ? FIGURE_SCALE : 0;
-    if (kind === 'AT_DOOR' && !walking) group.position.copy(target);
+    if ((kind === 'AT_DOOR' || kind === 'THRESHOLD') && !walking) group.position.copy(target);
     ensureLoop();
   }
 
@@ -254,16 +337,19 @@ export function createMonigote(room) {
       m.transparent = opacity < 1;
       m.opacity = opacity;
     });
+    questionMat.opacity = opacity;
+    question.visible = false;
     scale = FIGURE_SCALE;
     scaleTarget = FIGURE_SCALE;
     group.scale.setScalar(FIGURE_SCALE);
-    kind = 'AT_DOOR';
+    kind = p === 'THRESHOLD' ? 'THRESHOLD' : 'AT_DOOR';
     ensureLoop();
   }
 
   function setVisible(value) {
     visible = value;
     group.visible = value;
+    if (!value) question.visible = false;
     if (value) ensureLoop();
   }
 

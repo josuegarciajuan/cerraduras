@@ -163,6 +163,47 @@ const inside = VV.derive(baseView({ occupancy: { state: 'OCCUPIED' } }), NOW);
 check(inside.figure.kind === 'INSIDE', 'ocupada → figura dentro');
 const free = VV.derive(baseView({ occupancy: { state: 'VACANT_CONFIRMED' } }), NOW);
 check(free.figure.kind === 'NONE', 'libre → sin figura');
+
+// ── Secuencia del umbral (F149.8) ────────────────────────────────────
+const openOccupied = VV.derive(baseView({
+  occupancy: { state: 'OCCUPIED' },
+  live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(openOccupied.figure.kind === 'THRESHOLD', 'puerta abierta con ocupación → umbral');
+check(openOccupied.figure.question === true, 'el umbral muestra el interrogante');
+check(openOccupied.figure.pos === 'THRESHOLD', 'la figura declara su posición de umbral');
+check(openOccupied.monigote.pos === 'WAITING', 'la semántica del croquis se conserva');
+
+const openExit = VV.derive(baseView({
+  occupancy: { state: 'EXIT_VERIFY' },
+  live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(openExit.figure.kind === 'THRESHOLD', 'puerta abierta desocupando → umbral');
+
+const openAccess = VV.derive(baseView({
+  occupancy: { state: 'ACCESS_PENDING' },
+  live: { door_state: 'OPEN', presence_state: 'ABSENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(openAccess.figure.kind === 'THRESHOLD', 'acceso con puerta abierta → umbral con «?»');
+
+const closedExitNoPresence = VV.derive(baseView({ occupancy: { state: 'EXIT_VERIFY' } }), NOW);
+check(closedExitNoPresence.figure.kind === 'NONE', 'puerta cerrada sin presencia → desaparece');
+
+const closedExitPresence = VV.derive(baseView({
+  occupancy: { state: 'EXIT_VERIFY' },
+  live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(closedExitPresence.figure.kind === 'INSIDE', 'puerta cerrada con presencia → dentro');
+
+const closedEntryVerify = VV.derive(baseView({
+  occupancy: { state: 'ENTRY_VERIFY' },
+  live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(closedEntryVerify.figure.kind === 'INSIDE', 'se entra, hay presencia y se cierra → dentro');
+
+const occupiedStable = VV.derive(baseView({ occupancy: { state: 'OCCUPIED' } }), NOW);
+check(occupiedStable.figure.kind === 'INSIDE', 'habitación ocupada → claramente dentro');
+check(occupiedStable.figure.question === false, 'la figura de dentro no lleva interrogante');
 check(VV.derive(baseView({ status: 'OUT_OF_SERVICE' }), NOW).monigote.opacity === 0.3, 'fuera de servicio atenúa el monigote');
 
 // ── Pestillo solo con acceso OK ──────────────────────────────────────

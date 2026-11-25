@@ -77,9 +77,16 @@ check(map[7].light.state === 'ON', 'luz encendida');
 
 // La vista resultante se dibuja con el mismo modelo.
 let visual = VV.derive(map[7], Date.parse('2026-11-25T10:04:00Z'));
-check(visual.figure.kind === 'INSIDE', 'la figura está dentro');
+// F149.8: con la puerta abierta el monigote queda en el umbral, con «?».
+check(visual.figure.kind === 'THRESHOLD', 'la figura espera en el umbral con la puerta abierta');
+check(visual.figure.question === true, 'el umbral lleva interrogante');
 check(visual.stateName === 'OCUPADA', 'estado OCUPADA');
 check(visual.light.on === true, 'la sala se pinta encendida');
+const closedView = JSON.parse(JSON.stringify(map[7]));
+closedView.live.door_state = 'CLOSED';
+closedView.live.presence_state = 'PRESENT';
+const closedVisual = VV.derive(closedView, Date.parse('2026-11-25T10:04:30Z'));
+check(closedVisual.figure.kind === 'INSIDE', 'al cerrar con presencia la figura está dentro');
 
 // Saltar en la línea de tiempo reconstruye desde cero.
 const atT1 = RV.viewAt([room()], events, '2026-11-25T10:01:10Z');
