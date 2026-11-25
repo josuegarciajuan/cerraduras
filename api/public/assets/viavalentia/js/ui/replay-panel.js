@@ -162,7 +162,7 @@ export function createReplayPanel(deps) {
         <span data-clock>--:--:--</span>
         <span class="vv-replay-bar__speedlabel" data-speedlabel>x8</span>
       </div>
-      <button type="button" class="vv-btn vv-btn--icon" data-toggle aria-label="Pausar">❚❚</button>
+      <button type="button" class="vv-btn vv-btn--icon" data-toggle aria-label="Pausar">‖</button>
       <div class="vv-replay-speeds vv-replay-speeds--bar" role="group" aria-label="Velocidad">
         ${SPEEDS.map((s) => `<button type="button" class="vv-replay-speed${s === currentSpeed ? ' is-active' : ''}" data-speed="${s}">x${s}</button>`).join('')}
       </div>
@@ -282,7 +282,7 @@ export function createReplayPanel(deps) {
     const btn = barEl.querySelector('[data-toggle]');
     if (!btn) return;
     const playing = engine.playing();
-    btn.textContent = playing ? '❚❚' : '▶';
+    btn.textContent = playing ? '‖' : '▶';
     btn.setAttribute('aria-label', playing ? 'Pausar' : 'Reproducir');
   }
 
