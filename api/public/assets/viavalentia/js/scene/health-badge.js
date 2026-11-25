@@ -62,13 +62,15 @@ export function createHealthBadge(room, options) {
   let health = { down: [], batteryLow: [], hasDown: false, hasBatteryLow: false };
 
   function render() {
-    const show = health.hasDown || health.hasBatteryLow;
-    el.hidden = !show;
-    if (!show) return;
     const cloud = el.querySelector('.vv-health-badge__cloud');
     const battery = el.querySelector('.vv-health-badge__battery');
-    cloud.hidden = !health.hasDown;
-    battery.hidden = !health.hasBatteryLow;
+    const show = health.hasDown || health.hasBatteryLow;
+    el.hidden = !show;
+    // Con el contenedor oculto hay que ocultar también sus hijos: el marcado
+    // inicial trae «☁?» y quedaba visible en los huecos sin habitación.
+    cloud.hidden = !show || !health.hasDown;
+    battery.hidden = !show || !health.hasBatteryLow;
+    if (!show) return;
     cloud.title = health.hasDown ? `${health.down.length} dispositivo(s) caído(s)` : '';
     if (health.hasBatteryLow) {
       const worst = health.batteryLow.reduce((acc, b) => (b.pct < acc.pct ? b : acc), health.batteryLow[0]);

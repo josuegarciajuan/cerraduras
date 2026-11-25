@@ -19,7 +19,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=22
+TOTAL_PHASES=23
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1268,6 +1268,35 @@ phase22() {
   done
 }
 
+phase23() {
+  title "FASE 23 — Correcciones de uso: nube, aristas y monigote (F149.7)"
+
+  # Hueco sin habitación: sin nube de sensores caídos.
+  grep_pass "el hueco sin asignar no calcula salud de dispositivos" 'health = unassigned' "$VV_JS/model/room-visual.js"
+  grep_pass "la nube respeta el atributo hidden" '\.vv-health-badge\[hidden\]' "$VV_ASSETS/viavalentia.css"
+  grep_pass "la nube oculta también el «☁?»" 'cloud.hidden' "$VV_JS/scene/health-badge.js"
+
+  # Aristas rojas solo en momentos clave (ventana de 3,5 s).
+  grep_pass "las aristas tienen ventana temporal" 'PRESENCE_EDGE_FLASH_MS' "$VV_JS/scene/room-lantern.js"
+  grep_pass "la apertura de puerta dispara la ventana" 'if \(doorOpenNow && !lastDoorOpen\)' "$VV_JS/scene/room-lantern.js"
+  grep_pass "al vencer la ventana las aristas se apagan" 'now >= edgesUntil' "$VV_JS/scene/room-lantern.js"
+
+  # Monigote femenino más grande y con prendas oscuras.
+  grep_pass "el monigote declara su escala" 'FIGURE_SCALE' "$VV_JS/scene/monigote.js"
+  grep_pass "el monigote usa prendas oscuras" '0x3a2b4d' "$VV_JS/scene/monigote.js"
+  grep_pass "la sombra de contacto refuerza la figura" '0.34 \* opacity' "$VV_JS/scene/monigote.js"
+
+  unit_node room-visual.test.js
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.7' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.7"
+    fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1276,7 +1305,7 @@ run_phase() {
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
-    20) phase20 ;; 21) phase21 ;; 22) phase22 ;;
+    20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }

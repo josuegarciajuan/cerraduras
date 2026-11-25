@@ -356,6 +356,35 @@ pueden divergir. Sin migración, sin endpoints, sin Tuya y sin pollers.
 
 ---
 
+## F149.7 — Nube en huecos vacíos, aristas puntuales y monigote visible
+
+Tres correcciones de lectura del plano:
+
+- **Hueco sin habitación**: ya no aparece la nube `☁?` de «sensores caídos».
+  `room-visual.js` devuelve una salud vacía cuando el hueco es `unassigned` y,
+  además, la nube oculta también el `☁?` de su marcado inicial. La regla CSS
+  `.vv-health-badge[hidden] { display: none; }` evita que el
+  `display: inline-flex` del contenedor pise el atributo `hidden`.
+- **Aristas rojas solo en momentos clave**: se encienden al abrirse la puerta y
+  cuando la presencia aparece con la puerta abierta (o en los 3,5 s siguientes),
+  con fundido de salida y apagado aunque la sala siga `OCCUPIED`. Una ocupación
+  `UNCERTAIN` mantiene su parpadeo de alerta. La ventana vive en
+  `scene/room-lantern.js` (`PRESENCE_EDGE_FLASH_MS`).
+- **Monigote femenino**: prendas oscuras (blusa berenjena, falda granate, pelo
+  casi negro) con una pizca de emisión para que no se pierda sobre el marfil, y
+  escala `FIGURE_SCALE` (1,55). La sombra de contacto sube para asentarlo.
+
+Comprobación:
+
+```bash
+node api/tests/Unit/room-visual.test.js
+bash api/bin/verify-f149.sh --only=23   # greps + unit room-visual
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
+---
+
 ## F178 — Efectos por habitación y modo «Reproducir»
 
 ### Qué se ve en cada habitación
