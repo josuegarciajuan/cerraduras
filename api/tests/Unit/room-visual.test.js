@@ -173,7 +173,7 @@ const deniedLatch = VV.derive(baseView({
 check(deniedLatch.door.latch === false, 'un acceso denegado no enciende el pestillo');
 
 // ── Hueco sin habitación ─────────────────────────────────────────────
-const unassigned = VV.derive({ unassigned: true }, NOW);
+const unassigned = VV.derive({ unassigned: true }, NOW, { unassigned: true });
 check(unassigned.slotType === 'UNASSIGNED', 'hueco sin asignar marcado');
 check(unassigned.light.installed === false && unassigned.figure.visible === false, 'sin figura ni luz');
 check(unassigned.monigote.visible === false, 'sin monigote por defecto');

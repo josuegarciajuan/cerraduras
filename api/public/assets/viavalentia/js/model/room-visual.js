@@ -314,7 +314,9 @@
     view = view || {};
     var live = view.live || {};
     var light = view.light || {};
-    var unassigned = opts.unassigned === true || view.unassigned === true;
+    // `unassigned` es una condición del cliente (hueco sin asignación), no un
+    // campo del servidor: solo se activa cuando quien deriva lo pide.
+    var unassigned = opts.unassigned === true;
     var noDevices = !unassigned && view.device_state === 'NO_DEVICES';
     var stateName = stateNameFor(view);
 

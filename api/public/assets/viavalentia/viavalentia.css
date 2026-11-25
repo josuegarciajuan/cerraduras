@@ -1140,8 +1140,7 @@ body { -webkit-font-smoothing: antialiased; }
   position: relative;
   padding: 1px 7px;
   font-size: 12px;
-  background: rgba(255, 253, 249, 0.72);
-  backdrop-filter: blur(2px);
+  background: rgba(255, 253, 249, 0.88);
   box-shadow: 0 1px 3px rgba(60, 50, 35, 0.22);
   transition: opacity 160ms ease, background 160ms ease, box-shadow 120ms ease;
 }

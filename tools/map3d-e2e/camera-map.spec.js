@@ -50,7 +50,7 @@ for (const floor of [2, 3, 4]) {
       expect(c.channelNumber).toBeGreaterThan(0);
     });
     const visible = await page.evaluate(() => [...document.querySelectorAll('.vv-label--camera')]
-      .filter((e) => getComputedStyle(e).display !== 'none')
+      .filter((e) => e.getClientRects().length > 0)
       .map((e) => e.textContent).sort());
     expect(visible).toEqual(EXPECTED[floor]);
   });
