@@ -79,7 +79,7 @@ final class ZigbeePackTransferRepository
         $stmt = $this->pdo->prepare(
             "SELECT * FROM zigbee_pack_transfers
               WHERE status = 'IN_PROGRESS'
-                 OR (status = 'PARTIAL' AND (close_requested = 0 OR window_closed = 0))
+                 OR (status = 'PARTIAL' AND window_closed = 0)
               ORDER BY id ASC LIMIT " . max(1, min(50, $limit))
         );
         $stmt->execute();
