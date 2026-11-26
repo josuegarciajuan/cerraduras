@@ -105,7 +105,8 @@ final class ZigbeePackTransferRepository
                JOIN zigbee_pack_transfers tr ON tr.id = t.transfer_id
               WHERE t.status IN ('ADOPTED','SKIPPED')
                 AND t.source_cleanup_state IN ('PENDING','DEFERRED','UNCONFIRMED')
-                AND t.source_cleanup_attempts < 5
+                AND (t.source_cleanup_attempts < 5
+                     OR (t.source_cleanup_state = 'DEFERRED' AND t.source_cleanup_attempts < 7))
                 AND t.updated_at < (NOW(3) - INTERVAL 30 SECOND)
               ORDER BY t.id ASC LIMIT " . max(1, min(500, $limit))
         );

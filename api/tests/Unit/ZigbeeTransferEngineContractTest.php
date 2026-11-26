@@ -159,5 +159,8 @@ $svc = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransfer
 check('origen caído: tope y SKIPPED', str_contains($svc, "if (\$attempts >= self::MAX_CLEANUP_ATTEMPTS) {")
     && str_contains($svc, 'antena de origen sin conexión; retirada en Zigbee2MQTT pendiente'));
 
+$repo = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferRepository.php');
+check('DEFERRED recibe un pase extra tras el tope (origen caído)', str_contains($repo, "source_cleanup_state = 'DEFERRED' AND t.source_cleanup_attempts < 7"));
+
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
