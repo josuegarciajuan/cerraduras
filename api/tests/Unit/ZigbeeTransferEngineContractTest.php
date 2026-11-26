@@ -162,5 +162,11 @@ check('origen caído: tope y SKIPPED', str_contains($svc, "if (\$attempts >= sel
 $repo = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferRepository.php');
 check('DEFERRED recibe un pase extra tras el tope (origen caído)', str_contains($repo, "source_cleanup_state = 'DEFERRED' AND t.source_cleanup_attempts < 7"));
 
+// F153.5: un PARTIAL con la ventana ya cerrada no se reprocesa en bucle
+// (cada pasada reenviaba permit_join=0 y anulaba ventanas abiertas a mano).
+$repo2 = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferRepository.php');
+check('PARTIAL con ventana cerrada no es activo', str_contains($repo2, "status = 'PARTIAL' AND window_closed = 0")
+    && !str_contains($repo2, "close_requested = 0 OR window_closed = 0"));
+
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);
