@@ -154,5 +154,10 @@ check('umbral de latido configurable', str_contains($policy, 'ZIGBEE_ANTENNA_HEA
 check('compatibilidad sin latido', str_contains($policy, '$legacyStaleSeconds'));
 check('el tráfico no decide la salud', str_contains($policy, 'traffic_age_seconds'));
 
+// F153.4: un origen caído no bloquea el cierre indefinidamente.
+$svc = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferService.php');
+check('origen caído: tope y SKIPPED', str_contains($svc, "if (\$attempts >= self::MAX_CLEANUP_ATTEMPTS) {")
+    && str_contains($svc, 'antena de origen sin conexión; retirada en Zigbee2MQTT pendiente'));
+
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

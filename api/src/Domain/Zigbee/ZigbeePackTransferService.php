@@ -1521,6 +1521,31 @@ final class ZigbeePackTransferService
 
         $connectivity = $this->connectivity->forAntenna($source);
         if (!(bool) ($connectivity['online'] ?? false)) {
+            // F153.4: un origen caído no puede bloquear el cierre para siempre.
+            // Tras el tope se abandona la retirada remota (queda anotado) y se
+            // sacan los dispositivos del mapa local del origen; el cambio de
+            // antena se cierra y la limpieza en Z2M se hará al reconectarlo.
+            if ($attempts >= self::MAX_CLEANUP_ATTEMPTS) {
+                $oldFriendly = trim((string) ($row['source_friendly'] ?? ''));
+                $ieee = strtolower((string) ($row['ieee'] ?? ''));
+                if ($oldFriendly !== '' && $ieee !== '') {
+                    try {
+                        DeviceMapFile::removeMany($this->mapPath($source), [
+                            ZigbeeAntennaNaming::topic($oldFriendly, $source->topicPrefix) => $ieee,
+                        ]);
+                        $this->restartSpool($source);
+                    } catch (Throwable) {
+                        // Limpieza local best-effort.
+                    }
+                }
+                return [
+                    'state' => 'SKIPPED',
+                    'error' => 'antena de origen sin conexión; retirada en Zigbee2MQTT pendiente',
+                    'changed' => $previous !== 'SKIPPED',
+                    'message' => 'antena anterior sin conexión: desvinculado del mapa local; '
+                        . 'la retirada en su Zigbee2MQTT queda pendiente de reconexión',
+                ];
+            }
             return [
                 'state' => 'DEFERRED',
                 'error' => mb_substr((string) ($connectivity['detail'] ?? 'antena de origen no conectada'), 0, 255),
