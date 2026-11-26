@@ -1704,7 +1704,7 @@ function maybeReloadDashboardForSession(res) {
 
 async function fetchRooms() {
   try {
-    const res = await fetch('/api/v1/rooms', { credentials: 'same-origin' });
+    const res = await fetch('/api/v1/rooms?limit=200', { credentials: 'same-origin' });
     if (maybeReloadDashboardForSession(res)) return;
     if (!res.ok) return;
     const roomsPayload = await res.json();
@@ -1957,7 +1957,7 @@ async function confirmAssignPack() {
   // ── Check if another room already has this pack ──
   if (!confirmMove && modalPackId > 0) {
     try {
-      const roomsRes = await fetch('/api/v1/rooms', { credentials: 'same-origin' });
+      const roomsRes = await fetch('/api/v1/rooms?limit=200', { credentials: 'same-origin' });
       const roomsPayload = await roomsRes.json();
       const rooms = roomsPayload.items || [];
       const otherRoom = rooms.find(r => r.id !== roomId && r.pack_id === modalPackId);
