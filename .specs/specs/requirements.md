@@ -15684,3 +15684,34 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   como inalcanzable usa parámetros distintos para cada columna y se ejecuta
   después de guardar `light_last_result`/`light_off_at`, de modo que un fallo de
   esa marca no pierde el resultado del intento anterior.
+
+
+---
+
+## Fase 181 — Dos radares equivalentes por sala STANDARD
+
+> Nota de numeración: la sección F180 usó RF-666…RF-670 en el documento; esta
+> fase usa identificadores de trabajo TSK-F181 sin renumerar el histórico.
+
+- **RF-F181-01.** Una sala `STANDARD` puede tener **dos** radares de presencia
+  equivalentes en su pack. El límite es dos; un tercero se rechaza.
+- **RF-F181-02.** Cada radar se evalúa con **su** estado: alcance, autoridad
+  DP9, consistencia DP1/DP9 y episodio son del dispositivo, no de la sala.
+- **RF-F181-03.** La decisión de sala se **fusiona**: basta un `PRESENT` para
+  ocupar; hacen falta los dos `ABSENT` fiables para vaciar; si uno está caído o
+  sin datos, la sala queda en `UNKNOWN` (ni ocupa ni vacía, luz protegida).
+- **RF-F181-04.** Con un solo radar el resultado es **idéntico** al actual.
+- **RF-F181-05.** El estado por radar vive en `iot_sessions.presence_devices_json`;
+  los campos escalares siguen siendo la vista fusionada.
+- **RF-F181-06.** La evidencia DP1/DP9 se consulta por dispositivo: dos radares
+  con el mismo marcador no se mezclan.
+- **RF-F181-07.** `radar.devices[]` y `radar.fusion` viajan de forma aditiva en
+  `/radar/live`, `/radar/scope` y el bloque `radar` de `/live`.
+- **RF-F181-08.** Radar Studio permite seleccionar el radar (`device_id`) y
+  calibra cada uno por separado. Sin `device_id` se usa el primero.
+- **RF-F181-09.** El estado efímero del Radar Studio se guarda por sala y
+  dispositivo (`room-<id>-dev-<device>.json`).
+- **RF-F181-10.** `RADAR_MULTI_ENABLED=false` restaura el comportamiento de un
+  solo radar (rollback).
+- **RF-F181-11.** Ámbito: solo `STANDARD`. Almacén y timbrado no cambian.
+- **RF-F181-12.** Sin Tuya, sin pollers nuevos y sin migración destructiva.

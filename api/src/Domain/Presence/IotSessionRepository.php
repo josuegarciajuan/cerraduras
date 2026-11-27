@@ -25,7 +25,7 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
          presence_pending_state, presence_pending_since, presence_pending_due_at,
          presence_pending_marker, presence_pending_config_key, presence_outcome_json,
          presence_episode_marker, presence_episode_session,
-         presence_episode_started_at, presence_episode_distance_marker, light_off_at,
+         presence_episode_started_at, presence_episode_distance_marker, presence_devices_json, light_off_at,
          occupancy_state, occupancy_json, entry_deadline_at, vacancy_deadline_at,
          light_desired, light_last_result, radar_health, uncertain_since,
          last_presence_marker, last_activity_at, access_pending_until, last_access_at';
@@ -57,14 +57,14 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
                  presence_pending_state, presence_pending_since, presence_pending_due_at,
                  presence_pending_marker, presence_pending_config_key, presence_outcome_json,
                  presence_episode_marker, presence_episode_session,
-                 presence_episode_started_at, presence_episode_distance_marker, light_off_at,
+                 presence_episode_started_at, presence_episode_distance_marker, presence_devices_json, light_off_at,
                  occupancy_state, occupancy_json, entry_deadline_at, vacancy_deadline_at,
                  light_desired, light_last_result, radar_health, uncertain_since)
              VALUES
                 (:room, :stay, :door, :pres, :open, :close, :abs, :exit,
                  :ldea, :lpea, :ldv, :lpv,
                  :ppst, :ppsi, :ppdu, :ppmk, :ppck, :pout,
-                 :pemk, :pesn, :pest, :pedm, :loa,
+                 :pemk, :pesn, :pest, :pedm, :pdev, :loa,
                  :ost, :ojson, :edue, :vdue, :ldes, :llres, :rhealth, :usince)
              ON DUPLICATE KEY UPDATE
                 stay_id                = VALUES(stay_id),
@@ -88,6 +88,7 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
                 presence_episode_session         = VALUES(presence_episode_session),
                 presence_episode_started_at      = VALUES(presence_episode_started_at),
                 presence_episode_distance_marker = VALUES(presence_episode_distance_marker),
+                presence_devices_json                = VALUES(presence_devices_json),
                 light_off_at                         = VALUES(light_off_at),
                 occupancy_state                      = VALUES(occupancy_state),
                 occupancy_json                       = VALUES(occupancy_json),
@@ -120,6 +121,7 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ':pesn'  => $session->presenceEpisodeSession,
             ':pest'  => $session->presenceEpisodeStartedAt,
             ':pedm'  => $session->presenceEpisodeDistanceMarker,
+            ':pdev'  => $this->encodeOutcome($session->presenceDevices),
             ':loa'   => $session->lightOffAt,
             ':ost'   => $session->occupancyState,
             ':ojson' => $this->encodeOutcome($session->occupancyData),
@@ -203,6 +205,7 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
                 presence_episode_session         = :pesn,
                 presence_episode_started_at      = :pest,
                 presence_episode_distance_marker = :pedm,
+                presence_devices_json            = :pdev,
                 light_off_at                     = :loa,
                 occupancy_state                  = :ost,
                 occupancy_json                   = :ojson,
@@ -241,6 +244,7 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ':pesn'  => $session->presenceEpisodeSession,
             ':pest'  => $session->presenceEpisodeStartedAt,
             ':pedm'  => $session->presenceEpisodeDistanceMarker,
+            ':pdev'  => $this->encodeOutcome($session->presenceDevices),
             ':loa'   => $session->lightOffAt,
             ':ost'   => $session->occupancyState,
             ':ojson' => $this->encodeOutcome($session->occupancyData),
@@ -322,7 +326,8 @@ final class IotSessionRepository implements IotSessionRepositoryInterface
             ($row['last_presence_marker'] ?? null) === null ? null : (string) $row['last_presence_marker'],
             ($row['last_activity_at'] ?? null) === null ? null : (string) $row['last_activity_at'],
             ($row['access_pending_until'] ?? null) === null ? null : (string) $row['access_pending_until'],
-            ($row['last_access_at'] ?? null) === null ? null : (string) $row['last_access_at']
+            ($row['last_access_at'] ?? null) === null ? null : (string) $row['last_access_at'],
+            $this->decodeOutcome($row['presence_devices_json'] ?? null)
         );
     }
 

@@ -55,6 +55,22 @@
     if (!sel.value && sel.options.length) sel.value = sel.options[0].value;
     return parseInt(sel.value, 10) || 0;
   }
+  // F181: radar seleccionado dentro de la sala. 0 = el primero (comportamiento
+  // anterior); la UI solo muestra el selector cuando hay dos radares.
+  function deviceId() {
+    var sel = $('radarSel');
+    return sel ? (parseInt(sel.value, 10) || 0) : 0;
+  }
+  function deviceQuery() {
+    var id = deviceId();
+    return id > 0 ? '&device_id=' + id : '';
+  }
+  function withDevice(body) {
+    var out = Object.assign({}, body || {});
+    var id = deviceId();
+    if (id > 0) out.device_id = id;
+    return out;
+  }
   function operator() { return (($('operator') && $('operator').value) || '').trim(); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -147,14 +163,40 @@
     return payload;
   }
 
+  // F181: selector de radar. Solo aparece cuando la sala tiene dos sensores.
+  function applyRadarRoster(payload) {
+    var wrap = $('radarWrap');
+    var sel = $('radarSel');
+    if (!wrap || !sel || !payload) return;
+    var list = Array.isArray(payload.radars) ? payload.radars : [];
+    if (list.length < 2) {
+      wrap.classList.remove('visible');
+      sel.innerHTML = '';
+      return;
+    }
+    var current = deviceId();
+    var found = list.some(function (r) { return Number(r.device_id) === current; });
+    if (!current || !found) current = Number(payload.selected_device_id || list[0].device_id);
+    sel.innerHTML = '';
+    list.forEach(function (r) {
+      var o = document.createElement('option');
+      o.value = String(r.device_id);
+      o.textContent = (r.label || ('Radar ' + r.device_id)) + (r.calibrated ? ' · calibrado' : '');
+      sel.appendChild(o);
+    });
+    sel.value = String(current);
+    wrap.classList.add('visible');
+  }
+
   async function fetchLive() {
     if (!roomId() || S.liveBusy || S.tab !== 'radar') return;
     S.liveBusy = true;
     var seq = ++S.liveSeq;
     try {
-      var data = await api(API + '/live?room_id=' + roomId(), { cache: 'no-store' });
+      var data = await api(API + '/live?room_id=' + roomId() + deviceQuery(), { cache: 'no-store' });
       if (seq !== S.liveSeq) return;
       S.live = data;
+      applyRadarRoster(data);
       renderLive();
     } catch (e) {
       // Se conserva el último estado; el tick local lo marca stale.
@@ -176,9 +218,10 @@
     S.scopeBusy = true;
     var seq = ++S.scopeSeq;
     try {
-      var data = await api(API + '/scope?room_id=' + roomId() + '&window=60', { cache: 'no-store' });
+      var data = await api(API + '/scope?room_id=' + roomId() + '&window=60' + deviceQuery(), { cache: 'no-store' });
       if (seq !== S.scopeSeq) return;
       S.scope = data;
+      applyRadarRoster(data);
       if (!S.live) {
         S.live = liveFromScope(data);
         renderLive();
@@ -199,7 +242,7 @@
       var data = await api(API + '/wizard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room_id: Number(roomId()), action: 'evaluate' }),
+        body: JSON.stringify(withDevice({ room_id: Number(roomId()), action: 'evaluate' })),
       });
       if (seq !== S.wizardSeq) return;
       applyWizardData(data);
@@ -231,12 +274,13 @@
       return;
     }
     try {
-      S.liveSource = new EventSource(API + '/event-stream?room_id=' + roomId());
+      S.liveSource = new EventSource(API + '/event-stream?room_id=' + roomId() + deviceQuery());
       S.liveSource.addEventListener('live', function (ev) {
         try {
           var data = JSON.parse(ev.data);
           if (data && data.ok !== false && S.tab === 'radar') {
             S.live = data;
+            applyRadarRoster(data);
             renderLive();
           }
         } catch (e) { /* ignore */ }
@@ -607,7 +651,7 @@
       var data = await api(API + '/reapply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room_id: roomId() })
+        body: JSON.stringify(withDevice({ room_id: roomId() }))
       });
       if (data.calibration) {
         S.live = Object.assign({}, S.live || {}, { calibration: data.calibration });
@@ -632,7 +676,7 @@
     if (!roomId()) return;
     if (out) out.textContent = 'Consultando el estado directo al radar…';
     try {
-      var data = await api(API + '/direct?room_id=' + roomId(), { cache: 'no-store' });
+      var data = await api(API + '/direct?room_id=' + roomId() + deviceQuery(), { cache: 'no-store' });
       var d = data.direct || {};
       if (!d.ok) {
         if (out) out.textContent = 'Lectura directa: ' + (d.error || 'sin datos');
@@ -981,7 +1025,7 @@
   }
 
   async function postWizard(action, extra) {
-    var body = Object.assign({ room_id: roomId(), action: action, operator: operator() }, extra || {});
+    var body = withDevice(Object.assign({ room_id: roomId(), action: action, operator: operator() }, extra || {}));
     return await api(API + '/wizard', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1098,7 +1142,7 @@
       var data = await api(API + '/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ room_id: roomId(), settings: settings })
+        body: JSON.stringify(withDevice({ room_id: roomId(), settings: settings }))
       });
       S.scope = data.scope;
       S.preview = null;
@@ -1151,7 +1195,7 @@
     if (S.busy) return null;
     setBusy(true, 'Ejecutando…');
     try {
-      var body = Object.assign({ room_id: roomId(), action: action, operator: operator() }, extra || {});
+      var body = withDevice(Object.assign({ room_id: roomId(), action: action, operator: operator() }, extra || {}));
       var data = await api(API + '/autotune', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1402,6 +1446,18 @@
         var directOut = $('calibrationDirect');
         if (directOut) directOut.textContent = '';
         if (S.motionTimer) { clearInterval(S.motionTimer); S.motionTimer = null; }
+        if (S.tab === 'radar') { stopPolling(); startPolling(); }
+      });
+    }
+    var radarSel = $('radarSel');
+    if (radarSel) {
+      radarSel.addEventListener('change', function () {
+        // Cambiar de radar no cancela la calibración del otro: su estado vive
+        // en un fichero propio. Solo se recarga la vista del seleccionado.
+        S.scope = null; S.live = null; S.wizard = null; S.steps = [];
+        S.preview = null; S.recommendation = null; S.active = null;
+        var directOut = $('calibrationDirect');
+        if (directOut) directOut.textContent = '';
         if (S.tab === 'radar') { stopPolling(); startPolling(); }
       });
     }

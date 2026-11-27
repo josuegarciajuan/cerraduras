@@ -12691,3 +12691,24 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [x] TSK-F180-05: `exit-scan` sin `:now` duplicado y resultado del apagado antes de marcar el switch. → RF-670
 - [x] TSK-F180-06: replay con el corpus real de HOTEL1 (`tests/fixtures/f180-hotel1-frames.tsv`). → RF-669
 - [x] TSK-F180-07: ampliaciones de `StandardOccupancyPolicyTest`, `StandardOccupancyEngineTest` y `StandardOccupancyV2Test` + BLOCK 115. → RF-666…RF-670
+
+
+---
+
+## TSK-F181 — Tareas
+
+- **TSK-F181-01.** `RoomRadarResolver` (fuente única, máximo 2, sin staging).
+- **TSK-F181-02.** `RoomRadarFusion` (tabla de fusión, pura).
+- **TSK-F181-03.** `RadarAssessmentProvider` fusiona y publica `devices[]`.
+- **TSK-F181-04.** `SensorContextBuilder` usa el resolver (`presence_all`).
+- **TSK-F181-05.** `radar-provision.php`: segundo radar sin flag, máximo 2,
+  `--label`.
+- **TSK-F181-06.** Migración `0171` + `IotSessionRepository`/`IotSession`.
+- **TSK-F181-07.** `IotSessionService`: `applyMultiRadarGate`, episodio por
+  radar, evidencia DP1/DP9 por dispositivo.
+- **TSK-F181-08.** `ZigbeeMqttEventProcessor`: `device_id` en el evento.
+- **TSK-F181-09.** `RadarLiveService`: payload por dispositivo, roster y fusión.
+- **TSK-F181-10.** `RadarStudioController` + `RadarStudioStore`: `device_id` y
+  ficheros por dispositivo.
+- **TSK-F181-11.** Frontend: `#radarSel`, `device_id` en todas las llamadas.
+- **TSK-F181-12.** Tests y BLOCK 116; `AGENTS.md` y `docs/ops-radar-modelos.md`.

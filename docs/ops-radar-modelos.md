@@ -270,3 +270,51 @@ RADAR_DISTANCE_CONSISTENCY_MODE=shadow   # deja de gobernar la consistencia
 La barrera de alcance se desactiva fijando `maximum_range` en el valor real de
 la estancia (o retirando el radar de la sala). No hay migración ni Borrado de
 datos.
+
+
+---
+
+## Dos radares por habitación (F181)
+
+Una sala `STANDARD` puede tener dos radares **equivalentes** en su pack.
+
+### Alta
+
+```bash
+php api/bin/radar-provision.php --room=HOTEL1 --ieee=0x... --label="Radar 1" --apply
+php api/bin/radar-provision.php --room=HOTEL1 --ieee=0x... --label="Radar 2" --apply
+```
+
+El límite es dos. Un radar en banco (`--staging`) no cuenta para la ocupación.
+
+### Regla de decisión
+
+- Basta un radar en `PRESENT` para considerar la sala ocupada.
+- Hacen falta los **dos** en `ABSENT` fiable para vaciarla.
+- Si uno está caído o sin datos, la sala queda en `UNKNOWN`: no se vacía y la
+  luz sigue protegida. El panel y `health/deep` muestran cuál falla.
+
+### Calibración (Radar Studio)
+
+En `/sensores` → Radar Studio aparece un selector **Radar** cuando la sala tiene
+dos. Cada radar se calibra por separado: el asistente guiado, el perfil, el
+autoajuste y la reentrada trabajan sobre el seleccionado, y su estado vive en
+`api/run/radar-studio/room-<sala>-dev-<dispositivo>.json`. Cambiar de pestaña no
+cancela la calibración del otro.
+
+### Diagnóstico
+
+`/dashboard-api/sensores/v2/radar/live?room_id=N&device_id=M` devuelve `radars[]`
+(señal y salud de cada uno) y `fusion` (decisión de la sala). Sin `device_id` se
+usa el primero.
+
+### Rollback
+
+```bash
+RADAR_MULTI_ENABLED=false
+```
+
+### Límites
+
+Solo habitaciones `STANDARD`. Almacén y timbrado siguen con un único radar. Sin
+Tuya y sin pollers nuevos.

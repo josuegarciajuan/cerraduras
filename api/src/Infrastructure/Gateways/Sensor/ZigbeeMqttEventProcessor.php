@@ -339,6 +339,10 @@ final class ZigbeeMqttEventProcessor
             'meta' => $meta,
             'material' => $material,
             'radar' => $radarArray,
+            // F181: identidad del radar que publica. Con dos radares en la
+            // misma sala, el motor guarda el estado de cada uno por separado.
+            'device_id' => $device->id,
+            'device_external_id' => $externalId,
         ];
 
         $result = $this->iotSessions->processEvent($event, $correlationId);

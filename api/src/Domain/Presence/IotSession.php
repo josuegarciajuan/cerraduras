@@ -74,6 +74,10 @@ final class IotSession
     // F137: instante UTC del apagado diferido de luz (NULL = sin plazo).
     public ?string $lightOffAt = null;
 
+    // F181: estado y última evaluación por radar (mapa device_id → bloque).
+    /** @var array<int,array<string,mixed>>|null */
+    public ?array $presenceDevices = null;
+
     // F138: motor único de ocupación STANDARD.
     public ?string $occupancyState = null;
     /** @var array<string,mixed>|null */
@@ -122,7 +126,8 @@ final class IotSession
         ?string $lastPresenceMarker = null,
         ?string $lastActivityAt = null,
         ?string $accessPendingUntil = null,
-        ?string $lastAccessAt = null
+        ?string $lastAccessAt = null,
+        ?array $presenceDevices = null
     ) {
         $this->id                  = $id;
         $this->roomId              = $roomId;
@@ -161,6 +166,7 @@ final class IotSession
         $this->lastActivityAt = $lastActivityAt;
         $this->accessPendingUntil = $accessPendingUntil;
         $this->lastAccessAt = $lastAccessAt;
+        $this->presenceDevices = $presenceDevices;
     }
 
     /** @return array<string,mixed> */
@@ -199,6 +205,7 @@ final class IotSession
             'last_activity_at' => $this->lastActivityAt,
             'access_pending_until' => $this->accessPendingUntil,
             'last_access_at' => $this->lastAccessAt,
+            'presence_devices' => $this->presenceDevices,
         ];
     }
 }

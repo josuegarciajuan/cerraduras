@@ -6,6 +6,8 @@ namespace App\Domain\Presence;
 use App\Domain\Devices\SwitchService;
 use App\Domain\Locks\AccessEvent;
 use App\Domain\Locks\AccessEventRepositoryInterface;
+use App\Domain\Radar\RadarDeviceState;
+use App\Domain\Radar\RoomRadarFusion;
 use App\Domain\Rooms\Room;
 use App\Domain\Rooms\RoomRepositoryInterface;
 use App\Domain\Rooms\RoomType;
@@ -205,7 +207,44 @@ final class IotSessionService
                     // salas especiales, así que un radar que detecta más allá de
                     // `maximum_range` seguía acreditando presencia en cualquier
                     // habitación STANDARD.
-                    $event = $this->applyStandardRangeGate($event, $session, $room, $roomType, $now, $evtUtc, $radarMode);
+                    // F181: con dos radares cada trama se evalúa con SU estado y
+                    // el valor que llega al motor es la fusión de la sala.
+                    $multiIds = $this->multiRadarIds($room);
+                    $deviceId = $this->eventRadarDeviceId($event);
+                    if ($multiIds !== [] && $deviceId !== null && in_array($deviceId, $multiIds, true)) {
+                        $gate = $this->applyMultiRadarGate(
+                            $event, $session, $room, $roomType, $now, $evtUtc, $radarMode, $deviceId, $multiIds
+                        );
+                        if (($gate['skip'] ?? false) === true) {
+                            if (!SensorEventDecision::isStale($event, $session)) {
+                                $session->lastPresenceEventAt = $evtUtc;
+                            }
+                            $session->presenceOutcome = array_merge(
+                                is_array($session->presenceOutcome) ? $session->presenceOutcome : [],
+                                [
+                                    'outcome' => 'UNCERTAIN',
+                                    'outcome_reason' => (string) ($gate['reason'] ?? 'multi_radar_unreliable'),
+                                    'effective_presence' => $session->presenceState,
+                                    'fusion' => $gate['fusion'] ?? null,
+                                ]
+                            );
+                            $this->iotSessions->updateState($session);
+                            $this->presenceEvents->markAudit(
+                                $rawEvent->id,
+                                false,
+                                (string) ($gate['reason'] ?? 'multi_radar_unreliable')
+                            );
+                            $this->iotSessions->commit();
+                            return [
+                                'accepted' => false,
+                                'derived_state' => $session->toArray(),
+                                'reason' => (string) ($gate['reason'] ?? 'multi_radar_unreliable'),
+                            ];
+                        }
+                        $event = $gate['event'];
+                    } else {
+                        $event = $this->applyStandardRangeGate($event, $session, $room, $roomType, $now, $evtUtc, $radarMode);
+                    }
                     $standard = $this->applyStandardEvent(
                         $room,
                         $session,
@@ -983,7 +1022,8 @@ final class IotSessionService
         RoomType $roomType,
         \DateTimeImmutable $now,
         string $evtUtc,
-        ?string $radarMode
+        ?string $radarMode,
+        ?int $deviceId = null
     ): array {
         if ((string) ($event['provider'] ?? '') !== PresenceEvent::PROVIDER_ZIGBEE2MQTT
             || (string) ($event['sensor'] ?? '') !== PresenceEvent::SENSOR_PRESENCE
@@ -1003,7 +1043,8 @@ final class IotSessionService
                 $now,
                 $evtUtc,
                 $radarMode,
-                $this->radarDoorCorroborated($roomType, $session, $now)
+                $this->radarDoorCorroborated($roomType, $session, $now),
+                $deviceId
             );
         } else {
             // Un ABSENT auténtico cierra el episodio DP1.
@@ -1021,6 +1062,220 @@ final class IotSessionService
         }
 
         return $event;
+    }
+
+    /**
+     * F181: radares equivalentes de la sala. Devuelve [] cuando la sala no
+     * tiene dos radares activos (o el modo multi está desactivado).
+     *
+     * @return list<int>
+     */
+    private function multiRadarIds(Room $room): array
+    {
+        if ($this->radarAssessments === null) {
+            return [];
+        }
+        try {
+            $snapshot = $this->radarAssessments->forRoom($room->id);
+        } catch (\Throwable $e) {
+            return [];
+        }
+        $devices = is_array($snapshot['devices'] ?? null) ? $snapshot['devices'] : [];
+        $ids = [];
+        foreach ($devices as $device) {
+            $id = (int) ($device['device_id'] ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+        return count($ids) >= 2 ? $ids : [];
+    }
+
+    /** @param array<string,mixed> $event */
+    private function eventRadarDeviceId(array $event): ?int
+    {
+        $meta = is_array($event['meta'] ?? null) ? $event['meta'] : [];
+        $raw = $event['device_id'] ?? ($meta['device_id'] ?? null);
+        $id = is_numeric($raw) ? (int) $raw : 0;
+        return $id > 0 ? $id : null;
+    }
+
+    /**
+     * F181: evaluación + fusión de un evento de presencia cuando la sala tiene
+     * dos radares.
+     *
+     * Cada radar se evalúa con SU episodio (alcance, autoridad DP9 y
+     * consistencia son suyos) y su bloque se guarda en la sesión. Después se
+     * fusiona la sala:
+     *   - cualquier PRESENT ocupa;
+     *   - solo dos ABSENT fiables vacían;
+     *   - si no se puede asegurar, no se aplica nada (ni ocupa ni vacía).
+     *
+     * @param array<string,mixed> $event
+     * @param list<int> $deviceIds
+     * @return array{event:array<string,mixed>,skip?:bool,reason?:string,fusion?:array<string,mixed>}
+     */
+    private function applyMultiRadarGate(
+        array $event,
+        IotSession $session,
+        Room $room,
+        RoomType $roomType,
+        \DateTimeImmutable $now,
+        string $evtUtc,
+        ?string $radarMode,
+        int $deviceId,
+        array $deviceIds
+    ): array {
+        $blocks = RadarDeviceState::all($session->presenceDevices);
+        $block = RadarDeviceState::get($blocks, $deviceId);
+
+        // 1) Se restaura el episodio de ESTE radar para reutilizar la misma
+        //    lógica F133/F142.2; al terminar se guarda en su bloque y se
+        //    devuelven los campos de la sesión a su estado previo.
+        $saved = [
+            $session->presenceEpisodeMarker,
+            $session->presenceEpisodeSession,
+            $session->presenceEpisodeStartedAt,
+            $session->presenceEpisodeDistanceMarker,
+        ];
+        $episode = is_array($block['episode'] ?? null) ? $block['episode'] : [];
+        $session->presenceEpisodeMarker = isset($episode['marker']) ? (string) $episode['marker'] : null;
+        $session->presenceEpisodeSession = isset($episode['session']) ? (string) $episode['session'] : null;
+        $session->presenceEpisodeStartedAt = isset($episode['started_at']) ? (string) $episode['started_at'] : null;
+        $session->presenceEpisodeDistanceMarker = isset($episode['distance_marker'])
+            ? (string) $episode['distance_marker'] : null;
+
+        $scoped = $this->applyStandardRangeGate(
+            $event, $session, $room, $roomType, $now, $evtUtc, $radarMode, $deviceId
+        );
+
+        $block['episode'] = [
+            'marker' => $session->presenceEpisodeMarker,
+            'session' => $session->presenceEpisodeSession,
+            'started_at' => $session->presenceEpisodeStartedAt,
+            'distance_marker' => $session->presenceEpisodeDistanceMarker,
+        ];
+        $session->presenceEpisodeMarker = $saved[0];
+        $session->presenceEpisodeSession = $saved[1];
+        $session->presenceEpisodeStartedAt = $saved[2];
+        $session->presenceEpisodeDistanceMarker = $saved[3];
+
+        // 2) Estado y evaluación de este radar.
+        $meta = is_array($scoped['meta'] ?? null) ? $scoped['meta'] : [];
+        $assessment = is_array($scoped['radar'] ?? null)
+            ? RadarDeviceState::trimAssessment($scoped['radar']) : null;
+        $value = strtoupper((string) ($scoped['value'] ?? ''));
+        $signal = match ($value) {
+            PresenceEvent::VALUE_PRESENT => RoomRadarFusion::SIGNAL_PRESENT,
+            PresenceEvent::VALUE_ABSENT => RoomRadarFusion::SIGNAL_ABSENT,
+            default => RoomRadarFusion::signalFor($assessment),
+        };
+        $block['signal'] = $signal;
+        $block['health'] = RoomRadarFusion::healthFor($assessment);
+        $block['assessment'] = $assessment;
+        $block['value'] = in_array($value, [PresenceEvent::VALUE_PRESENT, PresenceEvent::VALUE_ABSENT], true)
+            ? $value : null;
+        $marker = (string) ($meta['presence_report']['marker'] ?? ($block['marker'] ?? ''));
+        if ($marker !== '') {
+            $block['marker'] = $marker;
+        }
+        $block['at'] = $evtUtc;
+        $block['range_gate'] = is_array($meta['range_gate'] ?? null) ? $meta['range_gate'] : null;
+        $blocks = RadarDeviceState::put($blocks, $deviceId, $block);
+        $session->presenceDevices = $blocks;
+
+        // 3) Fusión de la sala. La decisión sale de los dos radares, no del que
+        //    acaba de publicar.
+        $fusion = RadarDeviceState::fuse($blocks, $deviceIds);
+        $fusedAssessment = $this->fusedRadarAssessment($fusion, $blocks, $deviceIds);
+        $scoped['radar'] = $fusedAssessment;
+        $meta['radar'] = $fusedAssessment;
+        // La barrera de alcance de ESTE radar ya está aplicada en su bloque; el
+        // motor no debe volver a convertir la sala en ausencia por el eco de uno
+        // de los dos.
+        unset($meta['range_gate']);
+        $meta['radar_fusion'] = [
+            'signal' => $fusion['signal'],
+            'health' => $fusion['health'],
+            'reasons' => $fusion['reasons'],
+            'deciding_device_id' => $fusion['deciding_device_id'],
+            'devices' => RoomRadarFusion::devicesView($fusion['devices']),
+        ];
+        $scoped['meta'] = $meta;
+
+        if ($fusion['signal'] === RoomRadarFusion::SIGNAL_UNKNOWN) {
+            return [
+                'event' => $scoped,
+                'skip' => true,
+                'reason' => 'multi_radar_unreliable',
+                'fusion' => $meta['radar_fusion'],
+            ];
+        }
+
+        $scoped['value'] = $fusion['signal'];
+        return ['event' => $scoped, 'fusion' => $meta['radar_fusion']];
+    }
+
+    /**
+     * Evaluación fusionada para el motor: nivel y salud agregados. El nivel se
+     * fija con la señal de la fusión para que `RadarOccupancySignal` no pueda
+     * contradecirla (p. ej. PRESENT con nivel `unknown`).
+     *
+     * @param array<string,mixed> $fusion
+     * @param array<int,array<string,mixed>> $blocks
+     * @param list<int> $deviceIds
+     * @return array<string,mixed>
+     */
+    private function fusedRadarAssessment(array $fusion, array $blocks, array $deviceIds): array
+    {
+        $level = (string) ($fusion['level'] ?? 'unknown');
+        if ($fusion['signal'] === RoomRadarFusion::SIGNAL_PRESENT
+            && !in_array($level, ['confirmed', 'probable'], true)
+        ) {
+            $level = 'confirmed';
+        }
+        if ($fusion['signal'] === RoomRadarFusion::SIGNAL_ABSENT) {
+            $level = 'none';
+        }
+
+        $frameAges = [];
+        $lastValues = [];
+        $revision = 0;
+        $zone = 'unknown';
+        foreach ($deviceIds as $deviceId) {
+            $block = RadarDeviceState::get($blocks, (int) $deviceId);
+            $assessment = is_array($block['assessment'] ?? null) ? $block['assessment'] : [];
+            if (is_numeric($assessment['last_frame_age_seconds'] ?? null)) {
+                $frameAges[] = (int) $assessment['last_frame_age_seconds'];
+            }
+            if (isset($assessment['last_presence_value'])) {
+                $lastValues[] = strtoupper((string) $assessment['last_presence_value']);
+            }
+            $revision = max($revision, (int) ($assessment['revision'] ?? 0));
+            if ($zone === 'unknown' && ($assessment['zone'] ?? '') !== '') {
+                $zone = (string) $assessment['zone'];
+            }
+        }
+        $lastPresence = null;
+        if ($lastValues !== []) {
+            $lastPresence = in_array('PRESENT', $lastValues, true)
+                ? 'PRESENT'
+                : (count(array_unique($lastValues)) === 1 ? $lastValues[0] : null);
+        }
+
+        return [
+            'level' => $level,
+            'health' => (string) ($fusion['health'] ?? 'unavailable'),
+            'zone' => $zone,
+            'presence_fraction' => 0.0,
+            'reasons' => $fusion['reasons'] ?? [],
+            'revision' => $revision,
+            'last_frame_age_seconds' => $frameAges === [] ? null : min($frameAges),
+            'last_presence_value' => $lastPresence,
+            'signal' => (string) ($fusion['signal'] ?? 'UNKNOWN'),
+            'deciding_device_id' => $fusion['deciding_device_id'] ?? null,
+            'devices' => RoomRadarFusion::devicesView($fusion['devices'] ?? []),
+        ];
     }
 
     private function applyStandardEvent(
@@ -1881,7 +2136,8 @@ final class IotSessionService
         \DateTimeImmutable $now,
         string $evtUtc,
         ?string $radarMode = null,
-        bool $doorCorroborated = false
+        bool $doorCorroborated = false,
+        ?int $deviceId = null
     ): array {
         $settings = is_array($meta['settings'] ?? null) ? $meta['settings'] : [];
         $frameReport = is_array($meta['distance_report'] ?? null) ? $meta['distance_report'] : null;
@@ -1910,7 +2166,7 @@ final class IotSessionService
                 );
             }
             $persisted = $frameMarker !== ''
-                ? $this->distanceReports?->findByMarker($session->roomId, $frameMarker)
+                ? $this->distanceReports?->findByMarker($session->roomId, $frameMarker, $deviceId)
                 : null;
             $nowMs = (int) $now->format('Uv');
             $correlation = RadarEvidenceCorrelation::evaluate(
@@ -1976,7 +2232,7 @@ final class IotSessionService
         $latest = null;
         if ($this->distanceReports !== null) {
             if ($frameMarker !== '') {
-                $persisted = $this->distanceReports->findByMarker($session->roomId, $frameMarker);
+                $persisted = $this->distanceReports->findByMarker($session->roomId, $frameMarker, $deviceId);
             }
             // F133/F134: una DP9 con distancia 0 no debe ser la única
             // evidencia del episodio. Si la trama actual o la fila persistida
@@ -1996,7 +2252,8 @@ final class IotSessionService
                 $latest = $this->distanceReports->latestPositiveForRoom(
                     $session->roomId,
                     $since,
-                    \App\Domain\Sensors\RadarDistanceReport::configKey($settings)
+                    \App\Domain\Sensors\RadarDistanceReport::configKey($settings),
+                    $deviceId
                 );
             }
         }

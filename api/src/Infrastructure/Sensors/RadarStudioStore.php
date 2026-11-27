@@ -8,17 +8,36 @@ use RuntimeException;
 /**
  * RadarStudioStore — F125/F125.1.
  *
- * Estado efímero del Radar Studio por sala:
- *   - room-<id>.json         operación de autoajuste clásica.
- *   - wizard-room-<id>.json  calibración guiada (F125.1).
+ * Estado efímero del Radar Studio por sala y radar:
+ *   - room-<id>.json                  operación de autoajuste clásica.
+ *   - wizard-room-<id>.json           calibración guiada (F125.1).
+ *   - room-<id>-dev-<device>.json     F181: con dos radares, uno por dispositivo.
  *
  * Escritura atómica y flock por fichero. No guarda secretos ni datos de
  * negocio: solo la operación/estado en curso.
  */
 final class RadarStudioStore
 {
+    /** F181: dispositivo activo dentro de la sala (null = fichero por sala). */
+    private ?int $deviceId = null;
+
     public function __construct(private string $dir)
     {
+    }
+
+    /**
+     * F181: fija el radar cuyos ficheros de estado se leen/escriben. Con un
+     * solo radar se pasa null y se conservan los nombres de siempre.
+     */
+    public function forDevice(?int $deviceId): self
+    {
+        $this->deviceId = $deviceId !== null && $deviceId > 0 ? $deviceId : null;
+        return $this;
+    }
+
+    public function deviceId(): ?int
+    {
+        return $this->deviceId;
     }
 
     /** @return array<string,mixed>|null */
@@ -147,12 +166,17 @@ final class RadarStudioStore
 
     private function path(int $roomId): string
     {
-        return rtrim($this->dir, '/') . '/room-' . max(1, $roomId) . '.json';
+        return rtrim($this->dir, '/') . '/room-' . max(1, $roomId) . $this->suffix() . '.json';
     }
 
     private function wizardPath(int $roomId): string
     {
-        return rtrim($this->dir, '/') . '/wizard-room-' . max(1, $roomId) . '.json';
+        return rtrim($this->dir, '/') . '/wizard-room-' . max(1, $roomId) . $this->suffix() . '.json';
+    }
+
+    private function suffix(): string
+    {
+        return $this->deviceId === null ? '' : '-dev-' . $this->deviceId;
     }
 
     private function ensureDir(): void

@@ -295,6 +295,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F153 Verdad del cambio de antena y coherencia de dispositivos** | **`ZigbeeAntennaConsistencyTest`/`ZigbeePackTransferEnginePlannerTest`/`ZigbeeTransferEngineContractTest` + BLOCK 114** | **Implementado: verificación por datos reales, `LOST`/`DEGRADED`/`PENDING_VERIFICATION`, limpieza de origen confirmada, reverificación a 20/60/180 s, coherencia BD↔antena (CLI/endpoint/health) y freno de cambios seguidos; migración 0168** |
 | **F179 Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN`** | **`StandardOccupancyRadarHealthTest` (16) + BLOCK 106** | **Implementado: la salud del radar es la misma para puerta y presencia (estado vivo, no la última fila), `RADAR_SILENCE_ABSENCE_SECONDS` (def. 300) acepta ausencia con última lectura ABSENT, la incertidumbre nacida del propio ciclo de puerta se resuelve (`entry_cycle_cleared`), el resolutor no escribe sin cambio material; sin migración, sin Tuya y sin pollers** |
 | **F180 Sentido del ciclo de puerta y vacío imposible sin salida** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest`/`StandardOccupancyV2Test` + BLOCK 115** | **Implementado: un `OPEN` repetido (rebote del SNZB-04P) ya no invierte el ciclo de entrada en salida, el sentido se decide con el estado previo, la entrada queda acreditada por sensores (`occupancy_json.entry_evidence_ms`) y el resolutor de plazos la respeta; `exit-scan` deja de fallar con HY093 al marcar el switch inalcanzable; replay del corpus real de HOTEL1 sin vacíos; sin migración, sin Tuya y sin pollers** |
+| **F181 Dos radares equivalentes por sala STANDARD** | **`RoomRadarFusionTest` + BLOCK 116** | **Implementado (código): `RoomRadarResolver` como fuente única, `RoomRadarFusion` (cualquier `PRESENT` ocupa, dos `ABSENT` fiables vacían, un radar caído deja la sala en `UNKNOWN`), estado por radar en `iot_sessions.presence_devices_json` (migración `0171`), evidencia DP1/DP9 por dispositivo, segundo radar en el alta (máx. 2) y Radar Studio con `device_id` y selector; prueba física pendiente** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2872,3 +2873,40 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   luz encendida y `vacíos=0`.
 - **Verificación**: units F180 (policy 56, engine 46, v2 83) y BLOCK 115 del
   runner. Sin migración, sin Tuya y sin pollers.
+
+### F181 — Dos radares equivalentes por sala STANDARD
+
+- **Motivo**: una habitación puede necesitar dos radares (puerta y fondo). El
+  modelo ya admitía dos `PRESENCE` en un pack, pero cada consumidor elegía uno
+  con criterios distintos (menor id, mayor id, sin orden) y `iot_sessions`
+  mezclaba episodio, pendiente y marcador de ambos.
+- **Resolución única**: `RoomRadarResolver` (`Infrastructure/Sensors`) es la
+  única fuente de «qué radares tiene esta sala»: PRESENCE del pack,
+  `ZIGBEE2MQTT`, sin `meta.staging` y sin `presence_source=disabled`, orden por
+  id y máximo **2**. Sustituye los cinco criterios anteriores.
+- **Fusión**: `RoomRadarFusion` (dominio puro). Basta un `PRESENT` para ocupar;
+  hacen falta los dos `ABSENT` fiables para vaciar; si uno está caído o sin
+  datos, la sala queda en `UNKNOWN` (ni ocupa ni vacía, luz protegida). La
+  salud agregada es la peor. Con un radar la salida es idéntica a la anterior.
+- **Motor**: en `IotSessionService::processEvent` (rama STANDARD) cada trama
+  pasa por `applyMultiRadarGate`: restaura el episodio del radar que publica,
+  aplica la barrera de alcance con evidencia filtrada por `device_id`, guarda
+  su bloque en `presence_devices_json` y fusiona. Una fusión `UNKNOWN` se
+  audita como `multi_radar_unreliable` y no muta la ocupación.
+- **Evidencia**: `RadarDistanceReportRepository` y
+  `RadarPresenceReportRepository` aceptan `device_id` opcional; dos radares con
+  el mismo marcador ya no se mezclan.
+- **Alta**: `radar-provision.php` admite el segundo radar sin
+  `--allow-multiple`, rechaza el tercero y acepta `--label` (`radar_label`).
+- **Radar Studio**: `device_id` opcional en `/radar/{scope,live,direct,reapply,
+  profile,autotune,wizard,event-stream}`. El store guarda
+  `room-<id>-dev-<device>.json` y `wizard-room-<id>-dev-<device>.json`; el
+  cliente muestra el selector `#radarSel` y envía `device_id` en todas las
+  llamadas. Sin `device_id` se usa el primero.
+- **Contrato aditivo**: `radar.devices[]`, `radar.fusion`, `multi_radar`,
+  `selected_device_id`, `radars[]` y `fusion`.
+- **Migración** `0171_iot_sessions_presence_devices.sql` (aditiva).
+- **Rollback**: `RADAR_MULTI_ENABLED=false`.
+- **Ámbito**: solo `STANDARD`. Almacén y `TIMBRADO` conservan un radar.
+- **Verificación**: `php tests/Unit/RoomRadarFusionTest.php` y BLOCK 116.
+  Sin Tuya y sin pollers.
