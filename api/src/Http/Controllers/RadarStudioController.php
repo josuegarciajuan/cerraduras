@@ -14,6 +14,7 @@ use App\Domain\Sensors\RadarScope;
 use App\Http\Request;
 use App\Http\Response;
 use App\Infrastructure\Sensors\PresenceView;
+use App\Domain\Radar\RoomRadarFusion;
 use App\Infrastructure\Sensors\RadarAssessmentProvider;
 use App\Infrastructure\Sensors\RadarCalibrationBusyException;
 use App\Infrastructure\Sensors\RadarRoomCalibrationGuard;
@@ -1441,7 +1442,7 @@ final class RadarStudioController
                     'radar_number' => (int) ($radar['radar_number'] ?? 0),
                     'external_id' => (string) ($radar['external_id'] ?? ''),
                     'model' => (string) ($radar['model'] ?? ''),
-                    'signal' => strtoupper((string) ($radarAssessment['signal'] ?? 'UNKNOWN')),
+                    'signal' => RoomRadarFusion::signalFor($radarAssessment),
                     'health' => strtolower((string) ($radarAssessment['health'] ?? 'unavailable')),
                     'level' => strtolower((string) ($radarAssessment['level'] ?? 'unknown')),
                     'age_s' => is_numeric($radarAssessment['last_frame_age_seconds'] ?? null)

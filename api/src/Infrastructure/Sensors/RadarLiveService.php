@@ -60,7 +60,10 @@ final class RadarLiveService
             $stale = $health !== 'ok';
             $age = isset($assessment['last_frame_age_seconds']) && is_numeric($assessment['last_frame_age_seconds'])
                 ? (int) $assessment['last_frame_age_seconds'] : null;
-            $state = match (strtoupper((string) ($assessment['signal'] ?? 'UNKNOWN'))) {
+            // F181.1: la señal del radar y la que usa la fusión son la misma
+            // función; si no, una tarjeta podría decir UNKNOWN mientras la
+            // sala está ocupada por ese radar.
+            $state = match (\App\Domain\Radar\RoomRadarFusion::signalFor($assessment)) {
                 'PRESENT' => 'PRESENT',
                 'ABSENT' => 'ABSENT',
                 default => 'UNKNOWN',
@@ -101,7 +104,7 @@ final class RadarLiveService
                     'label' => (string) ($radar['radar_label'] ?? ('Radar ' . ($radar['radar_number'] ?? ''))),
                     'radar_number' => (int) ($radar['radar_number'] ?? 0),
                     'external_id' => (string) ($radar['external_id'] ?? ''),
-                    'signal' => strtoupper((string) ($radarAssessment['signal'] ?? 'UNKNOWN')),
+                    'signal' => \App\Domain\Radar\RoomRadarFusion::signalFor($radarAssessment),
                     'health' => strtolower((string) ($radarAssessment['health'] ?? 'unavailable')),
                     'level' => strtolower((string) ($radarAssessment['level'] ?? 'unknown')),
                     'age_s' => is_numeric($radarAssessment['last_frame_age_seconds'] ?? null)
