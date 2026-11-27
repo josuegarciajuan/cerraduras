@@ -28871,3 +28871,44 @@ falta una apertura posterior (salida real), como exige el operador.
 
 `bin/occupancy-replay.php` también se alinea con el motor: calcula
 `door_repeat`, recuerda la entrada acreditada y no fuerza `entry_confirmed`.
+
+
+---
+
+## F181 — Dos radares equivalentes por sala STANDARD
+
+**Resolución única.** `RoomRadarResolver` (`Infrastructure/Sensors`) es la única
+fuente de «qué radares tiene esta sala»: PRESENCE del pack, `ZIGBEE2MQTT`, sin
+`meta.staging` y sin `meta.presence_source=disabled`, orden por id y máximo dos.
+Sustituye los cinco criterios dispares anteriores. Lo usan
+`RadarAssessmentProvider`, `SensorContextBuilder`,
+`resolvePresenceDeviceForRoom`, `SensorWizardController` y
+`RadarStudioController`.
+
+**Fusión.** `RoomRadarFusion` (dominio puro) combina las evaluaciones:
+
+| A | B | Sala |
+|---|---|---|
+| PRESENT | cualquiera | PRESENT |
+| ABSENT fiable | ABSENT fiable | ABSENT |
+| ABSENT | UNKNOWN / sin salud | UNKNOWN |
+| UNKNOWN | UNKNOWN | UNKNOWN |
+
+La salud agregada es la peor. Con un radar devuelve su señal.
+
+**Motor.** En `IotSessionService::processEvent` (rama STANDARD) cada trama de
+presencia con dos radares pasa por `applyMultiRadarGate`: restaura el episodio
+del radar que publica, ejecuta la barrera de alcance F142.2 con evidencia
+filtrada por `device_id`, guarda su bloque en `presence_devices_json` y fusiona.
+Si la fusión es `UNKNOWN` el evento se audita como `multi_radar_unreliable` y no
+muta la ocupación. La salud y la ausencia por silencio de
+`resolveStandardDeadlines` usan el `forRoom` fusionado.
+
+**Contratos.** `radar.devices[]` y `radar.fusion` aditivos. `/radar/live` añade
+`multi_radar`, `selected_device_id`, `radars[]` y `fusion`.
+
+**Radar Studio.** `device_id` opcional en todas las rutas de radar; el store
+usa `room-<id>-dev-<device>.json` y `wizard-room-<id>-dev-<device>.json` cuando
+la sala tiene dos radares. El cliente muestra un selector `#radarSel`.
+
+**Rollback.** `RADAR_MULTI_ENABLED=false`; sin migración destructiva.

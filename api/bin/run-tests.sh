@@ -12773,6 +12773,67 @@ else
     fail "F180: exit-scan sigue repitiendo :now (HY093)"
 fi
 
+# =====================================================
+# BLOCK 116 — F181: dos radares equivalentes por sala STANDARD
+# Trazabilidad: RF-666…RF-690, TSK-F181-01…12
+# =====================================================
+block "BLOCK 116 — F181: dos radares equivalentes por sala"
+
+F181_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/RoomRadarFusionTest.php 2>&1)
+if printf '%s' "$F181_UNIT" | grep -q ', 0 failed'; then
+    pass "F181: fusión y estado por radar (RoomRadarFusionTest)"
+else
+    fail "F181: falla RoomRadarFusionTest" "$(printf '%s' "$F181_UNIT" | tail -3)"
+fi
+
+if grep -q 'class RoomRadarResolver' "$PROJECT_DIR/src/Infrastructure/Sensors/RoomRadarResolver.php" \
+   && grep -q 'MAX_RADARS = 2' "$PROJECT_DIR/src/Infrastructure/Sensors/RoomRadarResolver.php"; then
+    pass "F181: resolución única con máximo dos radares"
+else
+    fail "F181: falta el resolver único o el límite de dos radares"
+fi
+
+if grep -q 'RoomRadarFusion::fuse' "$PROJECT_DIR/src/Infrastructure/Sensors/RadarAssessmentProvider.php" \
+   && grep -q "'devices' => RoomRadarFusion::devicesView" "$PROJECT_DIR/src/Infrastructure/Sensors/RadarAssessmentProvider.php"; then
+    pass "F181: el motor recibe la señal fusionada con el roster"
+else
+    fail "F181: el motor no fusiona los radares"
+fi
+
+if grep -q 'presence_devices_json' "$PROJECT_DIR/migrations/0171_iot_sessions_presence_devices.sql" \
+   && grep -q 'presence_devices_json' "$PROJECT_DIR/src/Domain/Presence/IotSessionRepository.php"; then
+    pass "F181: estado por radar persistido en iot_sessions"
+else
+    fail "F181: falta la columna de estado por radar"
+fi
+
+if grep -q 'applyMultiRadarGate' "$PROJECT_DIR/src/Domain/Presence/IotSessionService.php" \
+   && grep -q 'multi_radar_unreliable' "$PROJECT_DIR/src/Domain/Presence/IotSessionService.php"; then
+    pass "F181: con un radar sin datos no se vacía la sala"
+else
+    fail "F181: falta la protección multi-radar en el motor"
+fi
+
+if grep -q "'device_id' => \$device->id" "$PROJECT_DIR/src/Infrastructure/Gateways/Sensor/ZigbeeMqttEventProcessor.php"; then
+    pass "F181: la trama identifica el radar que publica"
+else
+    fail "F181: la trama no lleva device_id"
+fi
+
+if grep -q 'function requestedDeviceId' "$PROJECT_DIR/src/Http/Controllers/RadarStudioController.php" \
+   && grep -q 'forDevice' "$PROJECT_DIR/src/Infrastructure/Sensors/RadarStudioStore.php"; then
+    pass "F181: Radar Studio acepta device_id y separa su estado"
+else
+    fail "F181: Radar Studio no permite calibrar cada radar por separado"
+fi
+
+if grep -q 'radarSel' "$PROJECT_DIR/public/sensores.html" \
+   && grep -q 'applyRadarRoster' "$PROJECT_DIR/public/assets/radar-studio.js"; then
+    pass "F181: selector de radar en el panel"
+else
+    fail "F181: falta el selector de radar en el panel"
+fi
+
 # =============================================================================
 # RESUMEN
 # =============================================================================

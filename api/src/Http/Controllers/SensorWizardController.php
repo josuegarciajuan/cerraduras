@@ -5076,14 +5076,9 @@ final class SensorWizardController
 
     private function radarDeviceIdForRoom(int $roomId): ?int
     {
-        $stmt = $this->pdo()->prepare(
-            "SELECT d.id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id
-              WHERE r.id = :rid AND d.kind = 'PRESENCE' AND d.transport = 'ZIGBEE2MQTT'
-              LIMIT 1"
-        );
-        $stmt->execute([':rid' => $roomId]);
-        $id = $stmt->fetchColumn();
-        return $id === false ? null : (int) $id;
+        // F181: resolución única; excluye radares de banco y deshabilitados.
+        $device = (new \App\Infrastructure\Sensors\RoomRadarResolver($this->pdo()))->findForRoom($roomId, null);
+        return $device === null ? null : (int) $device['id'];
     }
 
     /**

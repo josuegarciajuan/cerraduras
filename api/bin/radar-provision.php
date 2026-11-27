@@ -37,6 +37,7 @@ use App\Infrastructure\Radar\RadarModelRegistry;
 use App\Infrastructure\Radar\RadarProfileResolver;
 use App\Infrastructure\Zigbee\DeviceMapFile;
 use App\Infrastructure\Zigbee\ZigbeeMqttProfile;
+use App\Infrastructure\Sensors\RoomRadarResolver;
 use App\Support\Config;
 
 Config::load(__DIR__ . '/../.env');
@@ -48,6 +49,7 @@ $opts = [
     'profile' => null,
     'mqtt-profile' => null,
     'friendly' => null,
+    'label' => null,
     'map' => null,
     'move' => false,
     'allow-multiple' => false,
@@ -55,7 +57,7 @@ $opts = [
     'staging' => null,
 ];
 foreach (array_slice($argv, 1) as $arg) {
-    if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|map|antenna)=(.+)$/', $arg, $m) === 1) {
+    if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|label|map|antenna)=(.+)$/', $arg, $m) === 1) {
         $opts[$m[1]] = $m[2];
     } elseif ($arg === '--apply') {
         $opts['apply'] = true;
@@ -71,9 +73,9 @@ foreach (array_slice($argv, 1) as $arg) {
         $opts['staging'] = false;
     } elseif ($arg === '--help' || $arg === '-h') {
         echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] "
-            . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--move] [--allow-multiple] "
+            . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--label=<texto>] [--move] [--allow-multiple] "
             . "[--antenna=<code>] [--staging|--activate] [--apply] [--map=/ruta]\n"
-            . "  --allow-multiple  permite un segundo radar en el pack (coexistencia temporal)\n"
+            . "  --allow-multiple  compatibilidad: el segundo radar ya está permitido (máx. 2)\n"
             . "  --antenna         antena Zigbee (zigbee_antennas.code); por defecto la del perfil MQTT\n"
             . "  --staging         alta en banco: sus tramas no gobiernan la ocupación de la sala\n"
             . "  --activate        retira el modo banco (dispositivo instalado en su ubicación)\n";
@@ -238,15 +240,21 @@ if ($existing !== null && $existing->packId !== null && (int) $existing->packId 
         . ' → ' . (int) $room['pack_id']);
 }
 if ($existing === null || (int) ($existing->packId ?? 0) !== (int) $room['pack_id']) {
-    $other = $repo->findOneByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE);
-    if ($other !== null && $other->externalId !== $ieee) {
-        if (!$opts['allow-multiple']) {
-            $fail('el pack ' . $room['pack_code'] . ' ya tiene un radar (device ' . $other->id . '). '
-                . 'Para sustituirlo usa bin/provision-dev-radar.php o retira el anterior. '
-                . 'Para coexistencia temporal usa --allow-multiple.');
-        }
-        $log('allow-multiple: el pack ' . $room['pack_code'] . ' ya tiene el radar ' . $other->id
-            . ' (' . $other->externalId . '); coexistencia temporal autorizada');
+    // F181: dos radares equivalentes por pack STANDARD. El límite es 2; un
+    // tercero se rechaza. `--allow-multiple` se mantiene por compatibilidad,
+    // pero ya no es necesario para el segundo radar.
+    $others = array_values(array_filter(
+        $repo->findByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE),
+        static fn (Device $d): bool => $d->externalId !== $ieee
+    ));
+    if (count($others) >= RoomRadarResolver::MAX_RADARS) {
+        $fail('el pack ' . $room['pack_code'] . ' ya tiene ' . count($others)
+            . ' radares; el máximo es ' . RoomRadarResolver::MAX_RADARS
+            . '. Retira uno antes de dar de alta otro.');
+    }
+    if ($others !== [] && $opts['allow-multiple']) {
+        $log('segundo radar: el pack ' . $room['pack_code'] . ' ya tiene el radar '
+            . $others[0]->id . ' (' . $others[0]->externalId . '); coexistencia autorizada');
     }
 }
 
@@ -280,6 +288,15 @@ if ($mqttProfile === 'dev') {
     $meta['mqtt_profile'] = 'dev';
 } else {
     unset($meta['mqtt_profile']);
+}
+// F181: etiqueta visible del radar dentro de la sala («Radar 1», «Radar 2»).
+$radarLabel = is_string($opts['label'] ?? null) ? trim((string) $opts['label']) : '';
+if ($radarLabel !== '') {
+    $meta['radar_label'] = mb_substr($radarLabel, 0, 40);
+} elseif ($existing === null) {
+    // Sin etiqueta explícita, el número se asigna por orden de alta.
+    $count = count($repo->findByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE));
+    $meta['radar_label'] = 'Radar ' . max(1, $count + 1);
 }
 $log('dispositivo: ' . ($existing === null ? 'crear' : 'actualizar ' . $existing->id) . ' topic ' . $meta['topic']);
 $renameNeeded = $previousFriendly !== null && $previousFriendly !== $friendly;

@@ -25,15 +25,25 @@ final class SensorContextBuilder
      */
     public function devices(int $roomId): array
     {
+        // F181: la presencia se resuelve con la fuente única (excluye staging y
+        // deshabilitados, orden estable y como máximo dos radares). El resto de
+        // sensores se leen igual que antes.
+        $presenceAll = (new RoomRadarResolver($this->pdo))->forRoom($roomId);
         $stmt = $this->pdo->prepare(
             "SELECT d.id, d.kind, d.external_id, d.label, d.transport, d.meta_json,
                     d.last_seen_at, d.battery_pct
                FROM devices d JOIN rooms r ON r.pack_id = d.pack_id
-              WHERE r.id = :rid AND d.kind IN ('PRESENCE','PROXIMITY','SWITCH')
-              ORDER BY FIELD(d.kind,'PRESENCE','PROXIMITY','SWITCH'), d.id"
+              WHERE r.id = :rid AND d.kind IN ('PROXIMITY','SWITCH')
+              ORDER BY FIELD(d.kind,'PROXIMITY','SWITCH'), d.id"
         );
         $stmt->execute([':rid' => $roomId]);
-        $out = ['presence' => null, 'proximity' => null, 'switch' => null, 'transport' => ''];
+        $out = [
+            'presence' => $presenceAll[0] ?? null,
+            'presence_all' => $presenceAll,
+            'proximity' => null,
+            'switch' => null,
+            'transport' => '',
+        ];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
             $kind = strtoupper((string) $row['kind']);
             $meta = json_decode((string) ($row['meta_json'] ?? ''), true);
@@ -73,7 +83,7 @@ final class SensorContextBuilder
                 'meta' => $metaArr,
             ];
             if ($kind === 'PRESENCE') {
-                $out['presence'] = $dev;
+                // Ya resuelto por RoomRadarResolver; se ignora aquí.
             } elseif ($kind === 'PROXIMITY') {
                 $out['proximity'] = $dev;
             } elseif ($kind === 'SWITCH') {

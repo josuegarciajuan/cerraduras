@@ -80,16 +80,19 @@ final class RadarPresenceReportRepository
     /**
      * @return array{marker:string,session_id:string,report_counter:int,value:string,origin:string,config_key:?string,received_at:string}|null
      */
-    public function latestForRoom(int $roomId): ?array
+    public function latestForRoom(int $roomId, ?int $deviceId = null): ?array
     {
-        $stmt = $this->pdo->prepare(
-            'SELECT marker, session_id, report_counter, value, origin, config_key, received_at
-               FROM radar_presence_reports
-              WHERE room_id = :room_id
-              ORDER BY received_at DESC, id DESC
-              LIMIT 1'
-        );
-        $stmt->execute([':room_id' => $roomId]);
+        $sql = 'SELECT marker, session_id, report_counter, value, origin, config_key, received_at
+                  FROM radar_presence_reports
+                 WHERE room_id = :room_id';
+        $params = [':room_id' => $roomId];
+        // F181: con dos radares cada uno tiene su propio marcador DP1.
+        if ($deviceId !== null && $deviceId > 0) {
+            $sql .= ' AND device_id = :device_id';
+            $params[':device_id'] = $deviceId;
+        }
+        $stmt = $this->pdo->prepare($sql . ' ORDER BY received_at DESC, id DESC LIMIT 1');
+        $stmt->execute($params);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
@@ -108,16 +111,19 @@ final class RadarPresenceReportRepository
     /**
      * @return list<array<string,mixed>>
      */
-    public function recentForRoom(int $roomId, string $sinceUtc, int $limit = 200): array
+    public function recentForRoom(int $roomId, string $sinceUtc, int $limit = 200, ?int $deviceId = null): array
     {
         $limit = max(1, min(1000, $limit));
-        $stmt = $this->pdo->prepare(
-            'SELECT marker, session_id, report_counter, value, origin, config_key, received_at
-               FROM radar_presence_reports
-              WHERE room_id = :room_id AND received_at >= :since
-              ORDER BY received_at ASC, id ASC
-              LIMIT :lim'
-        );
+        $sql = 'SELECT marker, session_id, report_counter, value, origin, config_key, received_at
+                  FROM radar_presence_reports
+                 WHERE room_id = :room_id AND received_at >= :since';
+        if ($deviceId !== null && $deviceId > 0) {
+            $sql .= ' AND device_id = :device_id';
+        }
+        $stmt = $this->pdo->prepare($sql . ' ORDER BY received_at ASC, id ASC LIMIT :lim');
+        if ($deviceId !== null && $deviceId > 0) {
+            $stmt->bindValue(':device_id', $deviceId, PDO::PARAM_INT);
+        }
         $stmt->bindValue(':room_id', $roomId, PDO::PARAM_INT);
         $stmt->bindValue(':since', $sinceUtc);
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);

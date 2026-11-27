@@ -45,11 +45,15 @@ echo str_repeat('=', 60) . "\n\n";
 
 check('exige --move para cambiar de pack', str_contains($script, 'Usa --move para reasignarlo'));
 check('acepta --move', str_contains($script, "=== '--move'"));
-check('rechaza segundo radar en el pack', str_contains($script, 'ya tiene un radar'));
-check('sugiere --allow-multiple para coexistencia', str_contains($script, 'coexistencia temporal usa --allow-multiple'));
-check('acepta --allow-multiple', str_contains($script, "=== '--allow-multiple'")
+// F181: el segundo radar ya no exige flag; el máximo es 2 por pack.
+check('acepta dos radares por pack', str_contains($script, 'RoomRadarResolver::MAX_RADARS'));
+check('rechaza el tercer radar', str_contains($script, 'ya tiene ')
+    && str_contains($script, 'El máximo es ')
+    || str_contains($script, 'el máximo es '));
+check('acepta --allow-multiple por compatibilidad', str_contains($script, "=== '--allow-multiple'")
     && str_contains($script, "\$opts['allow-multiple'] = true"));
-check('con el flag audita la coexistencia', str_contains($script, 'coexistencia temporal autorizada'));
+check('con el flag audita la coexistencia', str_contains($script, 'coexistencia autorizada'));
+check('acepta --label y etiqueta el radar', str_contains($script, 'radar_label'));
 check('acepta --antenna=<code>', str_contains($script, '|antenna)=')
     && str_contains($script, "\$opts['antenna']"));
 check('valida el perfil de pipeline de la antena', str_contains($script, 'usa perfil ')

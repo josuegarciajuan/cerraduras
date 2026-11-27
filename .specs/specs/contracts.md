@@ -18476,3 +18476,35 @@ La entrada acreditada por sensores viaja como `entry_evidence`: no sustituye a
 `entry_confirmed`. `confirmed_entry` sigue describiendo la estancia, así que
 `stays.entry_confirmed_at` se consolida igual que antes (F41/F42). Sin este
 corte, una habitación que ya estaba ocupada no reportaba la nueva entrada.
+
+
+---
+
+## F181 — Contratos de dos radares
+
+### Entrada (aditiva)
+
+- `device_id` (int, opcional) en query o cuerpo de
+  `/dashboard-api/sensores/v2/radar/{scope,live,direct,reapply,profile,autotune,wizard,event-stream}`.
+- Sin `device_id` se usa el primer radar de la sala (comportamiento anterior).
+- Un `device_id` que no pertenece a la sala responde `404 device_not_in_room`.
+
+### Salida (aditiva)
+
+- `radar.devices[]`: `device_id`, `label`, `signal`, `health`, `level`, `zone`,
+  `age_s`, `revision`, `last_presence_value`, `reasons`.
+- `radar.fusion`: `signal`, `health`, `reasons[]`, `deciding_device_id`,
+  `device_count`.
+- `/radar/live`: `multi_radar`, `selected_device_id`, `radars[]`, `fusion`.
+- `/radar/scope`: `multi_radar`, `selected_device_id`, `radars[]`.
+
+### Estado
+
+- `iot_sessions.presence_devices_json` (migración 0171): mapa
+  `device_id → {signal, health, at, marker, value, episode, range_gate,
+  assessment}`. Los campos escalares siguen siendo la vista fusionada.
+
+### Errores
+
+- `device_not_in_room` (404): el radar no pertenece a la sala.
+- `presence_device_missing` (409, sin cambios): la sala no tiene radar.

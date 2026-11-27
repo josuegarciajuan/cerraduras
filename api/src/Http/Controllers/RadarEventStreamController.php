@@ -28,18 +28,20 @@ final class RadarEventStreamController
     {
     }
 
-    public function stream(int $roomId): void
+    public function stream(int $roomId, ?int $deviceId = null): void
     {
-        if (!isset(self::$connCount[$roomId])) {
-            self::$connCount[$roomId] = 0;
+        // F181: con dos radares el canal es por sala Y dispositivo.
+        $slot = $roomId * 100000 + ($deviceId ?? 0);
+        if (!isset(self::$connCount[$slot])) {
+            self::$connCount[$slot] = 0;
         }
-        if (self::$connCount[$roomId] >= self::MAX_CONNS_PER_ROOM) {
+        if (self::$connCount[$slot] >= self::MAX_CONNS_PER_ROOM) {
             header('Content-Type: text/event-stream; charset=utf-8');
             header('Cache-Control: no-cache');
             echo "event: close\ndata: {\"reason\":\"too_many_connections\",\"room_id\":{$roomId}}\n\n";
             exit(0);
         }
-        self::$connCount[$roomId]++;
+        self::$connCount[$slot]++;
 
         header('Content-Type: text/event-stream; charset=utf-8');
         header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -56,7 +58,11 @@ final class RadarEventStreamController
 
         echo "retry: 3000\n\n";
         flush();
-        $this->sendEvent('connected', ['room_id' => $roomId, 'ts' => gmdate('Y-m-d\TH:i:s\Z')]);
+        $this->sendEvent('connected', [
+            'room_id' => $roomId,
+            'device_id' => $deviceId,
+            'ts' => gmdate('Y-m-d\TH:i:s\Z'),
+        ]);
 
         $service = new RadarLiveService($this->pdo);
         $lastHash = '';
@@ -75,7 +81,7 @@ final class RadarEventStreamController
                 }
 
                 try {
-                    $payload = $service->payload($roomId);
+                    $payload = $service->payload($roomId, $deviceId);
                 } catch (Throwable $e) {
                     $this->sendEvent('error', ['message' => $e->getMessage()]);
                     break;
@@ -108,7 +114,7 @@ final class RadarEventStreamController
                 usleep(self::SLEEP_US);
             }
         } finally {
-            self::$connCount[$roomId] = max(0, self::$connCount[$roomId] - 1);
+            self::$connCount[$slot] = max(0, self::$connCount[$slot] - 1);
         }
         exit(0);
     }

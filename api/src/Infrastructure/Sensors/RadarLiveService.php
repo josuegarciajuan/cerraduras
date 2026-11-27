@@ -30,29 +30,87 @@ final class RadarLiveService
     {
     }
 
-    /** @return array<string,mixed> */
-    public function payload(int $roomId): array
+    /**
+     * @param int|null $deviceId radar concreto de la sala (F181). Sin valor se
+     *                           usa el primero, como antes.
+     * @return array<string,mixed>
+     */
+    public function payload(int $roomId, ?int $deviceId = null): array
     {
         $ctx = new SensorContextBuilder($this->pdo);
-        $devices = $ctx->devices($roomId);
-        $device = $devices['presence'] ?? null;
-        if ($device === null) {
+        $resolver = new RoomRadarResolver($this->pdo);
+        $allRadars = $resolver->forRoom($roomId);
+        if ($allRadars === []) {
             throw new RuntimeException('presence_device_missing');
         }
+        $device = $resolver->findForRoom($roomId, $deviceId);
+        if ($device === null) {
+            throw new RuntimeException('device_not_in_room');
+        }
+        $multi = $resolver->isMulti($roomId);
 
         $status = (new ZigbeeRadarCalibrationService($this->pdo))->status($roomId, $device);
         $settings = (array) ($status['settings'] ?? []);
-        // F138: la señal cruda y su frescura salen de la misma vista que el
-        // dashboard. No se reconstruye una presencia paralela desde settings.
-        $presenceView = (new PresenceView($this->pdo))->build($roomId);
-        $viewRaw = is_array($presenceView['raw'] ?? null) ? $presenceView['raw'] : [];
-        $stale = (bool) ($viewRaw['stale'] ?? ($status['stale'] ?? true));
-        $age = isset($viewRaw['age_seconds']) && is_numeric($viewRaw['age_seconds'])
-            ? (int) $viewRaw['age_seconds'] : null;
 
-        $state = strtoupper(trim((string) ($viewRaw['state'] ?? 'UNKNOWN')));
-        if (!in_array($state, ['PRESENT', 'ABSENT'], true) || $stale) {
-            $state = 'UNKNOWN';
+        if ($multi) {
+            // F181: cada radar se mira por separado. La vista por sala mezclaría
+            // los dos y el panel no podría calibrarlos de forma independiente.
+            $assessment = (new RadarAssessmentProvider($this->pdo))->forDevice($roomId, (int) $device['id']);
+            $health = strtolower((string) ($assessment['health'] ?? 'unavailable'));
+            $stale = $health !== 'ok';
+            $age = isset($assessment['last_frame_age_seconds']) && is_numeric($assessment['last_frame_age_seconds'])
+                ? (int) $assessment['last_frame_age_seconds'] : null;
+            $state = match (strtoupper((string) ($assessment['signal'] ?? 'UNKNOWN'))) {
+                'PRESENT' => 'PRESENT',
+                'ABSENT' => 'ABSENT',
+                default => 'UNKNOWN',
+            };
+            if ($stale) {
+                $state = 'UNKNOWN';
+            }
+        } else {
+            // F138: la señal cruda y su frescura salen de la misma vista que el
+            // dashboard. No se reconstruye una presencia paralela desde settings.
+            $presenceView = (new PresenceView($this->pdo))->build($roomId);
+            $viewRaw = is_array($presenceView['raw'] ?? null) ? $presenceView['raw'] : [];
+            $stale = (bool) ($viewRaw['stale'] ?? ($status['stale'] ?? true));
+            $age = isset($viewRaw['age_seconds']) && is_numeric($viewRaw['age_seconds'])
+                ? (int) $viewRaw['age_seconds'] : null;
+
+            $state = strtoupper(trim((string) ($viewRaw['state'] ?? 'UNKNOWN')));
+            if (!in_array($state, ['PRESENT', 'ABSENT'], true) || $stale) {
+                $state = 'UNKNOWN';
+            }
+        }
+
+        // F181: roster y fusión de la sala (aditivo).
+        $fusion = null;
+        $radarRoster = [];
+        if ($multi) {
+            $assessmentProvider = new RadarAssessmentProvider($this->pdo);
+            try {
+                $fused = $assessmentProvider->forRoom($roomId);
+            } catch (\Throwable $e) {
+                $fused = null;
+            }
+            $fusion = is_array($fused['fusion'] ?? null) ? $fused['fusion'] : null;
+            foreach ($allRadars as $radar) {
+                $radarAssessment = $assessmentProvider->forDevice($roomId, (int) $radar['id']) ?? [];
+                $radarRoster[] = [
+                    'device_id' => (int) $radar['id'],
+                    'label' => (string) ($radar['radar_label'] ?? ('Radar ' . ($radar['radar_number'] ?? ''))),
+                    'radar_number' => (int) ($radar['radar_number'] ?? 0),
+                    'external_id' => (string) ($radar['external_id'] ?? ''),
+                    'signal' => strtoupper((string) ($radarAssessment['signal'] ?? 'UNKNOWN')),
+                    'health' => strtolower((string) ($radarAssessment['health'] ?? 'unavailable')),
+                    'level' => strtolower((string) ($radarAssessment['level'] ?? 'unknown')),
+                    'age_s' => is_numeric($radarAssessment['last_frame_age_seconds'] ?? null)
+                        ? (int) $radarAssessment['last_frame_age_seconds'] : null,
+                    'calibrated' => is_array($radar['calibration'] ?? null),
+                    'last_seen_at' => $radar['last_seen_at'] ?? null,
+                    'selected' => (int) $radar['id'] === (int) $device['id'],
+                ];
+            }
         }
 
         $live = $ctx->live($roomId);
@@ -122,6 +180,11 @@ final class RadarLiveService
             'ok' => true,
             'room_id' => $roomId,
             'server_ts' => gmdate('Y-m-d\TH:i:s.v\Z'),
+            // F181: roster de radares y decisión fusionada de la sala (aditivo).
+            'multi_radar' => $multi,
+            'selected_device_id' => (int) $device['id'],
+            'radars' => $radarRoster,
+            'fusion' => $fusion,
             'device' => [
                 'id' => (int) $device['id'],
                 'external_id' => (string) $device['external_id'],

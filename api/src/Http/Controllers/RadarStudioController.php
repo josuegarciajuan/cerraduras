@@ -14,8 +14,10 @@ use App\Domain\Sensors\RadarScope;
 use App\Http\Request;
 use App\Http\Response;
 use App\Infrastructure\Sensors\PresenceView;
+use App\Infrastructure\Sensors\RadarAssessmentProvider;
 use App\Infrastructure\Sensors\RadarLiveService;
 use App\Infrastructure\Sensors\RadarStudioStore;
+use App\Infrastructure\Sensors\RoomRadarResolver;
 use App\Infrastructure\Sensors\SensorContextBuilder;
 use App\Infrastructure\Sensors\ZigbeePipelineStatusService;
 use App\Infrastructure\Zigbee\RadarCalibrationConvergence;
@@ -74,6 +76,7 @@ final class RadarStudioController
         }
         $window = (int) ($request->query['window'] ?? 60);
         try {
+            $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             $payload = $this->scopePayload($roomId, $window);
             return Response::json(200, array_merge(['ok' => true], $payload))
                 ->withHeader('Cache-Control', 'no-store');
@@ -93,8 +96,9 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
-            $payload = (new RadarLiveService($this->pdo()))->payload($roomId);
-            $device = $this->deviceForRoom($roomId);
+            // F181: el radar seleccionado (query `device_id`) manda en el live.
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
+            $payload = (new RadarLiveService($this->pdo()))->payload($roomId, $this->store->deviceId());
             $payload['pipeline'] = $device !== null
                 ? $this->pipelineService()->forDevice($device)
                 : $this->pipelineService()->forProfile('prod');
@@ -131,10 +135,7 @@ final class RadarStudioController
         }
         $timeout = (int) ($request->query['timeout'] ?? 5);
         try {
-            $device = $this->deviceForRoom($roomId);
-            if ($device === null) {
-                throw new RuntimeException('presence_device_missing');
-            }
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             $read = $this->service()->readDirect($device, $timeout);
             $reported = is_array($read['settings'] ?? null) ? $read['settings'] : [];
             $directCalibration = RadarCalibrationConvergence::statusFor(
@@ -174,10 +175,7 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
-            $device = $this->deviceForRoom($roomId);
-            if ($device === null) {
-                throw new RuntimeException('presence_device_missing');
-            }
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             $meta = is_array($device['meta'] ?? null) ? $device['meta'] : [];
             $desired = RadarCalibrationConvergence::desired($meta);
             if ($desired === null) {
@@ -229,10 +227,7 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'settings_required']);
         }
         try {
-            $device = $this->deviceForRoom($roomId);
-            if ($device === null) {
-                throw new RuntimeException('presence_device_missing');
-            }
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             $settings = ZigbeeRadarCalibrationService::normalizeCommands($input, $this->radarModel($device));
             if ($settings === []) {
                 return Response::json(400, ['ok' => false, 'error' => 'no_parameters']);
@@ -302,10 +297,7 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
-            $device = $this->deviceForRoom($roomId);
-            if ($device === null) {
-                throw new RuntimeException('presence_device_missing');
-            }
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             return $this->store->withLock($roomId, function (?array $state) use ($roomId, $action, $body, $device): Response {
                 return $this->dispatchAutotune($roomId, $action, $body, $device, $state);
             });
@@ -325,10 +317,7 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
-            $device = $this->deviceForRoom($roomId);
-            if ($device === null) {
-                throw new RuntimeException('presence_device_missing');
-            }
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             return $this->store->withWizardLock($roomId, function (?array $state) use ($roomId, $device): Response {
                 return $this->wizardResponse($roomId, $device, $state);
             });
@@ -350,10 +339,7 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
-            $device = $this->deviceForRoom($roomId);
-            if ($device === null) {
-                throw new RuntimeException('presence_device_missing');
-            }
+            $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             return $this->store->withWizardLock($roomId, function (?array $state) use ($roomId, $device, $action, $body): Response {
                 return $this->dispatchWizardAction($roomId, $device, $state, $action, $body);
             });
@@ -476,13 +462,16 @@ final class RadarStudioController
         $started = (string) ($state['started_at'] ?? '');
         $sinceSql = $this->sqlFromIso($started);
         $configKey = isset($state['config_key']) ? (string) $state['config_key'] : null;
+        // F181: con dos radares, el scope solo muestra la evidencia del radar
+        // seleccionado; mezclarlos falsearía la calibración.
+        $scopeDeviceId = $this->store->deviceId();
         $distances = $this->filterByConfig(
-            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000),
+            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000, $scopeDeviceId),
             $configKey,
             true
         );
         $presence = $this->filterByConfig(
-            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500),
+            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500, $scopeDeviceId),
             $configKey,
             true
         );
@@ -546,13 +535,16 @@ final class RadarStudioController
         $window = max(5, min(60, (int) ($body['window'] ?? 15)));
         $sinceSql = gmdate('Y-m-d H:i:s', time() - $window);
         $configKey = RadarDistanceReport::configKey($settings);
+        // F181: con dos radares, el scope solo muestra la evidencia del radar
+        // seleccionado; mezclarlos falsearía la calibración.
+        $scopeDeviceId = $this->store->deviceId();
         $distances = $this->filterByConfig(
-            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000),
+            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000, $scopeDeviceId),
             $configKey,
             true
         );
         $presence = $this->filterByConfig(
-            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500),
+            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500, $scopeDeviceId),
             $configKey,
             true
         );
@@ -690,7 +682,7 @@ final class RadarStudioController
         $configKey = isset($state['config_key']) ? (string) $state['config_key'] : null;
         $sinceSql = $this->sqlFromIso((string) ($state['started_at'] ?? ''));
         $presence = $this->filterByConfig(
-            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500),
+            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500, $scopeDeviceId),
             $configKey,
             true
         );
@@ -969,8 +961,11 @@ final class RadarStudioController
             $configKey,
             true
         );
+        // F181: con dos radares, el scope solo muestra la evidencia del radar
+        // seleccionado; mezclarlos falsearía la calibración.
+        $scopeDeviceId = $this->store->deviceId();
         $distances = $this->filterByConfig(
-            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000),
+            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000, $scopeDeviceId),
             $configKey,
             true
         );
@@ -1282,13 +1277,16 @@ final class RadarStudioController
         $now = $this->nowIso();
         $sinceSql = gmdate('Y-m-d H:i:s', time() - $window);
         $configKey = RadarDistanceReport::configKey($settings);
+        // F181: con dos radares, el scope solo muestra la evidencia del radar
+        // seleccionado; mezclarlos falsearía la calibración.
+        $scopeDeviceId = $this->store->deviceId();
         $distances = $this->filterByConfig(
-            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000),
+            (new RadarDistanceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 1000, $scopeDeviceId),
             $configKey,
             false
         );
         $presence = $this->filterByConfig(
-            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500),
+            (new RadarPresenceReportRepository($this->pdo()))->recentForRoom($roomId, $sinceSql, 500, $scopeDeviceId),
             $configKey,
             false
         );
@@ -1303,8 +1301,22 @@ final class RadarStudioController
         // que /radar/live. La BD solo se usa como respaldo: un radar estable en
         // ABSENT no escribe filas nuevas y parecería «sin datos» aunque esté
         // publicando cada pocos segundos.
-        $presenceView = (new PresenceView($this->pdo()))->build($roomId);
-        $presenceRaw = is_array($presenceView['raw'] ?? null) ? $presenceView['raw'] : [];
+        if ($scopeDeviceId !== null) {
+            // F181: frescura y estado del radar seleccionado, no de la sala.
+            $selectedAssessment = (new RadarAssessmentProvider($this->pdo()))
+                ->forDevice($roomId, $scopeDeviceId) ?? [];
+            $selectedSignal = strtoupper((string) ($selectedAssessment['signal'] ?? 'UNKNOWN'));
+            $presenceRaw = [
+                'state' => $selectedSignal,
+                'age_seconds' => is_numeric($selectedAssessment['last_frame_age_seconds'] ?? null)
+                    ? (int) $selectedAssessment['last_frame_age_seconds'] : null,
+                'stale' => strtolower((string) ($selectedAssessment['health'] ?? 'unavailable')) !== 'ok',
+                'presence_report' => null,
+            ];
+        } else {
+            $presenceView = (new PresenceView($this->pdo()))->build($roomId);
+            $presenceRaw = is_array($presenceView['raw'] ?? null) ? $presenceView['raw'] : [];
+        }
         $rawForScope = [
             'state' => $authentic['state'],
             'age_seconds' => array_key_exists('age_seconds', $presenceRaw)
@@ -1361,9 +1373,26 @@ final class RadarStudioController
         $scope['range_gate'] = $rangeGate;
         $scope['range_evaluation'] = $rangeGate;
 
+        $resolverForScope = new RoomRadarResolver($this->pdo());
+        $scopeRadars = [];
+        if ($resolverForScope->isMulti($roomId)) {
+            foreach ($resolverForScope->forRoom($roomId) as $radar) {
+                $scopeRadars[] = [
+                    'device_id' => (int) $radar['id'],
+                    'label' => (string) ($radar['radar_label'] ?? ''),
+                    'radar_number' => (int) ($radar['radar_number'] ?? 0),
+                    'calibrated' => is_array($radar['calibration'] ?? null),
+                    'selected' => (int) $radar['id'] === (int) $device['id'],
+                ];
+            }
+        }
+
         return [
             'room_id' => $roomId,
             'room' => $room,
+            'multi_radar' => $scopeRadars !== [],
+            'selected_device_id' => (int) $device['id'],
+            'radars' => $scopeRadars,
             'device' => [
                 'id' => (int) $device['id'],
                 'external_id' => (string) $device['external_id'],
@@ -1446,8 +1475,42 @@ final class RadarStudioController
     /** @return array<string,mixed>|null */
     private function deviceForRoom(int $roomId): ?array
     {
-        $devices = (new SensorContextBuilder($this->pdo()))->devices($roomId);
-        return $devices['presence'] ?? null;
+        // F181: la fuente única respeta el radar seleccionado en la petición.
+        return (new RoomRadarResolver($this->pdo()))->findForRoom($roomId, $this->store->deviceId());
+    }
+
+    /**
+     * F181: resuelve el radar de la petición y fija el contexto del store.
+     *
+     * Sin `device_id` se usa el primero (comportamiento anterior). Con dos
+     * radares, la UI envía siempre el seleccionado y su estado de calibración
+     * vive en ficheros separados.
+     *
+     * @return array<string,mixed>
+     */
+    private function prepareRadar(int $roomId, ?int $deviceId): array
+    {
+        $resolver = new RoomRadarResolver($this->pdo());
+        if ($deviceId !== null && $deviceId > 0 && !$resolver->belongsToRoom($roomId, $deviceId)) {
+            throw new RuntimeException('device_not_in_room');
+        }
+        $device = $resolver->findForRoom($roomId, $deviceId);
+        if ($device === null) {
+            throw new RuntimeException('presence_device_missing');
+        }
+        $this->store->forDevice($resolver->isMulti($roomId) ? (int) $device['id'] : null);
+        return $device;
+    }
+
+    /** F181: `device_id` del radar seleccionado (query o cuerpo JSON). */
+    private function requestedDeviceId(Request $request): ?int
+    {
+        $raw = $request->query['device_id'] ?? null;
+        if ($raw === null && is_array($request->jsonBody ?? null)) {
+            $raw = $request->jsonBody['device_id'] ?? null;
+        }
+        $id = is_numeric($raw) ? (int) $raw : 0;
+        return $id > 0 ? $id : null;
     }
 
     /** @return array{id:int,code:string,presence_mode:?string,presence_mode_source:string,room_type_code:string} */

@@ -56,16 +56,19 @@ final class RadarDistanceReportRepository
      * @return list<array{id:int,device_id:int,room_id:int,marker:string,session_id:string,
      *                    report_counter:int,distance_m:float,origin:string,config_key:?string,received_at:string}>
      */
-    public function recentForRoom(int $roomId, string $sinceUtc, int $limit = 200): array
+    public function recentForRoom(int $roomId, string $sinceUtc, int $limit = 200, ?int $deviceId = null): array
     {
         $limit = max(1, min(1000, $limit));
-        $stmt = $this->pdo->prepare(
-            'SELECT id, device_id, room_id, marker, session_id, report_counter, distance_m, origin, config_key, received_at
-               FROM radar_distance_reports
-              WHERE room_id = :room_id AND received_at >= :since
-              ORDER BY received_at ASC, id ASC
-              LIMIT :lim'
-        );
+        $sql = 'SELECT id, device_id, room_id, marker, session_id, report_counter, distance_m, origin, config_key, received_at
+                  FROM radar_distance_reports
+                 WHERE room_id = :room_id AND received_at >= :since';
+        if ($deviceId !== null && $deviceId > 0) {
+            $sql .= ' AND device_id = :device_id';
+        }
+        $stmt = $this->pdo->prepare($sql . ' ORDER BY received_at ASC, id ASC LIMIT :lim');
+        if ($deviceId !== null && $deviceId > 0) {
+            $stmt->bindValue(':device_id', $deviceId, PDO::PARAM_INT);
+        }
         $stmt->bindValue(':room_id', $roomId, PDO::PARAM_INT);
         $stmt->bindValue(':since', $sinceUtc);
         $stmt->bindValue(':lim', $limit, PDO::PARAM_INT);
@@ -96,19 +99,24 @@ final class RadarDistanceReportRepository
      * @return array{id:int,device_id:int,room_id:string,marker:string,session_id:string,
      *               report_counter:int,distance_m:float,origin:string,config_key:?string,received_at:string}|null
      */
-    public function findByMarker(int $roomId, string $marker): ?array
+    public function findByMarker(int $roomId, string $marker, ?int $deviceId = null): ?array
     {
         if ($marker === '') {
             return null;
         }
-        $stmt = $this->pdo->prepare(
-            'SELECT id, device_id, room_id, marker, session_id, report_counter,
-                    distance_m, origin, config_key, received_at
-               FROM radar_distance_reports
-              WHERE room_id = :room_id AND marker = :marker
-              LIMIT 1'
-        );
-        $stmt->execute([':room_id' => $roomId, ':marker' => $marker]);
+        $sql = 'SELECT id, device_id, room_id, marker, session_id, report_counter,
+                       distance_m, origin, config_key, received_at
+                  FROM radar_distance_reports
+                 WHERE room_id = :room_id AND marker = :marker';
+        $params = [':room_id' => $roomId, ':marker' => $marker];
+        // F181: el marcador DP9 es único por dispositivo. Sin este filtro, dos
+        // radares podían reutilizar el mismo marcador y mezclar evidencia.
+        if ($deviceId !== null && $deviceId > 0) {
+            $sql .= ' AND device_id = :device_id';
+            $params[':device_id'] = $deviceId;
+        }
+        $stmt = $this->pdo->prepare($sql . ' LIMIT 1');
+        $stmt->execute($params);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
@@ -136,9 +144,10 @@ final class RadarDistanceReportRepository
     public function latestPositiveForRoom(
         int $roomId,
         string $sinceUtc,
-        ?string $configKey = null
+        ?string $configKey = null,
+        ?int $deviceId = null
     ): ?array {
-        return $this->latestPositive($roomId, null, $sinceUtc, $configKey);
+        return $this->latestPositive($roomId, $deviceId, $sinceUtc, $configKey);
     }
 
     /**

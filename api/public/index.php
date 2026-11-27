@@ -905,27 +905,22 @@ function resolvePresenceDeviceForRoom(\PDO $pdo, int $roomId): ?array
 {
     // F93/RF-156: el calibrador atiende cualquier transporte. La exclusión de
     // Zigbee se retira; el handler decide cómo leer/escribir según `transport`.
-    $stmt = $pdo->prepare(
-        "SELECT d.id, d.kind, d.external_id, d.label, d.meta_json, d.last_seen_at, d.battery_pct,
-                d.transport,
-                (d.last_seen_at IS NOT NULL
-                 AND d.last_seen_at >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE)) AS online
-           FROM devices d
-           JOIN rooms r ON r.pack_id = d.pack_id
-          WHERE r.id = :rid AND d.kind = 'PRESENCE'
-            AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(d.meta_json,'\$.presence_source')),'') <> 'disabled'
-          LIMIT 1"
-    );
-    $stmt->execute([':rid' => $roomId]);
-    $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-    if (!$row) {
+    // F181: resolución única (excluye staging y deshabilitados, orden estable).
+    $device = (new \App\Infrastructure\Sensors\RoomRadarResolver($pdo))->findForRoom($roomId, null);
+    if ($device === null) {
         return null;
     }
-    $row['online']    = (bool) ($row['online'] ?? false);
-    $row['transport'] = $row['transport'] !== null ? strtoupper((string) $row['transport']) : 'UNKNOWN';
-    $row['meta']      = !empty($row['meta_json']) ? json_decode($row['meta_json'], true) : null;
-    unset($row['meta_json']);
-    return $row;
+    return [
+        'id' => (int) $device['id'],
+        'kind' => (string) $device['kind'],
+        'external_id' => (string) $device['external_id'],
+        'label' => (string) ($device['label'] ?? ''),
+        'meta' => is_array($device['meta'] ?? null) ? $device['meta'] : null,
+        'last_seen_at' => $device['last_seen_at'] ?? null,
+        'battery_pct' => $device['battery_pct'] ?? null,
+        'transport' => (string) ($device['transport'] ?? 'UNKNOWN'),
+        'online' => (bool) ($device['fresh'] ?? false),
+    ];
 }
 
 // GET /dashboard-api/system-status — health check of background processes
@@ -3530,7 +3525,10 @@ if ($requestPath === '/dashboard-api/sensores/v2/radar/event-stream' && ($_SERVE
         echo json_encode(['error' => 'room_id_required']);
         exit(0);
     }
-    (new \App\Http\Controllers\RadarEventStreamController($pdoProvider()))->stream($roomId);
+    (new \App\Http\Controllers\RadarEventStreamController($pdoProvider()))->stream(
+        $roomId,
+        (int) ($_GET['device_id'] ?? 0) > 0 ? (int) $_GET['device_id'] : null
+    );
 }
 
 if ($requestPath === '/dashboard-api/event-stream' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
