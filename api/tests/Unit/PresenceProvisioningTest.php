@@ -66,7 +66,7 @@ check('acepta --activate y retira el modo banco', str_contains($script, "=== '--
     && str_contains($script, "unset(\$meta['staging'])"));
 check('actualiza pack_id al mover', str_contains($script, "\$fields['pack_id'] = (int) \$room['pack_id']"));
 check('conserva el perfil MQTT del dispositivo', str_contains($script, '$existing->meta[\'mqtt_profile\']'));
-check('perfil por defecto solo si no hay meta', str_contains($script, "$previousProfile = is_array(\$existing?->meta")
+check('perfil por defecto solo si no hay meta', str_contains($script, '$previousProfile = is_array($existing?->meta')
     && str_contains($script, "\$previousProfile : ''"));
 check('conserva el nombre existente sin --friendly', str_contains($script, '$previousFriendly ??'));
 check('acepta --friendly', str_contains($script, 'friendly=') || str_contains($script, "opts['friendly']"));
