@@ -1528,6 +1528,38 @@
   }
 
   /** F181.1: los botones nombran el radar objetivo en salas con dos radares. */
+  /**
+   * F181.1: la sala también viaja en la URL (`?room=<code|id>`), para que un
+   * enlace de soporte abra la misma habitación y el mismo radar.
+   */
+  function applyUrlRoom(attempt) {
+    attempt = attempt || 0;
+    var sel = $('roomSel');
+    if (!sel) return;
+    var wanted = '';
+    try { wanted = new URLSearchParams(location.search).get('room') || ''; } catch (e) { wanted = ''; }
+    if (wanted === '') return;
+    if (!sel.options.length) {
+      if (attempt < 12) setTimeout(function () { applyUrlRoom(attempt + 1); }, 300);
+      return;
+    }
+    var match = null;
+    Array.prototype.forEach.call(sel.options, function (o) {
+      if (match) return;
+      var text = String(o.textContent || '');
+      if (String(o.value) === wanted || text.indexOf(wanted + ' ·') === 0 || text.split(' ·')[0].trim() === wanted) {
+        match = o;
+      }
+    });
+    if (!match) {
+      if (attempt < 12) setTimeout(function () { applyUrlRoom(attempt + 1); }, 300);
+      return;
+    }
+    if (sel.value === match.value) return;
+    sel.value = match.value;
+    sel.dispatchEvent(new Event('change'));
+  }
+
   var DEFAULT_LABELS = {
     btnApplyProfile: 'Aplicar al radar',
     btnReapplyCalibration: 'Reaplicar calibración guardada',
@@ -1839,6 +1871,7 @@
     var fromUrl = '';
     try { fromUrl = new URLSearchParams(location.search).get('tab') || ''; } catch (e) { fromUrl = ''; }
     setTab(fromUrl === 'radar' ? 'radar' : 'verify');
+    applyUrlRoom(0);
   }
 
   function bind(id, fn) {
