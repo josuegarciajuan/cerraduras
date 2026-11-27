@@ -269,9 +269,18 @@ $model = $registry->byId((string) $profile['id']) ?? $registry->defaultModel();
 $log('perfil: ' . $profile['id'] . ' (' . $profile['status'] . ', por ' . $profile['resolved_by'] . ')');
 
 // 2) Ficha del dispositivo.
-// F181b: sin pack no hay comprobaciones de pack; solo antena y etiqueta.
+// F181b: sin pack no hay comprobaciones de pack; solo antena y etiqueta. Un
+// dispositivo que ya estaba en un pack solo deja de estarlo con `--move`.
 if ($room === null) {
     $log('sin pack: no se aplican límites por pack');
+    if ($existing !== null && $existing->packId !== null) {
+        if (!$opts['move']) {
+            $fail('el IEEE ' . $ieee . ' está en el pack ' . (int) $existing->packId
+                . '. Usa --move para dejarlo sin pack.');
+        }
+        $log('movimiento: device ' . $existing->id . ' sale del pack ' . (int) $existing->packId
+            . ' (queda solo en la antena, en banco)');
+    }
 } elseif ($existing !== null && $existing->packId !== null && (int) $existing->packId !== (int) $room['pack_id']) {
     if (!$opts['move']) {
         $fail('el IEEE ' . $ieee . ' ya existe en otro pack (' . $existing->packId . '). '
@@ -306,9 +315,10 @@ $previousFriendly = is_string($meta['friendly_name'] ?? null) && $meta['friendly
 $friendly = is_string($opts['friendly']) && $opts['friendly'] !== ''
     ? (string) $opts['friendly']
     : ($previousFriendly ?? 'radar-' . strtolower(str_replace('0x', '', $ieee)));
+$labelHint = is_string($opts['label'] ?? null) ? trim((string) $opts['label']) : '';
 $label = $room !== null
     ? 'Radar · ' . $room['code']
-    : 'Radar · ' . strtolower(str_replace('0x', '', $ieee));
+    : 'Radar · ' . ($labelHint !== '' ? $labelHint : strtolower(str_replace('0x', '', $ieee)));
 $meta = array_merge($meta, [
     'provider' => Device::TRANSPORT_ZIGBEE2MQTT,
     'model' => $model->family(),
@@ -442,6 +452,9 @@ try {
         ];
         if ($room !== null) {
             $fields['pack_id'] = (int) $room['pack_id'];
+        } elseif ($opts['move']) {
+            // F181b: `--no-pack --move` retira el dispositivo de su pack.
+            $fields['pack_id'] = null;
         }
         $repo->update($deviceId, $fields);
         $repo->updateMeta($deviceId, $meta);
