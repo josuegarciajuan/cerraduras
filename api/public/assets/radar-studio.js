@@ -1528,10 +1528,25 @@
   }
 
   /** F181.1: los botones nombran el radar objetivo en salas con dos radares. */
+  var DEFAULT_LABELS = {
+    btnApplyProfile: 'Aplicar al radar',
+    btnReapplyCalibration: 'Reaplicar calibración guardada',
+    btnBaseline: 'Restaurar ajustes iniciales',
+    btnRestore: 'Restaurar ajustes desde la operación',
+    btnWizardReset: 'Reiniciar'
+  };
+
   function renderWriteLabels() {
     var radar = currentRadar();
+    if (!multi() && !S.writeTarget) {
+      // Una sala de un solo radar conserva los textos de siempre.
+      Object.keys(DEFAULT_LABELS).forEach(function (id) {
+        var el = $(id);
+        if (el && el.textContent !== DEFAULT_LABELS[id]) el.textContent = DEFAULT_LABELS[id];
+      });
+      return;
+    }
     if (!radar) return;
-    if (!multi() && !S.writeTarget) return;
     var name = radarName(radar);
     var map = {
       btnApplyProfile: 'Aplicar a ' + name,
