@@ -1170,11 +1170,19 @@ final class IotSessionService
             PresenceEvent::VALUE_ABSENT => RoomRadarFusion::SIGNAL_ABSENT,
             default => RoomRadarFusion::signalFor($assessment),
         };
+        // F181: un PRESENT sin alcance verificado no puede ocupar la sala por
+        // este radar. Se guarda como UNKNOWN (ni ocupa ni permite vaciar) y la
+        // evidencia sigue viva para la siguiente trama.
+        $rangeStatus = strtolower((string) ($meta['range_gate']['status'] ?? ''));
+        if ($rangeStatus === RadarOperationalRangeDecision::STATUS_UNVERIFIED) {
+            $signal = RoomRadarFusion::SIGNAL_UNKNOWN;
+        }
         $block['signal'] = $signal;
         $block['health'] = RoomRadarFusion::healthFor($assessment);
         $block['assessment'] = $assessment;
         $block['value'] = in_array($value, [PresenceEvent::VALUE_PRESENT, PresenceEvent::VALUE_ABSENT], true)
             ? $value : null;
+        $block['range_status'] = $rangeStatus !== '' ? $rangeStatus : null;
         $marker = (string) ($meta['presence_report']['marker'] ?? ($block['marker'] ?? ''));
         if ($marker !== '') {
             $block['marker'] = $marker;
