@@ -90,6 +90,9 @@ check('--no-pack persiste sin pack', str_contains($script, "\$room !== null ? (i
 check('la antena manda en el perfil MQTT', str_contains($script, "\$expectedPipeline = (string) \$antenna['pipeline_profile'];"));
 check('mapa por antena', str_contains($script, "\$antenna['map_file']"));
 check('las unidades se nombran por perfil', str_contains($script, "'dev' => '-dev',"));
+check('--no-pack exige --move para salir de un pack', str_contains($script, 'Usa --move para dejarlo sin pack.'));
+check('--no-pack --move deja pack_id NULL', str_contains($script, "\$fields['pack_id'] = null;"));
+check('la etiqueta se usa como nombre del dispositivo', str_contains($script, "'Radar · ' . (\$labelHint"));
 
 echo "\n";
 echo str_repeat('-', 60) . "\n";
