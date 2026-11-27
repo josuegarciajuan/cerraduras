@@ -41,6 +41,12 @@ final class ZigbeePackTransferEnginePlanner
     public const D_NOT_SEEN = 'NOT_SEEN';
 
     /**
+     * F153.6: la retirada del origen espera a que esa antena vuelva a estar
+     * conectada. No es un fallo ni un "origen limpio": no bloquea el cierre.
+     */
+    public const CLEANUP_AWAITING_SOURCE = 'AWAITING_SOURCE';
+
+    /**
      * Siguiente paso de un dispositivo.
      *
      * @param array<string,mixed> $row fila de `zigbee_pack_transfer_devices`
@@ -287,10 +293,23 @@ final class ZigbeePackTransferEnginePlanner
         $open = 0;
         $verifyPending = 0;
         $lost = 0;
+        // F153.6: solo bloquea la limpieza que de verdad está intentándose. Un
+        // origen desconectado (`AWAITING_SOURCE`) espera sin frenar el cierre.
+        $cleanupBlocking = 0;
 
         foreach ($devices as $row) {
             $status = strtoupper((string) ($row['status'] ?? 'PENDING'));
             $verify = strtoupper((string) ($row['verify_state'] ?? 'PENDING'));
+            if (array_key_exists('source_cleanup_state', $row)
+                && in_array($status, ['ADOPTED', 'SKIPPED'], true)
+                && in_array(
+                    strtoupper((string) ($row['source_cleanup_state'] ?? '')),
+                    ['PENDING', 'DEFERRED', 'UNCONFIRMED'],
+                    true
+                )
+            ) {
+                $cleanupBlocking++;
+            }
             if ($status === 'ADOPTED') {
                 $adopted++;
                 if ($verify === 'LOST') {
@@ -314,7 +333,7 @@ final class ZigbeePackTransferEnginePlanner
 
         $expired = (bool) ($opts['window_expired'] ?? false);
         $forceClose = (bool) ($opts['force_close'] ?? false);
-        $cleanupPending = (bool) ($opts['cleanup_pending'] ?? false);
+        $cleanupPending = (bool) ($opts['cleanup_pending'] ?? false) || $cleanupBlocking > 0;
         $closePending = (bool) ($opts['window_close_pending'] ?? false);
         $graceExpired = (bool) ($opts['verify_grace_expired'] ?? false);
 

@@ -258,7 +258,8 @@ final class ZigbeePackTransferService
             $warnings[] = 'La antena destino no está conectada: ' . (string) ($connectivity['detail'] ?? '');
         }
         if ($from !== null && !(bool) ($fromConnectivity['online'] ?? false)) {
-            $warnings[] = 'La antena actual no está conectada; su limpieza quedará pendiente hasta que vuelva.';
+            $warnings[] = 'La antena actual no está conectada: el cambio continuará y la retirada de sus '
+                . 'dispositivos quedará pendiente hasta que vuelva.';
         }
         if ($from !== null && $from->id !== $target->id
             && strcasecmp((string) $from->coordinatorIeee, (string) $target->coordinatorIeee) === 0
@@ -1460,12 +1461,9 @@ final class ZigbeePackTransferService
                 continue;
             }
             $result = $this->cleanupSource($row, $target);
-            $this->transfers->updateDevice((int) $row['id'], [
-                'source_cleanup_state' => $result['state'],
-                'source_cleanup_error' => $result['error'],
-                'source_cleanup_attempts' => (int) ($row['source_cleanup_attempts'] ?? 0) + 1,
-            ]);
-            if ($result['state'] !== 'DONE' && $result['state'] !== 'SKIPPED') {
+            $this->applyCleanupResult($row, $result);
+            // F153.6: el origen desconectado espera turno; no bloquea el cierre.
+            if (!in_array($result['state'], ['DONE', 'SKIPPED', ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE], true)) {
                 $pending = true;
             }
             if ($result['changed']) {
@@ -1491,19 +1489,34 @@ final class ZigbeePackTransferService
                 continue;
             }
             $result = $this->cleanupSource($row, $target);
-            $this->transfers->updateDevice((int) $row['id'], [
-                'source_cleanup_state' => $result['state'],
-                'source_cleanup_error' => $result['error'],
-                'source_cleanup_attempts' => (int) ($row['source_cleanup_attempts'] ?? 0) + 1,
-            ]);
+            $this->applyCleanupResult($row, $result);
             $count++;
         }
         return $count;
     }
 
     /**
+     * Persiste el veredicto de la limpieza. Los intentos solo cuentan cuando
+     * de verdad se habló con la antena: esperar a que vuelva no los agota.
+     *
      * @param array<string,mixed> $row
-     * @return array{state:string,error:?string,changed:bool,message:string}
+     * @param array{state:string,error:?string,changed:bool,attempted:bool,message:string} $result
+     */
+    private function applyCleanupResult(array $row, array $result): void
+    {
+        $fields = [
+            'source_cleanup_state' => $result['state'],
+            'source_cleanup_error' => $result['error'],
+        ];
+        if ($result['attempted'] ?? true) {
+            $fields['source_cleanup_attempts'] = (int) ($row['source_cleanup_attempts'] ?? 0) + 1;
+        }
+        $this->transfers->updateDevice((int) $row['id'], $fields);
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @return array{state:string,error:?string,changed:bool,attempted:bool,message:string}
      */
     private function cleanupSource(array $row, ZigbeeAntenna $target): array
     {
@@ -1512,50 +1525,44 @@ final class ZigbeePackTransferService
         $fromId = isset($row['from_antenna_id']) && $row['from_antenna_id'] !== null
             ? (int) $row['from_antenna_id'] : null;
         if ($fromId === null || $fromId === $target->id) {
-            return ['state' => 'SKIPPED', 'error' => null, 'changed' => $previous !== 'SKIPPED', 'message' => 'sin antena de origen'];
+            return ['state' => 'SKIPPED', 'error' => null, 'changed' => $previous !== 'SKIPPED', 'attempted' => false, 'message' => 'sin antena de origen'];
         }
         $source = $this->antennas->findById($fromId);
         if ($source === null) {
-            return ['state' => 'SKIPPED', 'error' => null, 'changed' => $previous !== 'SKIPPED', 'message' => 'antena de origen inexistente'];
-        }
-
-        $connectivity = $this->connectivity->forAntenna($source);
-        if (!(bool) ($connectivity['online'] ?? false)) {
-            // F153.4: un origen caído no puede bloquear el cierre para siempre.
-            // Tras el tope se abandona la retirada remota (queda anotado) y se
-            // sacan los dispositivos del mapa local del origen; el cambio de
-            // antena se cierra y la limpieza en Z2M se hará al reconectarlo.
-            if ($attempts >= self::MAX_CLEANUP_ATTEMPTS) {
-                $oldFriendly = trim((string) ($row['source_friendly'] ?? ''));
-                $ieee = strtolower((string) ($row['ieee'] ?? ''));
-                if ($oldFriendly !== '' && $ieee !== '') {
-                    try {
-                        DeviceMapFile::removeMany($this->mapPath($source), [
-                            ZigbeeAntennaNaming::topic($oldFriendly, $source->topicPrefix) => $ieee,
-                        ]);
-                        $this->restartSpool($source);
-                    } catch (Throwable) {
-                        // Limpieza local best-effort.
-                    }
-                }
-                return [
-                    'state' => 'SKIPPED',
-                    'error' => 'antena de origen sin conexión; retirada en Zigbee2MQTT pendiente',
-                    'changed' => $previous !== 'SKIPPED',
-                    'message' => 'antena anterior sin conexión: desvinculado del mapa local; '
-                        . 'la retirada en su Zigbee2MQTT queda pendiente de reconexión',
-                ];
-            }
-            return [
-                'state' => 'DEFERRED',
-                'error' => mb_substr((string) ($connectivity['detail'] ?? 'antena de origen no conectada'), 0, 255),
-                'changed' => $previous !== 'DEFERRED',
-                'message' => 'limpieza del origen aplazada: ' . (string) ($connectivity['detail'] ?? ''),
-            ];
+            return ['state' => 'SKIPPED', 'error' => null, 'changed' => $previous !== 'SKIPPED', 'attempted' => false, 'message' => 'antena de origen inexistente'];
         }
 
         $ieee = strtolower((string) ($row['ieee'] ?? ''));
         $oldFriendly = trim((string) ($row['source_friendly'] ?? ''));
+
+        $connectivity = $this->connectivity->forAntenna($source);
+        if (!(bool) ($connectivity['online'] ?? false)) {
+            // F153.6: un origen desconectado no se reintenta ni se abandona: el
+            // cambio de antena sigue y la retirada queda ESPERANDO a que esa
+            // antena vuelva. No cuenta como intento (no hay ninguno remoto).
+            // Se retira ya del mapa local para que el spool de origen no siga
+            // atribuyéndole tráfico de un dispositivo que ya vive en otra red.
+            if ($oldFriendly !== '' && $ieee !== '') {
+                try {
+                    DeviceMapFile::removeMany($this->mapPath($source), [
+                        ZigbeeAntennaNaming::topic($oldFriendly, $source->topicPrefix) => $ieee,
+                    ]);
+                    $this->restartSpool($source);
+                } catch (Throwable) {
+                    // Limpieza local best-effort.
+                }
+            }
+            $reason = (string) ($connectivity['detail'] ?? 'antena de origen no conectada');
+            return [
+                'state' => ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE,
+                'error' => mb_substr('origen sin conexión: ' . $reason, 0, 255),
+                'changed' => $previous !== ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE,
+                'attempted' => false,
+                'message' => 'antena anterior desconectada (' . $reason . '): el cambio continúa; '
+                    . 'la retirada se completará cuando vuelva',
+            ];
+        }
+
         $removed = false;
         try {
             $removed = $this->bridge->remove($source, $oldFriendly !== '' ? $oldFriendly : $ieee, true);
@@ -1564,6 +1571,7 @@ final class ZigbeePackTransferService
                 'state' => 'DEFERRED',
                 'error' => mb_substr($e->getMessage(), 0, 255),
                 'changed' => $previous !== 'DEFERRED',
+                'attempted' => true,
                 'message' => 'limpieza del origen aplazada: ' . mb_substr($e->getMessage(), 0, 160),
             ];
         }
@@ -1606,6 +1614,7 @@ final class ZigbeePackTransferService
             // Solo se audita cuando cambia el estado: sin esto el motor escribía
             // un aviso cada pocos segundos (F153.1).
             'changed' => $verdict['state'] !== $previous,
+            'attempted' => true,
             'message' => $verdict['message'],
         ];
     }
@@ -1699,6 +1708,7 @@ final class ZigbeePackTransferService
         $cleanupDone = 0;
         $cleanupPending = 0;
         $cleanupUnconfirmed = 0;
+        $cleanupAwaiting = 0;
         $lost = 0;
         $awaiting = 0;
         foreach ($transfer->devices as $row) {
@@ -1724,6 +1734,9 @@ final class ZigbeePackTransferService
             } elseif ($cleanup === 'UNCONFIRMED') {
                 // F153: no se puede decir "origen limpio" sin confirmación.
                 $cleanupUnconfirmed++;
+            } elseif ($cleanup === ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE) {
+                // F153.6: pendiente de que la antena de origen vuelva.
+                $cleanupAwaiting++;
             } elseif (in_array($cleanup, ['PENDING', 'DEFERRED', 'FAILED'], true)
                 && $rowStatus !== 'FAILED' && $rowStatus !== 'NOT_SEEN'
             ) {
@@ -1761,6 +1774,7 @@ final class ZigbeePackTransferService
                 'done' => $cleanupDone,
                 'pending' => $cleanupPending,
                 'unconfirmed' => $cleanupUnconfirmed,
+                'awaiting_source' => $cleanupAwaiting,
             ],
             'from_antenna_id' => $transfer->fromAntennaId,
             'to_antenna_id' => $target->id,
@@ -2323,6 +2337,7 @@ final class ZigbeePackTransferService
             'unverified' => 0,
             'cleanup_pending' => 0,
             'cleanup_unconfirmed' => 0,
+            'cleanup_awaiting_source' => 0,
         ];
         foreach ($transfer->devices as $row) {
             $status = (string) $row['status'];
@@ -2353,6 +2368,9 @@ final class ZigbeePackTransferService
             $cleanup = strtoupper((string) ($row['source_cleanup_state'] ?? 'PENDING'));
             if ($cleanup === 'UNCONFIRMED') {
                 $counts['cleanup_unconfirmed']++;
+            }
+            if ($cleanup === ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE) {
+                $counts['cleanup_awaiting_source']++;
             }
             if (in_array($cleanup, ['PENDING', 'DEFERRED', 'FAILED'], true)
                 && in_array($status, ['ADOPTED', 'SKIPPED'], true)

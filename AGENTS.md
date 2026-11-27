@@ -292,6 +292,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F148 Indicador de luz en el listado de habitaciones** | **`RoomControlTest` + `PanelV2UiTest`** | **Implementado: columna Luz con icono y color reales (encendida amarilla/apagada gris/pendiente/sin datos/inalcanzable), el propio indicador conmuta, `GET /api/v1/rooms/light-states` y poller de 4 s que parchea solo la celda; sin migración, sin Tuya y sin pollers de sistema** |
 | **F149 Plano 3D en vivo del hotel (Vía Valentia)** | **`api/bin/verify-f149.sh` (12 fases) + `tools/map3d-e2e`** | **Implementado (fases 0–11): 60 habitaciones con planta, plantilla y seed idempotente, estado agregado con ETag y SSE limitado, edición de posiciones con revisión optimista, gate propio con patrón y `/viavalentia`, maqueta 3D con Three.js y calibración contra las cámaras, estado en vivo compartido con el dashboard, control (abrir/luz/ficha/ocupaciones/cámara), navegación con ascensor, filtros, teclado y accesibilidad, editor visual y plano embebido en `/panel#ro`** |
 | **F151 Pinout definitivo R35D-B (DIR GPIO16, pulsador GPIO21)** | **`R35dProductionSketchTest`/`R35dTagProbeSketchTest` + `FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`EspVariantTest`/`F116RemoteOpenTest`** | **Implementado (código, compilación y OTA): pines definitivos, DIR en lectura desde el arranque, `CERRADURA 2.9-ota` e `IMAN 2.7-ota`; OTA verificado en HOTEL1 (`4423d19fc114`, 2026-11-24); resto de packs sin tocar** |
+| **F153.6 Origen desconectado no bloquea el cambio** | **`ZigbeePackTransferPlannerTest`/`ZigbeeTransferEngineContractTest`** | **Implementado: `AWAITING_SOURCE` sin tope, el pack cierra `COMPLETED` y la retirada se reanuda al volver el origen; migración 0172** |
 | **F153 Verdad del cambio de antena y coherencia de dispositivos** | **`ZigbeeAntennaConsistencyTest`/`ZigbeePackTransferEnginePlannerTest`/`ZigbeeTransferEngineContractTest` + BLOCK 114** | **Implementado: verificación por datos reales, `LOST`/`DEGRADED`/`PENDING_VERIFICATION`, limpieza de origen confirmada, reverificación a 20/60/180 s, coherencia BD↔antena (CLI/endpoint/health) y freno de cambios seguidos; migración 0168** |
 | **F179 Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN`** | **`StandardOccupancyRadarHealthTest` (16) + BLOCK 106** | **Implementado: la salud del radar es la misma para puerta y presencia (estado vivo, no la última fila), `RADAR_SILENCE_ABSENCE_SECONDS` (def. 300) acepta ausencia con última lectura ABSENT, la incertidumbre nacida del propio ciclo de puerta se resuelve (`entry_cycle_cleared`), el resolutor no escribe sin cambio material; sin migración, sin Tuya y sin pollers** |
 | **F180 Sentido del ciclo de puerta y vacío imposible sin salida** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest`/`StandardOccupancyV2Test` + BLOCK 115** | **Implementado: un `OPEN` repetido (rebote del SNZB-04P) ya no invierte el ciclo de entrada en salida, el sentido se decide con el estado previo, la entrada queda acreditada por sensores (`occupancy_json.entry_evidence_ms`) y el resolutor de plazos la respeta; `exit-scan` deja de fallar con HY093 al marcar el switch inalcanzable; replay del corpus real de HOTEL1 sin vacíos; sin migración, sin Tuya y sin pollers** |
@@ -2779,6 +2780,26 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Reintento**: reabre `LOST`, limpia `listed_at`/`live_at`/`left_at` y la
   limpieza del origen, y reinicia la reverificación.
 - **Sin migración, sin Tuya y sin pollers.**
+
+### F153.6 — El origen desconectado no bloquea el cambio de antena (RF-691…RF-694)
+
+- **Motivo**: el 2026-11-26 `oficina-1` («Antena oficina · desarrollo») estaba
+  desconectada durante los cambios de HOTEL2/HOTEL3/HOTEL4. La retirada se
+  reintentaba 5 veces, después se marcaba `SKIPPED` y el panel la contaba como
+  «origen limpio», aunque los dispositivos seguían listados en su Zigbee2MQTT.
+  No había forma de reanudarla al volver la antena.
+- **Regla**: antes de retirar se consulta la conectividad del origen. Si está
+  `online` se hace el `device/remove` normal. Si no, la fila queda
+  `AWAITING_SOURCE`, no consume intentos, no bloquea el cierre (el pack puede
+  terminar `COMPLETED`) y el dispositivo se retira ya del mapa local del origen.
+- **Reanudación**: `pendingSourceCleanup` devuelve esas filas sin tope; en cuanto
+  el origen vuelve a `online`, la pasada normal del worker retira, relee y cierra
+  en `DONE`.
+- **Panel**: «origen desconectado · retirada pendiente», contador
+  `source_cleanup.awaiting_source` en resumen e informe.
+- **Migración** `0172` (valor `AWAITING_SOURCE` + conversión de los `SKIPPED` por
+  origen caído). **Tests**: `ZigbeePackTransferPlannerTest`,
+  `ZigbeeTransferEngineContractTest`. Sin Tuya y sin pollers.
 
 ### F151.1 — Reset de WiFi con pulsación larga y diagnóstico del portal
 
