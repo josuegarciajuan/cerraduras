@@ -45,7 +45,16 @@
     lastSoak: 0,
     roomRetries: 0,
     motionTimer: null,
-    tab: 'verify'
+    tab: 'verify',
+    // F181.1 — estado por radar
+    roster: {},          // device_id -> resumen fusionado de /live y /scope
+    selected: 0,         // radar objetivo de la calibración
+    fusion: null,        // decisión fusionada de la habitación
+    dirty: 0,            // radar con cambios locales sin aplicar
+    lastOkAt: 0,         // última lectura válida (para marcar datos en pausa)
+    staleShown: false,
+    writeTarget: null,   // {room_id, device_id, label} capturado al escribir
+    busyError: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -55,11 +64,30 @@
     if (!sel.value && sel.options.length) sel.value = sel.options[0].value;
     return parseInt(sel.value, 10) || 0;
   }
-  // F181: radar seleccionado dentro de la sala. 0 = el primero (comportamiento
-  // anterior); la UI solo muestra el selector cuando hay dos radares.
+  // F181.1: radar objetivo seleccionado en la consola dual. El `<select>`
+  // queda como fallback progresivo y se mantiene sincronizado.
   function deviceId() {
+    var id = Number(S.selected) || 0;
+    if (id > 0) return id;
     var sel = $('radarSel');
     return sel ? (parseInt(sel.value, 10) || 0) : 0;
+  }
+  function multi() { return Object.keys(S.roster).length > 1; }
+  function multiUi() { return window.RadarMultiUI || null; }
+  function urlDeviceId() {
+    try {
+      var p = new URLSearchParams(window.location.search);
+      return parseInt(p.get('device_id'), 10) || 0;
+    } catch (e) { return 0; }
+  }
+  function currentRadar() {
+    var id = deviceId();
+    return id > 0 ? (S.roster[id] || null) : null;
+  }
+  function radarName(radar) {
+    var ui = multiUi();
+    if (ui) return ui.deviceLabel(radar || {});
+    return (radar && radar.label) || 'Radar';
   }
   function deviceQuery() {
     var id = deviceId();
@@ -96,6 +124,19 @@
     } finally {
       clearTimeout(to);
     }
+  }
+
+  /** F181.1: presenta el bloqueo por calibración del otro radar. */
+  function handleBusyError(e) {
+    var ui = multiUi();
+    var data = (e && e.data) || null;
+    var model = ui && ui.busyModel ? ui.busyModel(data) : null;
+    if (!model) return false;
+    S.busyError = model;
+    toast(model.title + '. ' + model.sub);
+    var st = $('applyStatus');
+    if (st) st.textContent = model.title + '. ' + model.sub;
+    return true;
   }
 
   function toast(msg) {
@@ -163,46 +204,250 @@
     return payload;
   }
 
-  // F181: selector de radar. Solo aparece cuando la sala tiene dos sensores.
+  // F181.1: roster por radar. Fusiona /live y /scope sin degradar datos y
+  // mantiene la selección explícita. El `<select>` sigue siendo el fallback.
   function applyRadarRoster(payload) {
+    if (!payload) return;
+    var ui = multiUi();
+    var list = Array.isArray(payload.radars) ? payload.radars : [];
+    if (ui) {
+      S.roster = ui.mergeRoster(S.roster, list);
+    } else {
+      list.forEach(function (r) {
+        if (r && r.device_id) S.roster[Number(r.device_id)] = Object.assign({}, S.roster[Number(r.device_id)] || {}, r);
+      });
+    }
+    if (payload.fusion) S.fusion = payload.fusion;
+    var radars = ui ? ui.rosterList(S.roster) : rosterListLocal();
+    S.selected = ui
+      ? ui.chooseSelected(radars, S.selected, urlDeviceId())
+      : (S.selected || (radars[0] && Number(radars[0].device_id)) || 0);
+
     var wrap = $('radarWrap');
     var sel = $('radarSel');
-    if (!wrap || !sel || !payload) return;
-    var list = Array.isArray(payload.radars) ? payload.radars : [];
-    if (list.length < 2) {
-      wrap.classList.remove('visible');
-      sel.innerHTML = '';
+    if (sel) {
+      if (radars.length < 2) {
+        sel.innerHTML = '';
+      } else {
+        var options = '';
+        radars.forEach(function (r) {
+          var id = Number(r.device_id);
+          options += '<option value="' + id + '">' + esc(radarName(r))
+            + (r.calibrated ? ' · calibrado' : '') + '</option>';
+        });
+        if (sel.innerHTML !== options) sel.innerHTML = options;
+        sel.value = String(S.selected);
+      }
+    }
+    if (wrap) wrap.classList.toggle('visible', radars.length >= 2);
+    syncUrlDevice();
+    renderDual();
+  }
+
+  function rosterListLocal() {
+    var out = [];
+    Object.keys(S.roster).forEach(function (k) { out.push(S.roster[k]); });
+    out.sort(function (a, b) {
+      return (Number(a.radar_number) || 999) - (Number(b.radar_number) || 999)
+        || Number(a.device_id) - Number(b.device_id);
+    });
+    return out;
+  }
+
+  function syncUrlDevice() {
+    if (!S.selected) return;
+    try {
+      var url = new URL(window.location.href);
+      if (url.searchParams.get('device_id') !== String(S.selected)) {
+        url.searchParams.set('device_id', String(S.selected));
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch (e) { /* entornos sin URL */ }
+  }
+
+  /** F181.1: consola dual, fusión, comparación e identidad del objetivo. */
+  function renderDual() {
+    var ui = multiUi();
+    var radars = ui ? ui.rosterList(S.roster) : rosterListLocal();
+    var box = $('radarDual');
+    var cards = $('radarCards');
+    var hasMulti = radars.length >= 2;
+    if (box) box.classList.toggle('hidden', !hasMulti);
+    if (cards) {
+      if (!hasMulti) {
+        cards.innerHTML = '';
+      } else {
+        var html = '';
+        radars.forEach(function (r) {
+          var m = ui ? ui.cardModel(r, S.selected) : { device_id: r.device_id, title: radarName(r), subtitle: '', signal: '', signal_tone: '', health: '', health_tone: '', age: '', calibration: '', selected: false, selectedText: '' };
+          var disabled = (S.busy && Number(m.device_id) !== Number(S.selected)) ? ' disabled' : '';
+          html += '<button type="button" class="rcard" role="radio" aria-checked="' + (m.selected ? 'true' : 'false') + '"'
+            + ' data-radar="' + esc(m.device_id) + '"' + disabled + ' aria-label="' + esc(m.title + ' · ' + m.signal + ' · ' + m.health) + '">'
+            + '<div class="rcard-top"><span class="rcard-name">' + esc(m.title) + '</span>'
+            + '<span class="rcard-id">' + esc(m.subtitle) + '</span></div>'
+            + '<div class="rcard-row">'
+            + '<span class="pill ' + esc(m.signal_tone) + '">' + esc(m.signal) + '</span>'
+            + '<span class="pill ' + esc(m.health_tone) + '">' + esc(m.health) + '</span>'
+            + '<span>' + esc(m.age) + '</span>'
+            + '<span class="pill ' + (m.calibrated ? 'ok' : 'dim') + '">' + esc(m.calibration) + '</span>'
+            + (m.model ? '<span class="dim">' + esc(m.model) + '</span>' : '')
+            + '</div>'
+            + '<div class="rcard-sel">' + esc(m.selectedText) + '</div>'
+            + '</button>';
+        });
+        if (cards.innerHTML !== html) cards.innerHTML = html;
+      }
+    }
+    var fusionEl = $('fusionBar');
+    if (fusionEl) {
+      if (!hasMulti) {
+        fusionEl.className = 'fusion-bar';
+        fusionEl.innerHTML = '';
+      } else {
+        var f = ui ? ui.fusionModel(S.fusion, radars) : { title: '', sub: '', tone: '' };
+        var fhtml = '<strong>' + esc(f.title) + '</strong><span>' + esc(f.sub) + '</span>';
+        if (fusionEl.innerHTML !== fhtml) fusionEl.innerHTML = fhtml;
+        fusionEl.className = 'fusion-bar ' + (f.tone || '');
+      }
+    }
+    renderCompare(radars);
+    renderTarget();
+  }
+
+  function renderCompare(radars) {
+    var host = $('radarCompare');
+    var body = $('compareBody');
+    if (!host || !body) return;
+    var hasMulti = radars.length >= 2;
+    host.hidden = !hasMulti;
+    if (!hasMulti) { body.innerHTML = ''; return; }
+    var rows = [
+      ['Señal', function (r) { return (multiUi() ? multiUi().signalLabel(multiUi().signalOf(r)).text : String(r.signal || '')); }],
+      ['Salud', function (r) { return (multiUi() ? multiUi().healthLabel(multiUi().healthOf(r)).text : String(r.health || '')); }],
+      ['Último reporte', function (r) { return (multiUi() ? multiUi().ageLabel(r.age_s) : String(r.age_s != null ? r.age_s + ' s' : '—')); }],
+      ['Calibración', function (r) { return r.calibrated ? 'Guardada' : 'Pendiente'; }],
+      ['Modelo', function (r) { return r.model || '—'; }],
+      ['Alcance', function (r) { return r.maximum_range != null ? Number(r.maximum_range).toFixed(2) + ' m' : '—'; }],
+      ['Sensibilidad', function (r) { return r.radar_sensitivity != null ? String(r.radar_sensitivity) : '—'; }]
+    ];
+    var html = '<table><thead><tr><th>Métrica</th>';
+    radars.forEach(function (r) { html += '<th>' + esc(radarName(r)) + '</th>'; });
+    html += '</tr></thead><tbody>';
+    rows.forEach(function (row) {
+      html += '<tr><th scope="row">' + esc(row[0]) + '</th>';
+      radars.forEach(function (r) { html += '<td>' + esc(row[1](r)) + '</td>'; });
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    if (body.innerHTML !== html) body.innerHTML = html;
+  }
+
+  /** Identidad persistente del radar que se está calibrando. */
+  function renderTarget() {
+    var radar = currentRadar();
+    var radarLabel = radar ? radarName(radar) : '';
+    var show = !!radar && multi();
+    ['targetBanner', 'targetBannerSide'].forEach(function (id, index) {
+      var box = $(id);
+      if (!box) return;
+      box.classList.toggle('hidden', !show);
+      if (!show) return;
+      var title = $(index === 0 ? 'targetTitle' : 'targetTitleSide');
+      var sub = $(index === 0 ? 'targetSub' : 'targetSubSide');
+      if (title) title.textContent = 'CALIBRANDO ' + radarLabel;
+      if (sub) {
+        var parts = [];
+        if (radar.device_id) parts.push('dispositivo ' + radar.device_id);
+        if (radar.model) parts.push(radar.model);
+        if (S.dirty === Number(radar.device_id)) parts.push('cambios sin aplicar');
+        sub.textContent = parts.join(' · ');
+      }
+    });
+    renderWriteLabels();
+  }
+
+  function selectRadar(id) {
+    var target = Number(id) || 0;
+    if (target <= 0 || target === Number(S.selected)) return;
+    if (S.busy) {
+      toast('Termina la operación en curso antes de cambiar de radar');
       return;
     }
-    var current = deviceId();
-    var found = list.some(function (r) { return Number(r.device_id) === current; });
-    if (!current || !found) current = Number(payload.selected_device_id || list[0].device_id);
-    sel.innerHTML = '';
-    list.forEach(function (r) {
-      var o = document.createElement('option');
-      o.value = String(r.device_id);
-      o.textContent = (r.label || ('Radar ' + r.device_id)) + (r.calibrated ? ' · calibrado' : '');
-      sel.appendChild(o);
-    });
-    sel.value = String(current);
-    wrap.classList.add('visible');
+    if (S.dirty > 0 && S.dirty !== target) {
+      var name = radarName(S.roster[S.dirty] || {});
+      if (!window.confirm('Tienes cambios sin aplicar en ' + name + '. ¿Descartarlos y cambiar de radar?')) {
+        return;
+      }
+      S.dirty = 0;
+    }
+    S.selected = target;
+    var sel = $('radarSel');
+    if (sel) sel.value = String(target);
+    syncUrlDevice();
+    S.scope = null;
+    S.live = null;
+    S.wizard = null;
+    S.steps = [];
+    S.preview = null;
+    S.recommendation = null;
+    S.active = null;
+    S.busyError = null;
+    var directOut = $('calibrationDirect');
+    if (directOut) directOut.textContent = '';
+    if (S.motionTimer) { clearInterval(S.motionTimer); S.motionTimer = null; }
+    renderDual();
+    if (S.tab === 'radar') { stopPolling(); startPolling(); }
   }
 
   async function fetchLive() {
     if (!roomId() || S.liveBusy || S.tab !== 'radar') return;
     S.liveBusy = true;
     var seq = ++S.liveSeq;
+    var target = { room_id: roomId(), device_id: deviceId() };
     try {
-      var data = await api(API + '/live?room_id=' + roomId() + deviceQuery(), { cache: 'no-store' });
+      var data = await api(API + '/live?room_id=' + target.room_id + deviceQuery(), { cache: 'no-store' });
       if (seq !== S.liveSeq) return;
+      if (!answerFitsTarget(data, target)) return;
       S.live = data;
+      S.lastOkAt = Date.now();
       applyRadarRoster(data);
       renderLive();
+      renderPaused(false);
     } catch (e) {
-      // Se conserva el último estado; el tick local lo marca stale.
+      // Se conserva el último estado, pero marcado como antiguo.
+      renderPaused(true, e && e.message);
     } finally {
       S.liveBusy = false;
     }
+  }
+
+  /**
+   * F181.1: descarta respuestas que ya no corresponden al radar seleccionado.
+   * Evita pintar la respuesta de un radar dentro del workspace de otro.
+   */
+  function answerFitsTarget(data, target) {
+    if (!data) return false;
+    var ui = multiUi();
+    if (ui && ui.matchesTarget) return ui.matchesTarget(data, target);
+    if (target.device_id > 0 && data.selected_device_id != null) {
+      return Number(data.selected_device_id) === Number(target.device_id);
+    }
+    return true;
+  }
+
+  function renderPaused(stale, message) {
+    var el = $('dataPaused');
+    if (!el) return;
+    var ageMs = S.lastOkAt ? (Date.now() - S.lastOkAt) : 0;
+    var show = stale || (S.lastOkAt > 0 && ageMs > 6000);
+    el.classList.toggle('hidden', !show);
+    if (!show) { S.staleShown = false; return; }
+    S.staleShown = true;
+    var seconds = S.lastOkAt ? Math.round(ageMs / 1000) : null;
+    el.textContent = seconds === null
+      ? 'Sin datos del radar todavía. Reintentando conexión…'
+      : 'Datos en pausa · última actualización hace ' + seconds + ' s. Reintentando conexión…'
+        + (message ? ' (' + message + ')' : '');
   }
 
   async function fetchScope() {
@@ -217,10 +462,13 @@
     S.roomRetries = 0;
     S.scopeBusy = true;
     var seq = ++S.scopeSeq;
+    var target = { room_id: roomId(), device_id: deviceId() };
     try {
-      var data = await api(API + '/scope?room_id=' + roomId() + '&window=60' + deviceQuery(), { cache: 'no-store' });
+      var data = await api(API + '/scope?room_id=' + target.room_id + '&window=60' + deviceQuery(), { cache: 'no-store' });
       if (seq !== S.scopeSeq) return;
+      if (!answerFitsTarget(data, target)) return;
       S.scope = data;
+      S.lastOkAt = S.lastOkAt || Date.now();
       applyRadarRoster(data);
       if (!S.live) {
         S.live = liveFromScope(data);
@@ -353,6 +601,12 @@
     if (diag) diag.innerHTML = '';
   }
 
+  function tickPaused() {
+    if (!S.lastOkAt) return;
+    var ageMs = Date.now() - S.lastOkAt;
+    if (ageMs > 6000 && !S.staleShown) renderPaused(true);
+  }
+
   function currentScope() {
     if (!S.scope) return null;
     var sc = S.scope.scope;
@@ -368,6 +622,7 @@
   }
 
   function render() {
+    renderDual();
     if (S.live) renderLive();
     if (S.scope && S.scope.scope) renderScope();
     if (!S.live && (!S.scope || !S.scope.scope)) { renderError('sin datos'); return; }
@@ -943,7 +1198,9 @@
 
   function markPending() {
     S.preview = readControls();
+    S.dirty = deviceId();
     updateSliderLabels();
+    renderTarget();
     render();
   }
 
@@ -1147,6 +1404,7 @@
       S.scope = data.scope;
       S.preview = null;
       S.active = null;
+      S.dirty = 0;
       try {
         var w = await postWizard('profile_applied');
         applyWizardData(w);
@@ -1171,10 +1429,12 @@
       toast('Perfil aplicado; calibración guiada reiniciada');
     } catch (e) {
       if (e.data && e.data.scope) S.scope = e.data.scope;
-      var st2 = $('applyStatus');
-      if (st2) st2.textContent = e.message;
+      if (!handleBusyError(e)) {
+        var st2 = $('applyStatus');
+        if (st2) st2.textContent = e.message;
+        toast(e.message);
+      }
       render();
-      toast(e.message);
     } finally {
       setBusy(false);
     }
@@ -1208,7 +1468,7 @@
       return data;
     } catch (e) {
       if (e.data && e.data.scope) S.scope = e.data.scope;
-      if (statusEl) statusEl.textContent = e.message;
+      if (!handleBusyError(e) && statusEl) statusEl.textContent = e.message;
       render();
       return null;
     } finally {
@@ -1243,7 +1503,46 @@
       S.busyMessage = '';
     }
     Array.prototype.forEach.call(document.querySelectorAll('#view-radar button'), function (b) {
+      // F181.1: durante una escritura tampoco se puede cambiar de radar.
       b.disabled = !!on;
+    });
+    var roomSel = $('roomSel');
+    if (roomSel) roomSel.disabled = !!on;
+    var radarSel = $('radarSel');
+    if (radarSel) radarSel.disabled = !!on;
+    Array.prototype.forEach.call(document.querySelectorAll('#radarCards .rcard'), function (b) {
+      b.disabled = !!on;
+    });
+    if (on) {
+      var radar = currentRadar();
+      S.writeTarget = {
+        room_id: roomId(),
+        device_id: deviceId(),
+        label: radar ? radarName(radar) : ''
+      };
+      renderWriteLabels();
+    } else {
+      S.writeTarget = null;
+      renderWriteLabels();
+    }
+  }
+
+  /** F181.1: los botones nombran el radar objetivo en salas con dos radares. */
+  function renderWriteLabels() {
+    var radar = currentRadar();
+    if (!radar) return;
+    if (!multi() && !S.writeTarget) return;
+    var name = radarName(radar);
+    var map = {
+      btnApplyProfile: 'Aplicar a ' + name,
+      btnReapplyCalibration: 'Reaplicar en ' + name,
+      btnBaseline: 'Restaurar ajustes de ' + name,
+      btnRestore: 'Restaurar ajustes de ' + name + ' desde la operación',
+      btnWizardReset: 'Reiniciar guía de ' + name
+    };
+    Object.keys(map).forEach(function (id) {
+      var el = $(id);
+      if (el && el.textContent !== map[id]) el.textContent = map[id];
     });
   }
 
@@ -1410,6 +1709,7 @@
     S.ageTimer = setInterval(function () {
       if (document.hidden || S.tab !== 'radar') return;
       tickLiveAge();
+      tickPaused();
     }, 1000);
     S.bufferTimer = setInterval(function () {
       if (S.tab !== 'radar') return;
@@ -1443,6 +1743,9 @@
       sel.addEventListener('change', function () {
         S.scope = null; S.live = null; S.wizard = null; S.steps = [];
         S.preview = null; S.recommendation = null; S.active = null;
+        S.roster = {}; S.selected = 0; S.fusion = null; S.dirty = 0;
+        S.lastOkAt = 0; S.busyError = null;
+        renderDual();
         var directOut = $('calibrationDirect');
         if (directOut) directOut.textContent = '';
         if (S.motionTimer) { clearInterval(S.motionTimer); S.motionTimer = null; }
@@ -1452,13 +1755,28 @@
     var radarSel = $('radarSel');
     if (radarSel) {
       radarSel.addEventListener('change', function () {
-        // Cambiar de radar no cancela la calibración del otro: su estado vive
-        // en un fichero propio. Solo se recarga la vista del seleccionado.
-        S.scope = null; S.live = null; S.wizard = null; S.steps = [];
-        S.preview = null; S.recommendation = null; S.active = null;
-        var directOut = $('calibrationDirect');
-        if (directOut) directOut.textContent = '';
-        if (S.tab === 'radar') { stopPolling(); startPolling(); }
+        // Cambiar de radar recarga solo su vista: el estado del otro vive en un
+        // fichero propio y su calibración no se cancela.
+        selectRadar(parseInt(radarSel.value, 10) || 0);
+      });
+    }
+    var cards = $('radarCards');
+    if (cards) {
+      cards.addEventListener('click', function (e) {
+        var btn = e.target.closest('button[data-radar]');
+        if (!btn || btn.disabled) return;
+        selectRadar(parseInt(btn.getAttribute('data-radar'), 10) || 0);
+      });
+      cards.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        var items = Array.prototype.slice.call(cards.querySelectorAll('button[data-radar]'));
+        if (!items.length) return;
+        var idx = items.indexOf(document.activeElement);
+        if (idx === -1) idx = 0;
+        var next = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length;
+        e.preventDefault();
+        items[next].focus();
+        selectRadar(parseInt(items[next].getAttribute('data-radar'), 10) || 0);
       });
     }
     ['sensRange', 'rangeRange', 'minRange', 'delayRange', 'fadingRange'].forEach(function (id) {

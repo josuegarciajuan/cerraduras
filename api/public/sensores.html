@@ -244,6 +244,47 @@
     .detect-age{display:none}
     .buffer-pct{font-size:22px}
   }
+
+  /* F181.1 — consola dual de radares */
+  .dual{border:1px solid var(--line,#2a2a38);border-radius:12px;padding:10px 12px;margin:0 0 12px;background:rgba(255,255,255,.02)}
+  .dual.hidden{display:none}
+  .dual-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+  .dual-head strong{font-size:13px;letter-spacing:.04em}
+  .dual-head span{font-size:12px;color:var(--text-mid,#a0a0b0)}
+  .dual-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .rcard{position:relative;text-align:left;width:100%;min-height:96px;padding:10px 12px;border-radius:10px;
+    border:1px solid var(--line,#2a2a38);background:#15151d;color:inherit;font:inherit;cursor:pointer}
+  .rcard:hover,.rcard:focus-visible{border-color:#3a6ea5;outline:none}
+  .rcard[aria-checked="true"]{border-color:#00b0ff;box-shadow:0 0 0 2px rgba(0,176,255,.25) inset}
+  .rcard[disabled]{opacity:.55;cursor:not-allowed}
+  .rcard-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .rcard-name{font-weight:600;font-size:14px}
+  .rcard-id{font-size:11px;color:var(--text-mid,#a0a0b0)}
+  .rcard-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12px;color:var(--text-mid,#a0a0b0)}
+  .rcard-sel{margin-top:8px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#7f7f92}
+  .rcard[aria-checked="true"] .rcard-sel{color:#00b0ff}
+  .pill.ok{color:#00e676}.pill.bad{color:#ff6b6b}.pill.warn{color:#ffc400}.pill.dim{color:#8a8a99}
+  .fusion-bar{margin-top:10px;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#2a2a38);font-size:12px}
+  .fusion-bar.ok{border-color:rgba(0,230,118,.45);background:rgba(0,230,118,.06)}
+  .fusion-bar.bad{border-color:rgba(255,107,107,.45);background:rgba(255,107,107,.06)}
+  .fusion-bar.warn{border-color:rgba(255,196,0,.45);background:rgba(255,196,0,.07)}
+  .fusion-bar strong{display:block;font-size:12px;letter-spacing:.05em;margin-bottom:2px}
+  .compare{margin-top:8px;font-size:12px;color:var(--text-mid,#a0a0b0)}
+  .compare summary{cursor:pointer}
+  .compare table{width:100%;border-collapse:collapse;margin-top:6px}
+  .compare th,.compare td{text-align:left;padding:4px 6px;border-bottom:1px solid rgba(255,255,255,.06);font-size:12px}
+  .target-banner{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;margin:0 0 10px;padding:8px 10px;
+    border-radius:10px;border:1px dashed rgba(0,176,255,.45);background:rgba(0,176,255,.06);font-size:12px}
+  .target-banner.hidden{display:none}
+  .target-banner strong{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#00b0ff}
+  .target-banner span{color:var(--text-mid,#a0a0b0)}
+  .data-paused{margin:8px 0 0;padding:6px 10px;border-radius:8px;font-size:12px;border:1px solid rgba(255,196,0,.5);background:rgba(255,196,0,.08);color:#ffd766}
+  .data-paused.hidden{display:none}
+  @media (max-width:520px){
+    .dual-cards{grid-template-columns:1fr}
+    .rcard{min-height:84px}
+  }
+
 </style>
 </head>
 <body>
@@ -299,6 +340,23 @@
     <section class="card">
       <div class="eyebrow">Radar Studio · F125</div>
       <h1 id="studioTitle">Radar de presencia</h1>
+      <div id="radarDual" class="dual hidden" aria-label="Radares de la habitación">
+        <div class="dual-head">
+          <strong>RADARES DE LA HABITACIÓN</strong>
+          <span id="dualHint">Selecciona el radar que vas a calibrar</span>
+        </div>
+        <div id="radarCards" class="dual-cards" role="radiogroup" aria-label="Radar a calibrar"></div>
+        <div id="fusionBar" class="fusion-bar" role="status" aria-live="polite"></div>
+        <details id="radarCompare" class="compare" hidden>
+          <summary>Comparar radares</summary>
+          <div id="compareBody"></div>
+        </details>
+      </div>
+      <div id="targetBanner" class="target-banner hidden">
+        <strong id="targetTitle">CALIBRANDO</strong>
+        <span id="targetSub"></span>
+      </div>
+      <div id="dataPaused" class="data-paused hidden" role="status" aria-live="polite"></div>
       <div id="radarDetection" class="detect-banner dim" role="status" aria-live="polite">
         <div class="detect-icon" id="detectIcon">…</div>
         <div class="detect-body">
@@ -354,6 +412,10 @@
     </section>
     <aside class="radar-side">
       <div class="card">
+        <div id="targetBannerSide" class="target-banner hidden">
+          <strong id="targetTitleSide">CALIBRANDO</strong>
+          <span id="targetSubSide"></span>
+        </div>
         <h2>Perfil del radar</h2>
         <div class="control">
           <label for="sensRange">Sensibilidad <output id="sensOut">—</output></label>
@@ -466,6 +528,7 @@
 <script src="assets/sensor-wizard-v2.js?v=20261124-f10432"></script>
 <script src="assets/radar-wizard.js?v=20261111-f12515"></script>
 <script src="assets/radar-scope.js?v=20261124-f12517"></script>
-<script src="assets/radar-studio.js?v=20261124-f12517"></script>
+<script src="assets/radar-multi-ui.js?v=20261127-f1811"></script>
+<script src="assets/radar-studio.js?v=20261127-f1811"></script>
 </body>
 </html>
