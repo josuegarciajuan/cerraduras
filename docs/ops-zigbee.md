@@ -607,8 +607,11 @@ panel esté cerrado**; el modal retoma la transferencia activa al reabrirse.
 
 - Un dispositivo ajeno que se una durante la ventana **no se adopta**: se
   registra «dispositivo ajeno» en el log.
-- Si la antena de origen está caída, la limpieza queda **diferida** y se
-  reintenta sola; el pack puede quedar `COMPLETED` con ese aviso.
+- Si la antena de origen está **desconectada**, la limpieza queda en
+  `AWAITING_SOURCE` y **no bloquea el cierre**: el pack puede quedar
+  `COMPLETED` con ese aviso. El worker reintenta sin tope y la retirada se
+  completa sola cuando el origen vuelve a estar `online` (ver F153.6 más
+  abajo). No se marca como «origen limpio».
 - Si algo no aparece, el pack queda **PARCIAL** y «Reintentar los que faltan»
   abre una ventana nueva solo para los pendientes.
 
@@ -738,9 +741,36 @@ Salida 0 = todo coherente; 3 = hay incoherencias. También está en
   volver a emparejar el dispositivo.
 - Limpieza de origen `UNCONFIRMED`: la antena anterior no confirma la retirada;
   se reintenta sola y no cuenta como limpio.
+- Limpieza de origen `AWAITING_SOURCE` (F153.6): la antena anterior estaba
+  desconectada. No cuenta como limpio ni como fallo; se reintenta sin tope y
+  no impide que el pack cierre `COMPLETED`.
 
 Si el mismo pack cambia de antena dos veces en menos de 5 minutos, la API
 responde `409 recent_transfer` y el panel pide confirmación explícita.
+
+### Origen desconectado durante el cambio (F153.6)
+
+Antes de tocar la antena de origen, el motor pregunta a
+`ZigbeeAntennaConnectivity` si está `online`. Con el origen desconectado:
+
+- **No se intenta** el `device/remove`: no hay a quién pedírselo.
+- La fila del dispositivo queda en `source_cleanup_state = AWAITING_SOURCE`.
+  Ese estado **no cuenta como intento** (`source_cleanup_attempts` no sube) y
+  **no bloquea** el cierre: la transferencia puede terminar `COMPLETED`.
+- El dispositivo se retira ya del **mapa local** del origen para que su spool
+  no siga atribuyéndole tráfico de una red a la que ya no pertenece.
+- `pendingSourceCleanup()` devuelve esas filas **sin tope** mientras el origen
+  siga caído. En cuanto la antena vuelve a estar `online`, la siguiente pasada
+  del worker hace la retirada normal (remove + relectura) y pasa a `DONE`.
+
+Qué ve el panel: «origen desconectado · retirada pendiente» en la fila del
+dispositivo y un recuento `source_cleanup.awaiting_source` en el resumen y en
+«Copiar informe». Un `PARTIAL` por dispositivos no vistos sigue siendo
+`PARTIAL`: eso es otro problema (no entraron en la antena destino).
+
+Si tras reconectar el origen la retirada no avanza, revisar
+`systemctl status cerraduras-worker@zigbee-transfers` y
+`conectividad`/`probe_state` de la antena de origen.
 
 ### Limpieza de la antena anterior (F153.1)
 
