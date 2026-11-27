@@ -28923,3 +28923,47 @@ la sala tiene dos radares. El cliente muestra un selector `#radarSel`.
   (`pipeline_profile`, `map_file`); se admiten perfiles distintos de `dev`.
 - **RF-F181b-04.** Sin pack el modo banco es obligatorio.
 - **RF-F181b-05.** `devices.pack_id` pasa a admitir `NULL` en `DeviceRepository::insert`.
+
+## Fase F181.1 — Radar Studio dual (diseño)
+
+**Problema.** F181 añadió `device_id` al backend y un `<select>` a la cabecera,
+pero Radar Studio seguía mostrando una sola vista sin identidad fuerte. Además
+`RadarAssessmentProvider` se instanciaba con un argumento en tres sitios
+(`RadarStudioController:1306`, `RadarLiveService:58` y `:90`) y la proyección
+fusionada de la sala sobrescribía la señal del radar seleccionado.
+
+**Decisión.** Consola dual con espacio de trabajo único:
+
+1. `#radarDual` con dos tarjetas (`role="radiogroup"`) que muestran señal,
+   salud, edad, calibración, modelo e identificador. La tarjeta activa dice
+   «SELECCIONADO PARA CALIBRACIÓN».
+2. `#fusionBar` publica la decisión fusionada de la sala, separada de la señal
+   individual y con `aria-live="polite"` solo para cambios materiales.
+3. Una única identidad persistente (`#targetBanner`, `#targetBannerSide`) sobre
+   el scope y sobre el perfil, y botones que nombran el radar
+   («Aplicar a Radar puerta»).
+4. `#radarCompare` ofrece una comparación compacta (señal, salud, reporte,
+   calibración, modelo, alcance, sensibilidad) sin duplicar scopes.
+5. El `<select id="radarSel">` se conserva como fallback progresivo y siempre
+   sincronizado.
+
+**Backend.** `RadarAssessmentProvider::make()` es la única fábrica;
+`assessmentArrayFor()` normaliza a array antes de `RoomRadarFusion`. En `/live`
+la proyección fusionada (`radar`) ya no sustituye `assessment`, `raw`, `age` ni
+`stale` cuando la sala es dual. En `/scope` el estado crudo sale de la
+evaluación del radar seleccionado y el roster incorpora señal, salud, nivel,
+edad, modelo y `external_id`.
+
+**Exclusión mutua.** `RadarRoomCalibrationGuard` mantiene
+`run/radar-studio/room-<id>-calibration.json` con `flock`, propietario, operación
+y caducidad. Las escrituras cortas (aplicar perfil, reaplicar) usan
+`SHORT_TTL_SECONDS` y liberan siempre; la guía y el autoajuste mantienen la
+reserva, que se renueva en cada acción y se libera al terminar, cancelar,
+reiniciar o alcanzar `done`.
+
+**Cliente.** Estado por radar (`S.roster`) fusionado por `device_id`;
+`S.selected` como fuente de la selección; `S.dirty` para cambios sin aplicar;
+`S.writeTarget` capturado al escribir; `answerFitsTarget()` descarta respuestas
+de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
+
+**Sin migración.** Todo el estado nuevo es de fichero o de memoria del cliente.

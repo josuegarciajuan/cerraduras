@@ -15,6 +15,8 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Infrastructure\Sensors\PresenceView;
 use App\Infrastructure\Sensors\RadarAssessmentProvider;
+use App\Infrastructure\Sensors\RadarCalibrationBusyException;
+use App\Infrastructure\Sensors\RadarRoomCalibrationGuard;
 use App\Infrastructure\Sensors\RadarLiveService;
 use App\Infrastructure\Sensors\RadarStudioStore;
 use App\Infrastructure\Sensors\RoomRadarResolver;
@@ -60,6 +62,8 @@ final class RadarStudioController
         $this->publisher = $publisher;
         $this->pipelines = $pipelines;
     }
+
+    private ?RadarRoomCalibrationGuard $calibrationGuard = null;
 
     private function pipelineService(): ZigbeePipelineStatusService
     {
@@ -113,6 +117,7 @@ final class RadarStudioController
                 ];
                 $payload['dp_caps'] = ZigbeeRadarCalibrationService::capabilities($model);
             }
+            $payload += $this->targetIdentity($roomId, $device);
             return Response::json(200, $payload)->withHeader('Cache-Control', 'no-store');
         } catch (RuntimeException $e) {
             return $this->runtimeError($e);
@@ -175,7 +180,10 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
+            $this->requireExplicitDevice($roomId, $request);
             $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
+            $this->claimCalibration($roomId, $device, 'reapply', RadarRoomCalibrationGuard::SHORT_TTL_SECONDS);
+            $identity = $this->targetIdentity($roomId, $device);
             $meta = is_array($device['meta'] ?? null) ? $device['meta'] : [];
             $desired = RadarCalibrationConvergence::desired($meta);
             if ($desired === null) {
@@ -198,18 +206,22 @@ final class RadarStudioController
                     'El radar no ha confirmado la calibración guardada.'
                 );
             }
-            return Response::json(200, [
+            return Response::json(200, array_merge($identity, [
                 'ok' => true,
                 'result' => $result,
                 'calibration' => RadarCalibrationConvergence::statusFor(
                     $meta,
                     (array) (($result['status']['settings'] ?? []))
                 ),
-            ]);
+            ]));
         } catch (RuntimeException $e) {
             return $this->runtimeError($e);
         } catch (Throwable $e) {
             return Response::json(500, ['ok' => false, 'error' => 'reapply_failed', 'message' => $e->getMessage()]);
+        } finally {
+            if (isset($device)) {
+                $this->releaseCalibration($roomId, $device);
+            }
         }
     }
 
@@ -227,7 +239,10 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'settings_required']);
         }
         try {
+            $this->requireExplicitDevice($roomId, $request);
             $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
+            $this->claimCalibration($roomId, $device, 'apply_profile', RadarRoomCalibrationGuard::SHORT_TTL_SECONDS);
+            $identity = $this->targetIdentity($roomId, $device);
             $settings = ZigbeeRadarCalibrationService::normalizeCommands($input, $this->radarModel($device));
             if ($settings === []) {
                 return Response::json(400, ['ok' => false, 'error' => 'no_parameters']);
@@ -244,7 +259,7 @@ final class RadarStudioController
                     'radar-studio-v1'
                 );
                 $this->store->clear($roomId);
-                return Response::json(200, [
+                return Response::json(200, array_merge($identity, [
                     'ok' => true,
                     'result' => [
                         'ok' => true,
@@ -256,7 +271,7 @@ final class RadarStudioController
                         'commands' => $settings,
                     ],
                     'scope' => $this->scopePayload($roomId, 60),
-                ]);
+                ]));
             }
             $result = $this->service()->apply(
                 $roomId,
@@ -274,15 +289,19 @@ final class RadarStudioController
                 );
             }
             $this->store->clear($roomId);
-            return Response::json(200, [
+            return Response::json(200, array_merge($identity, [
                 'ok' => true,
                 'result' => $result,
                 'scope' => $this->scopePayload($roomId, 60),
-            ]);
+            ]));
         } catch (RuntimeException $e) {
             return $this->runtimeError($e);
         } catch (Throwable $e) {
             return Response::json(500, ['ok' => false, 'error' => 'profile_failed', 'message' => $e->getMessage()]);
+        } finally {
+            if (isset($device)) {
+                $this->releaseCalibration($roomId, $device);
+            }
         }
     }
 
@@ -297,10 +316,22 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
+            if ($action !== 'status') {
+                $this->requireExplicitDevice($roomId, $request);
+            }
             $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
-            return $this->store->withLock($roomId, function (?array $state) use ($roomId, $action, $body, $device): Response {
+            if ($action !== 'status') {
+                // F181.1: una sola calibración activa por habitación.
+                $this->claimCalibration($roomId, $device, 'autotune:' . $action);
+            }
+            $response = $this->store->withLock($roomId, function (?array $state) use ($roomId, $action, $body, $device): Response {
                 return $this->dispatchAutotune($roomId, $action, $body, $device, $state);
             });
+            $response = $this->withIdentity($response, $this->targetIdentity($roomId, $device));
+            if (in_array($action, ['cancel', 'restore'], true)) {
+                $this->releaseCalibration($roomId, $device);
+            }
+            return $response;
         } catch (RuntimeException $e) {
             return $this->runtimeError($e);
         } catch (Throwable $e) {
@@ -339,10 +370,30 @@ final class RadarStudioController
             return Response::json(400, ['ok' => false, 'error' => 'room_id_required']);
         }
         try {
+            if (!in_array($action, ['status'], true)) {
+                $this->requireExplicitDevice($roomId, $request);
+            }
             $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
-            return $this->store->withWizardLock($roomId, function (?array $state) use ($roomId, $device, $action, $body): Response {
+            $claims = !in_array($action, ['status'], true);
+            if ($claims) {
+                // F181.1: la guía de un radar bloquea la calibración del otro.
+                $this->claimCalibration($roomId, $device, 'wizard:' . $action);
+            }
+            $response = $this->store->withWizardLock($roomId, function (?array $state) use ($roomId, $device, $action, $body): Response {
                 return $this->dispatchWizardAction($roomId, $device, $state, $action, $body);
             });
+            $response = $this->withIdentity($response, $this->targetIdentity($roomId, $device));
+            if (in_array($action, ['reset', 'cancel', 'finish'], true)) {
+                $this->releaseCalibration($roomId, $device);
+            } else {
+                // La guía terminada no puede retener la habitación: el
+                // operador debe poder calibrar el otro radar.
+                $wizardStatus = $this->wizardStatusFromResponse($response);
+                if ($wizardStatus === \App\Domain\Sensors\RadarGuidedCalibration::STATUS_DONE) {
+                    $this->releaseCalibration($roomId, $device);
+                }
+            }
+            return $response;
         } catch (RuntimeException $e) {
             return $this->runtimeError($e);
         } catch (Throwable $e) {
@@ -1303,7 +1354,7 @@ final class RadarStudioController
         // publicando cada pocos segundos.
         if ($scopeDeviceId !== null) {
             // F181: frescura y estado del radar seleccionado, no de la sala.
-            $selectedAssessment = (new RadarAssessmentProvider($this->pdo()))
+            $selectedAssessment = RadarAssessmentProvider::make($this->pdo())
                 ->forDevice($roomId, $scopeDeviceId) ?? [];
             $selectedSignal = strtoupper((string) ($selectedAssessment['signal'] ?? 'UNKNOWN'));
             $presenceRaw = [
@@ -1317,8 +1368,11 @@ final class RadarStudioController
             $presenceView = (new PresenceView($this->pdo()))->build($roomId);
             $presenceRaw = is_array($presenceView['raw'] ?? null) ? $presenceView['raw'] : [];
         }
+        // F181.1: con dos radares, el estado crudo del scope es el del radar
+        // seleccionado. `authenticPresence()` es la decisión de la SALA y se
+        // publica aparte en `presence_decision`.
         $rawForScope = [
-            'state' => $authentic['state'],
+            'state' => $scopeDeviceId !== null ? $selectedSignal : $authentic['state'],
             'age_seconds' => array_key_exists('age_seconds', $presenceRaw)
                 ? $presenceRaw['age_seconds'] : ($authentic['age_seconds'] ?? null),
             'stale' => (bool) ($presenceRaw['stale'] ?? ($status['stale'] ?? false)),
@@ -1376,14 +1430,37 @@ final class RadarStudioController
         $resolverForScope = new RoomRadarResolver($this->pdo());
         $scopeRadars = [];
         if ($resolverForScope->isMulti($roomId)) {
+            // F181.1: roster compatible con /radar/live. El scope no degrada
+            // los campos del live; el cliente fusiona por device_id.
+            $assessmentProviderForRoster = RadarAssessmentProvider::make($this->pdo());
             foreach ($resolverForScope->forRoom($roomId) as $radar) {
+                $radarAssessment = $assessmentProviderForRoster->forDevice($roomId, (int) $radar['id']) ?? [];
                 $scopeRadars[] = [
                     'device_id' => (int) $radar['id'],
-                    'label' => (string) ($radar['radar_label'] ?? ''),
+                    'label' => (string) ($radar['radar_label'] ?? ('Radar ' . (int) ($radar['radar_number'] ?? 0))),
                     'radar_number' => (int) ($radar['radar_number'] ?? 0),
+                    'external_id' => (string) ($radar['external_id'] ?? ''),
+                    'model' => (string) ($radar['model'] ?? ''),
+                    'signal' => strtoupper((string) ($radarAssessment['signal'] ?? 'UNKNOWN')),
+                    'health' => strtolower((string) ($radarAssessment['health'] ?? 'unavailable')),
+                    'level' => strtolower((string) ($radarAssessment['level'] ?? 'unknown')),
+                    'age_s' => is_numeric($radarAssessment['last_frame_age_seconds'] ?? null)
+                        ? (int) $radarAssessment['last_frame_age_seconds'] : null,
                     'calibrated' => is_array($radar['calibration'] ?? null),
+                    'last_seen_at' => $radar['last_seen_at'] ?? null,
                     'selected' => (int) $radar['id'] === (int) $device['id'],
                 ];
+            }
+        }
+
+        // F181.1: decisión fusionada de la sala, separada de la señal individual.
+        $fusionForRoom = null;
+        if ($scopeRadars !== []) {
+            try {
+                $fused = RadarAssessmentProvider::make($this->pdo())->forRoom($roomId);
+                $fusionForRoom = is_array($fused['fusion'] ?? null) ? $fused['fusion'] : null;
+            } catch (Throwable $e) {
+                $fusionForRoom = null;
             }
         }
 
@@ -1393,6 +1470,7 @@ final class RadarStudioController
             'multi_radar' => $scopeRadars !== [],
             'selected_device_id' => (int) $device['id'],
             'radars' => $scopeRadars,
+            'fusion' => $fusionForRoom,
             'device' => [
                 'id' => (int) $device['id'],
                 'external_id' => (string) $device['external_id'],
@@ -1500,6 +1578,113 @@ final class RadarStudioController
         }
         $this->store->forDevice($resolver->isMulti($roomId) ? (int) $device['id'] : null);
         return $device;
+    }
+
+    /**
+     * F181.1: añade la identidad del objetivo a una respuesta ya construida.
+     * Todas las mutaciones deben decir qué sala y qué radar han tocado.
+     *
+     * @param array<string,mixed> $identity
+     */
+    private function withIdentity(Response $response, array $identity): Response
+    {
+        if ($identity === [] || !isset($response->body) || $response->body === '') {
+            return $response;
+        }
+        $decoded = json_decode((string) $response->body, true);
+        if (!is_array($decoded)) {
+            return $response;
+        }
+        foreach ($identity as $key => $value) {
+            if (!array_key_exists($key, $decoded)) {
+                $decoded[$key] = $value;
+            }
+        }
+        return Response::json($response->status, $decoded, $response->headers);
+    }
+
+    /**
+     * F181.1: estado del wizard en una respuesta ya construida.
+     *
+     * @param mixed $response
+     */
+    private function wizardStatusFromResponse($response): string
+    {
+        if (!is_object($response) || !isset($response->body)) {
+            return '';
+        }
+        $body = (string) $response->body;
+        if ($body === '') {
+            return '';
+        }
+        $decoded = json_decode($body, true);
+        return is_array($decoded) ? (string) ($decoded['wizard']['status'] ?? '') : '';
+    }
+
+    private function guard(): RadarRoomCalibrationGuard
+    {
+        return $this->calibrationGuard ??= RadarRoomCalibrationGuard::make();
+    }
+
+    /**
+     * F181.1: en una sala con dos radares, ninguna escritura puede caer
+     * silenciosamente al «primer radar». La selección tiene que ser explícita.
+     */
+    private function requireExplicitDevice(int $roomId, Request $request): void
+    {
+        if (!(new RoomRadarResolver($this->pdo()))->isMulti($roomId)) {
+            return;
+        }
+        if ($this->requestedDeviceId($request) === null) {
+            throw new RuntimeException('device_id_required');
+        }
+    }
+
+    /**
+     * F181.1: reclama la calibración de la habitación para este radar.
+     * Con un solo radar no hay nada que arbitrar y se conserva el
+     * comportamiento anterior.
+     *
+     * @param array<string,mixed> $device
+     */
+    private function claimCalibration(int $roomId, array $device, string $operation, int $ttl = RadarRoomCalibrationGuard::DEFAULT_TTL_SECONDS): void
+    {
+        if (!(new RoomRadarResolver($this->pdo()))->isMulti($roomId)) {
+            return;
+        }
+        $label = (string) ($device['radar_label'] ?? ($device['label'] ?? ''));
+        $claim = $this->guard()->acquire($roomId, (int) $device['id'], $label, $operation, $ttl);
+        if ($claim['ok'] !== true) {
+            throw new RadarCalibrationBusyException((array) ($claim['owner'] ?? []));
+        }
+    }
+
+    /** @param array<string,mixed> $device */
+    private function releaseCalibration(int $roomId, array $device): void
+    {
+        if (!(new RoomRadarResolver($this->pdo()))->isMulti($roomId)) {
+            return;
+        }
+        $this->guard()->release($roomId, (int) $device['id']);
+    }
+
+    /**
+     * F181.1: identidad del objetivo en toda respuesta mutante.
+     *
+     * @param array<string,mixed> $device
+     * @return array<string,mixed>
+     */
+    private function targetIdentity(int $roomId, array $device): array
+    {
+        return [
+            'room_id' => $roomId,
+            'selected_device_id' => (int) $device['id'],
+            'target_device' => [
+                'id' => (int) $device['id'],
+                'label' => (string) ($device['radar_label'] ?? ($device['label'] ?? '')),
+                'external_id' => (string) ($device['external_id'] ?? ''),
+            ],
+        ];
     }
 
     /** F181: `device_id` del radar seleccionado (query o cuerpo JSON). */
@@ -1675,6 +1860,19 @@ final class RadarStudioController
 
     private function runtimeError(RuntimeException $e): Response
     {
+        if ($e instanceof RadarCalibrationBusyException) {
+            $owner = $e->owner();
+            return Response::json(409, [
+                'ok' => false,
+                'error' => 'radar_room_calibration_active',
+                'message' => 'Otro radar de esta habitación tiene una calibración activa. Termínala o cancélala antes de calibrar este.',
+                'active_device_id' => (int) ($owner['device_id'] ?? 0),
+                'active_device_label' => (string) ($owner['label'] ?? ''),
+                'operation' => (string) ($owner['operation'] ?? ''),
+                'started_at' => $owner['started_at'] ?? null,
+                'renewed_at' => $owner['renewed_at'] ?? null,
+            ]);
+        }
         $code = $e->getMessage();
         $status = match ($code) {
             'presence_device_missing' => 404,
@@ -1686,7 +1884,12 @@ final class RadarStudioController
             'settings_unavailable' => 'No hay configuración reciente del radar. Muévete delante del radar y reintenta.',
             'no_parameters' => 'No se ha indicado ningún parámetro.',
             'invalid_radar_sensitivity' => 'Sensibilidad fuera de rango.',
+            'device_id_required' => 'Esta habitación tiene dos radares: indica cuál quieres modificar.',
+            'device_not_in_room' => 'El radar seleccionado ya no pertenece a esta habitación.',
         ];
+        if ($code === 'device_id_required') {
+            $status = 400;
+        }
         return Response::json($status, [
             'ok' => false,
             'error' => $code,

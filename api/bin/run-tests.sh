@@ -12834,6 +12834,122 @@ else
     fail "F181: falta el selector de radar en el panel"
 fi
 
+# ── F181.1 — Radar Studio dual seguro ────────────────────────────────────
+F1811_GUARD=$(cd "$PROJECT_DIR" && php tests/Unit/RadarCalibrationGuardTest.php 2>&1)
+if printf '%s' "$F1811_GUARD" | grep -q ', 0 failed'; then
+    pass "F181.1: exclusión mutua de calibración por habitación"
+else
+    fail "F181.1: falla RadarCalibrationGuardTest" "$(printf '%s' "$F1811_GUARD" | grep FAIL | head -3)"
+fi
+
+F1811_MULTI_UI=$(cd "$PROJECT_DIR" && node tests/Unit/radar-multi-ui.test.js 2>&1)
+if printf '%s' "$F1811_MULTI_UI" | grep -q ', 0 failed'; then
+    pass "F181.1: roster, selección y fusión del cliente dual"
+else
+    fail "F181.1: falla radar-multi-ui.test.js" "$(printf '%s' "$F1811_MULTI_UI" | tail -3)"
+fi
+
+if ! grep -rEq 'new[[:space:]]+RadarAssessmentProvider[[:space:]]*\([[:space:]]*\$this->pdo[[:space:]]*\)' "$PROJECT_DIR/src" 2>/dev/null \
+   && ! grep -rEq 'new[[:space:]]+RadarAssessmentProvider[[:space:]]*\([[:space:]]*\$pdo[[:space:]]*\)' "$PROJECT_DIR/src" 2>/dev/null; then
+    pass "F181.1: RadarAssessmentProvider se construye solo con la factoría"
+else
+    fail "F181.1: queda una construcción de RadarAssessmentProvider con un argumento"
+fi
+
+if grep -q 'assessmentArrayFor' "$PROJECT_DIR/src/Infrastructure/Sensors/RadarAssessmentProvider.php" \
+   && grep -q 'FUSIONADA' "$PROJECT_DIR/src/Infrastructure/Sensors/RadarLiveService.php" \
+   && grep -q '\$selectedSignal : \$authentic' "$PROJECT_DIR/src/Http/Controllers/RadarStudioController.php"; then
+    pass "F181.1: señal individual separada de la fusión de sala"
+else
+    fail "F181.1: la señal individual puede confundirse con la fusión"
+fi
+
+if grep -q 'radar_room_calibration_active' "$PROJECT_DIR/src/Http/Controllers/RadarStudioController.php" \
+   && grep -q 'requireExplicitDevice' "$PROJECT_DIR/src/Http/Controllers/RadarStudioController.php" \
+   && grep -q 'targetIdentity' "$PROJECT_DIR/src/Http/Controllers/RadarStudioController.php"; then
+    pass "F181.1: escrituras con identidad explícita y conflicto de calibración"
+else
+    fail "F181.1: faltan la identidad explícita o el 409 de calibración activa"
+fi
+
+if grep -q 'id="radarDual"' "$PROJECT_DIR/public/sensores.html" \
+   && grep -q 'id="fusionBar"' "$PROJECT_DIR/public/sensores.html" \
+   && grep -q 'radar-multi-ui.js' "$PROJECT_DIR/public/sensores.html"; then
+    pass "F181.1: consola dual y franja de fusión en la vista"
+else
+    fail "F181.1: falta la consola dual en /sensores"
+fi
+
+# HTTP: si hay una sala con dos radares, ambos endpoints deben aislar la señal.
+F1811_ROOM=$(curl -s --max-time 6 -H "X-API-Key: $ADM_KEY" "${API_BASE}/api/v1/rooms" 2>/dev/null \
+    | python3 -c "import sys,json
+try:
+  d=json.load(sys.stdin)
+except Exception:
+  sys.exit(0)
+items=d if isinstance(d,list) else (d.get('data') or d.get('rooms') or [])
+print(items[0].get('id','') if items else '')" 2>/dev/null || true)
+
+F1811_DUAL=$("$MYSQL_BIN" -u"$DB_USER" -p"$DB_PASS" -h"$DB_HOST" -P"$DB_PORT" "$DB_NAME" -N -B -e \
+    "SELECT d.pack_id FROM devices d WHERE d.kind='PRESENCE' AND d.pack_id IS NOT NULL AND d.transport='ZIGBEE2MQTT' GROUP BY d.pack_id HAVING COUNT(*)>=2 LIMIT 1" 2>/dev/null | head -1 || true)
+
+if [ -n "$F1811_DUAL" ]; then
+    F1811_ROOM_ID=$("$MYSQL_BIN" -u"$DB_USER" -p"$DB_PASS" -h"$DB_HOST" -P"$DB_PORT" "$DB_NAME" -N -B -e \
+        "SELECT id FROM rooms WHERE pack_id=$F1811_DUAL ORDER BY id LIMIT 1" 2>/dev/null | head -1 || true)
+    if [ -n "$F1811_ROOM_ID" ]; then
+        F1811_LIVE=$(curl -s --max-time 8 "${API_BASE}/dashboard-api/sensores/v2/radar/live?room_id=${F1811_ROOM_ID}" 2>/dev/null || true)
+        if printf '%s' "$F1811_LIVE" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+radars=d.get('radars') or []
+assert d.get('multi_radar') is True, 'multi_radar'
+assert len(radars) >= 2, 'roster'
+assert d.get('selected_device_id'), 'selected'
+assert sum(1 for r in radars if r.get('selected')) == 1, 'unico seleccionado'
+assert 'fusion' in d, 'fusion'
+" 2>/dev/null; then
+            pass "F181.1: /radar/live publica roster dual, selección única y fusión"
+        else
+            fail "F181.1: /radar/live no publica el contrato dual" "$(printf '%s' "$F1811_LIVE" | head -c 300)"
+        fi
+
+        F1811_SCOPE=$(curl -s --max-time 8 "${API_BASE}/dashboard-api/sensores/v2/radar/scope?room_id=${F1811_ROOM_ID}&window=30" 2>/dev/null || true)
+        if printf '%s' "$F1811_SCOPE" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+radars=d.get('radars') or []
+assert d.get('multi_radar') is True, 'multi_radar'
+assert len(radars) >= 2, 'roster'
+assert all('signal' in r and 'health' in r for r in radars), 'campos del roster'
+assert d.get('scope',{}).get('raw',{}).get('state') in ('PRESENT','ABSENT','UNKNOWN'), 'raw'
+" 2>/dev/null; then
+            pass "F181.1: /radar/scope aísla la señal y completa el roster"
+        else
+            fail "F181.1: /radar/scope no cumple el contrato dual" "$(printf '%s' "$F1811_SCOPE" | head -c 300)"
+        fi
+
+        F1811_D1=$("$MYSQL_BIN" -u"$DB_USER" -p"$DB_PASS" -h"$DB_HOST" -P"$DB_PORT" "$DB_NAME" -N -B -e \
+            "SELECT id FROM devices WHERE pack_id=$F1811_DUAL AND kind='PRESENCE' ORDER BY id LIMIT 1" 2>/dev/null | head -1 || true)
+        F1811_DOS=$(curl -s --max-time 8 "${API_BASE}/dashboard-api/sensores/v2/radar/live?room_id=${F1811_ROOM_ID}&device_id=${F1811_D1}" 2>/dev/null || true)
+        if printf '%s' "$F1811_DOS" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+assert int(d.get('selected_device_id',0)) == int('${F1811_D1}'), 'seleccion'
+etiquetas={str(r.get('device_id')): r.get('selected') for r in (d.get('radars') or [])}
+assert etiquetas.get('${F1811_D1}') is True, 'marca del seleccionado'
+assert sum(1 for v in etiquetas.values() if v) == 1, 'una sola marca'
+" 2>/dev/null; then
+            pass "F181.1: indicar device_id selecciona exactamente ese radar"
+        else
+            fail "F181.1: device_id no selecciona el radar pedido" "$(printf '%s' "$F1811_DOS" | head -c 300)"
+        fi
+    else
+        skip "F181.1: HTTP dual" "el pack con dos radares no tiene sala"
+    fi
+else
+    skip "F181.1: HTTP dual" "no hay sala con dos radares activos en esta BD"
+fi
+
 # =============================================================================
 # RESUMEN
 # =============================================================================

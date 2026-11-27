@@ -18519,3 +18519,28 @@ corte, una habitación que ya estaba ocupada no reportaba la nueva entrada.
   (`pipeline_profile`, `map_file`); se admiten perfiles distintos de `dev`.
 - **RF-F181b-04.** Sin pack el modo banco es obligatorio.
 - **RF-F181b-05.** `devices.pack_id` pasa a admitir `NULL` en `DeviceRepository::insert`.
+
+## Fase F181.1 — Contratos del Radar Studio dual
+
+**Roster (`radars[]`) en `/radar/live` y `/radar/scope`:**
+`device_id`, `label`, `radar_number`, `external_id`, `model`, `signal`,
+`health`, `level`, `age_s`, `calibrated`, `last_seen_at`, `selected`.
+
+**Fusión (`fusion`):** `signal`, `health`, `reasons`, `deciding_device_id`,
+`device_count`.
+
+**Identidad de respuesta (lecturas y escrituras del Radar Studio):**
+`room_id`, `selected_device_id`, `target_device{id,label,external_id}`.
+
+**Errores nuevos**
+
+| Código | HTTP | Cuándo |
+|---|---|---|
+| `radar_room_calibration_active` | 409 | otro radar de la sala tiene una calibración activa |
+| `device_id_required` | 400 | escritura en sala dual sin `device_id` |
+
+`radar_room_calibration_active` incluye `active_device_id`,
+`active_device_label`, `operation`, `started_at` y `renewed_at`.
+
+**Compatibilidad.** Sin `device_id`, las lecturas siguen usando el primer radar.
+Las escrituras de una sala con un solo radar mantienen el contrato anterior.

@@ -48,10 +48,12 @@ final class RadarAssessmentProvider implements RadarAssessmentProviderInterface
         $nowMs = RadarTime::nowMs();
         $entries = [];
         foreach ($devices as $device) {
+            // F181.1: RoomRadarFusion trabaja con arrays. Normalizar aquí evita
+            // que la fusión vea objetos RadarAssessment y los trate como vacíos.
             $entries[] = [
                 'device_id' => (int) $device['id'],
                 'label' => (string) ($device['radar_label'] ?? ($device['label'] ?? '')),
-                'assessment' => $this->assessmentFor((int) $device['id'], $nowMs),
+                'assessment' => $this->assessmentArrayFor((int) $device['id'], $nowMs),
             ];
         }
         $fusion = RoomRadarFusion::fuse($entries);
@@ -155,6 +157,22 @@ final class RadarAssessmentProvider implements RadarAssessmentProviderInterface
     private function assessmentFor(int $deviceId, int $nowMs)
     {
         return $this->store->assess($deviceId, $nowMs);
+    }
+
+    /**
+     * F181.1: evaluación de un radar ya normalizada a array.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function assessmentArrayFor(int $deviceId, int $nowMs): ?array
+    {
+        $assessment = $this->store->assess($deviceId, $nowMs);
+        if ($assessment === null) {
+            return null;
+        }
+        return $assessment instanceof \App\Domain\Radar\RadarAssessment
+            ? $assessment->toArray($nowMs)
+            : (array) $assessment;
     }
 
     /** @param list<array<string,mixed>> $entries */
