@@ -83,7 +83,10 @@ final class RadarAssessmentProvider implements RadarAssessmentProviderInterface
         if (count($entries) === 1) {
             $single = $entries[0]['assessment'];
             if ($single !== null) {
-                $fused = array_merge($single, [
+                $singleArray = $single instanceof \App\Domain\Radar\RadarAssessment
+                    ? $single->toArray($nowMs)
+                    : (array) $single;
+                $fused = array_merge($singleArray, [
                     'last_presence_value' => $this->lastPresenceFor($entries),
                     'signal' => (string) $fusion['signal'],
                     'deciding_device_id' => $fusion['deciding_device_id'],
