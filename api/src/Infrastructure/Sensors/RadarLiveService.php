@@ -55,7 +55,7 @@ final class RadarLiveService
         if ($multi) {
             // F181: cada radar se mira por separado. La vista por sala mezclaría
             // los dos y el panel no podría calibrarlos de forma independiente.
-            $assessment = (new RadarAssessmentProvider($this->pdo))->forDevice($roomId, (int) $device['id']);
+            $assessment = RadarAssessmentProvider::make($this->pdo)->forDevice($roomId, (int) $device['id']);
             $health = strtolower((string) ($assessment['health'] ?? 'unavailable'));
             $stale = $health !== 'ok';
             $age = isset($assessment['last_frame_age_seconds']) && is_numeric($assessment['last_frame_age_seconds'])
@@ -87,7 +87,7 @@ final class RadarLiveService
         $fusion = null;
         $radarRoster = [];
         if ($multi) {
-            $assessmentProvider = new RadarAssessmentProvider($this->pdo);
+            $assessmentProvider = RadarAssessmentProvider::make($this->pdo);
             try {
                 $fused = $assessmentProvider->forRoom($roomId);
             } catch (\Throwable $e) {
@@ -167,7 +167,14 @@ final class RadarLiveService
         // SSE. Si la sala no tiene autoridad F139.1, se conserva el comportamiento
         // anterior y el bloque queda en null.
         $radarBlock = (new RadarSnapshotProjector($this->pdo))->forRoom($roomId);
-        if ($radarBlock !== null) {
+        if ($multi) {
+            // F181.1: con dos radares, `radar` es la proyección FUSIONADA de la
+            // sala y no puede sustituir a la señal del radar seleccionado. El
+            // workspace, la edad y el stale son siempre del dispositivo elegido.
+            if ($assessment === null) {
+                $assessment = $this->assessmentFor((int) $device['id'], $roomId);
+            }
+        } elseif ($radarBlock !== null) {
             $assessment = $radarBlock['assessment'];
             $state = RadarSnapshotProjector::legacyState((string) $radarBlock['level']);
             $age = $radarBlock['last_frame_age_seconds'];
