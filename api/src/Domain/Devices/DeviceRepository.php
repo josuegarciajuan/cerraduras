@@ -111,7 +111,7 @@ final class DeviceRepository implements DeviceRepositoryInterface
      * @param array<string,mixed>|null $meta
      */
     public function insert(
-        int $packId,
+        ?int $packId,
         string $kind,
         string $externalId,
         ?string $label,

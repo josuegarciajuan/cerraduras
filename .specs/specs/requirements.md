@@ -15715,3 +15715,14 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   solo radar (rollback).
 - **RF-F181-11.** Ámbito: solo `STANDARD`. Almacén y timbrado no cambian.
 - **RF-F181-12.** Sin Tuya, sin pollers nuevos y sin migración destructiva.
+
+
+### F181b — Radar sin pack (solo antena)
+
+- **RF-F181b-01.** `radar-provision.php --no-pack --antenna=<code> --label=<n>`
+  da de alta un radar sin pack (`devices.pack_id = NULL`) vinculado a la antena.
+- **RF-F181b-02.** Sin pack no se aplica el límite de dos radares por pack.
+- **RF-F181b-03.** El perfil MQTT y el mapa se heredan de la antena
+  (`pipeline_profile`, `map_file`); se admiten perfiles distintos de `dev`.
+- **RF-F181b-04.** Sin pack el modo banco es obligatorio.
+- **RF-F181b-05.** `devices.pack_id` pasa a admitir `NULL` en `DeviceRepository::insert`.

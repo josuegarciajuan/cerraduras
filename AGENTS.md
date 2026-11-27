@@ -297,6 +297,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F179 Ausencia real del radar y desbloqueo de `OCCUPANCY_UNCERTAIN`** | **`StandardOccupancyRadarHealthTest` (16) + BLOCK 106** | **Implementado: la salud del radar es la misma para puerta y presencia (estado vivo, no la última fila), `RADAR_SILENCE_ABSENCE_SECONDS` (def. 300) acepta ausencia con última lectura ABSENT, la incertidumbre nacida del propio ciclo de puerta se resuelve (`entry_cycle_cleared`), el resolutor no escribe sin cambio material; sin migración, sin Tuya y sin pollers** |
 | **F180 Sentido del ciclo de puerta y vacío imposible sin salida** | **`StandardOccupancyPolicyTest`/`StandardOccupancyEngineTest`/`StandardOccupancyV2Test` + BLOCK 115** | **Implementado: un `OPEN` repetido (rebote del SNZB-04P) ya no invierte el ciclo de entrada en salida, el sentido se decide con el estado previo, la entrada queda acreditada por sensores (`occupancy_json.entry_evidence_ms`) y el resolutor de plazos la respeta; `exit-scan` deja de fallar con HY093 al marcar el switch inalcanzable; replay del corpus real de HOTEL1 sin vacíos; sin migración, sin Tuya y sin pollers** |
 | **F181 Dos radares equivalentes por sala STANDARD** | **`RoomRadarFusionTest` + BLOCK 116** | **Implementado (código): `RoomRadarResolver` como fuente única, `RoomRadarFusion` (cualquier `PRESENT` ocupa, dos `ABSENT` fiables vacían, un radar caído deja la sala en `UNKNOWN`), estado por radar en `iot_sessions.presence_devices_json` (migración `0171`), evidencia DP1/DP9 por dispositivo, segundo radar en el alta (máx. 2) y Radar Studio con `device_id` y selector; prueba física pendiente** |
+| **F181b Radar sin pack (solo antena)** | **`PresenceProvisioningTest`** | **Implementado: `radar-provision.php --no-pack --antenna=<code> --label=<n>` deja `devices.pack_id=NULL`, hereda perfil y mapa de la antena (`dev2` incluido) y fuerza el modo banco; usado para `radar-doble-1/2` en `oficina-2`** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2931,3 +2932,19 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Ámbito**: solo `STANDARD`. Almacén y `TIMBRADO` conservan un radar.
 - **Verificación**: `php tests/Unit/RoomRadarFusionTest.php` y BLOCK 116.
   Sin Tuya y sin pollers.
+
+### F181b — Alta de radares sin pack (solo antena)
+
+- **Motivo**: para probar dos radares en la oficina sin tocar ninguna sala real,
+  `radar-provision.php` exigía `--room`, hacía `JOIN` con `device_packs` y
+  siempre escribía `pack_id`.
+- **Alta**: `--no-pack --antenna=<code> --label=<nombre>`. Sin pack no se
+  resuelve sala, no se aplica el límite de dos radares y `devices.pack_id` queda
+  `NULL`. El dispositivo se vincula a la antena (`devices.antenna_id`).
+- **Canal**: la antena manda. El perfil MQTT se hereda de su
+  `pipeline_profile` (`dev2`, `dev`, `prod`) y el mapa de su `map_file`; ya no
+  solo se contempla `dev`.
+- **Banco**: sin pack el modo banco es obligatorio (sus tramas se descartan en
+  la ingesta). `--activate` solo lo retira a mano.
+- **Verificación**: `PresenceProvisioningTest` (33) y dry-run real contra
+  `oficina-2`. Sin Tuya y sin pollers.

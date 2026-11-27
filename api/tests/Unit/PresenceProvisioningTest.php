@@ -64,9 +64,10 @@ check('acepta --staging', str_contains($script, "=== '--staging'")
     && str_contains($script, "\$meta['staging'] = true"));
 check('acepta --activate y retira el modo banco', str_contains($script, "=== '--activate'")
     && str_contains($script, "unset(\$meta['staging'])"));
-check('actualiza pack_id al mover', str_contains($script, "'pack_id' => (int) \$room['pack_id']"));
+check('actualiza pack_id al mover', str_contains($script, "\$fields['pack_id'] = (int) \$room['pack_id']"));
 check('conserva el perfil MQTT del dispositivo', str_contains($script, '$existing->meta[\'mqtt_profile\']'));
-check('perfil por defecto solo si no hay meta', str_contains($script, "? \$previousProfile : 'prod'"));
+check('perfil por defecto solo si no hay meta', str_contains($script, "$previousProfile = is_array(\$existing?->meta")
+    && str_contains($script, "\$previousProfile : ''"));
 check('conserva el nombre existente sin --friendly', str_contains($script, '$previousFriendly ??'));
 check('acepta --friendly', str_contains($script, 'friendly=') || str_contains($script, "opts['friendly']"));
 check('renombra en Z2M al cambiar de nombre', str_contains($script, 'renombrado Z2M'));
@@ -78,6 +79,17 @@ check('no reinicia servicios', !str_contains($script, 'systemctl'));
 check('no inventa polaridad', !str_contains($script, 'door_polarity ='));
 check('el alta marca transport ZIGBEE2MQTT', str_contains($script, "Device::TRANSPORT_ZIGBEE2MQTT\n        );")
     || str_contains($script, 'Device::TRANSPORT_ZIGBEE2MQTT'));
+
+// F181b: alta sin pack vinculada solo a la antena.
+check('acepta --no-pack', str_contains($script, "=== '--no-pack'")
+    && str_contains($script, "\$opts['no-pack'] = true"));
+check('--no-pack exige antena', str_contains($script, '--no-pack exige --antenna=<code>'));
+check('--no-pack no resuelve sala', str_contains($script, 'if (!$noPack) {'));
+check('--no-pack fuerza el modo banco', str_contains($script, 'sin pack: las tramas no tocan ninguna sala'));
+check('--no-pack persiste sin pack', str_contains($script, "\$room !== null ? (int) \$room['pack_id'] : null"));
+check('la antena manda en el perfil MQTT', str_contains($script, "\$expectedPipeline = (string) \$antenna['pipeline_profile'];"));
+check('mapa por antena', str_contains($script, "\$antenna['map_file']"));
+check('las unidades se nombran por perfil', str_contains($script, "'dev' => '-dev',"));
 
 echo "\n";
 echo str_repeat('-', 60) . "\n";
