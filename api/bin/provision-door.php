@@ -56,8 +56,9 @@ $opts = [
     'ieee' => null,
     'friendly' => null,
     'model' => DoorSensorNaming::DEFAULT_MODEL,
-    'mqtt-profile' => 'dev',
+    'mqtt-profile' => '',
     'map' => null,
+    'antenna' => null,
     'permit-join' => null,
     'move' => false,
     'apply' => false,
@@ -65,7 +66,7 @@ $opts = [
 ];
 
 foreach (array_slice($argv, 1) as $arg) {
-    if (preg_match('/^--(room|pack|ieee|friendly|model|mqtt-profile|map|permit-join)=(.+)$/', $arg, $m) === 1) {
+    if (preg_match('/^--(room|pack|ieee|friendly|model|mqtt-profile|map|permit-join|antenna)=(.+)$/', $arg, $m) === 1) {
         $opts[$m[1]] = $m[2];
     } elseif ($arg === '--apply') {
         $opts['apply'] = true;
@@ -94,11 +95,19 @@ $fail = static function (string $msg, int $code = 1) use ($log): void {
     exit($code);
 };
 
-$mqttProfile = (string) ($opts['mqtt-profile'] ?? 'dev');
-if (!in_array($mqttProfile, ['dev', 'prod'], true)) {
-    $fail('--mqtt-profile debe ser dev o prod');
+$mqttProfile = (string) ($opts['mqtt-profile'] ?? '');
+// El canal lo manda la antena del pack; `--mqtt-profile` solo lo fuerza.
+$profileExplicit = $mqttProfile !== '';
+if ($mqttProfile === '') {
+    $mqttProfile = 'dev';
 }
-$profileMeta = ['mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null];
+$profileMeta = ['mqtt_profile' => match ($mqttProfile) {
+    'prod', '' => null,
+    'dev' => 'dev',
+    default => $mqttProfile,
+}];
+
+$antenna = null;
 
 $mapPath = (string) ($opts['map'] ?? '');
 if ($mapPath === '') {
@@ -115,10 +124,10 @@ if ($mapPath === '') {
  *
  * @param array<int,string> $args
  */
-$runNode = static function (array $args) use ($mqttProfile): array {
+$runNode = static function (array $args) use (&$mqttProfile): array {
     $node = (string) (Config::get('ZIGBEE_NODE_BIN', 'node') ?? 'node');
     $env = ZigbeeMqttProfile::childEnv(ZigbeeMqttProfile::envForDevice(
-        ['mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null]
+        ['mqtt_profile' => in_array($mqttProfile, ['dev', 'prod'], true) ? ($mqttProfile === 'prod' ? null : 'dev') : $mqttProfile]
     ));
     $process = proc_open(
         array_merge([$node], $args),
@@ -242,6 +251,58 @@ $packCode = (string) $room['pack_code'];
 $roomCode = (string) $room['code'];
 $log('destino: pack ' . $packCode . ' (id ' . $packId . '), sala ' . $roomCode);
 
+// Antena: la del pack (o `--antenna=<code>`). Manda en el canal MQTT y en el
+// mapa de dispositivos; el pack no se puede provisionar en otra antena.
+$antennaId = null;
+$stmt = $pdo->prepare(
+    'SELECT a.id, a.code, a.pipeline_profile, a.map_file
+       FROM device_packs dp JOIN zigbee_antennas a ON a.id = dp.antenna_id
+      WHERE dp.id = :pid LIMIT 1'
+);
+$stmt->execute([':pid' => $packId]);
+$packAntenna = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+if (is_string($opts['antenna']) && $opts['antenna'] !== '') {
+    $stmt = $pdo->prepare(
+        'SELECT id, code, pipeline_profile, map_file FROM zigbee_antennas WHERE code = :c LIMIT 1'
+    );
+    $stmt->execute([':c' => (string) $opts['antenna']]);
+    $antenna = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($antenna === null) {
+        $fail('antena no encontrada: ' . $opts['antenna']);
+    }
+    if ($packAntenna !== null && (int) $packAntenna['id'] !== (int) $antenna['id']) {
+        $fail('el pack ' . $packCode . ' está vinculado a la antena ' . $packAntenna['code']
+            . '; cambia la antena del pack antes de provisionar sus dispositivos');
+    }
+} else {
+    $antenna = $packAntenna;
+}
+if ($antenna !== null) {
+    $antennaId = (int) $antenna['id'];
+    if (!$profileExplicit) {
+        $mqttProfile = (string) $antenna['pipeline_profile'];
+    }
+    if (($opts['map'] ?? null) === null && trim((string) ($antenna['map_file'] ?? '')) !== '') {
+        $mapPath = (string) $antenna['map_file'];
+        if ($mapPath !== '' && $mapPath[0] !== '/') {
+            $mapPath = dirname(__DIR__) . '/' . $mapPath;
+        }
+    }
+    $profileMeta = ['mqtt_profile' => match ($mqttProfile) {
+        'prod', '' => null,
+        'dev' => 'dev',
+        default => $mqttProfile,
+    }];
+    $log('antena: ' . $antenna['code'] . ' (id ' . $antennaId . ', perfil ' . $mqttProfile . ')');
+}
+if ($mqttProfile !== '') {
+    try {
+        ZigbeeMqttProfile::resolve(['mqtt_profile' => $mqttProfile === 'prod' ? null : $mqttProfile]);
+    } catch (\Throwable $e) {
+        $fail('perfil MQTT desconocido: ' . $mqttProfile);
+    }
+}
+
 $existing = $repo->findByKindAndExternalId(Device::KIND_PROXIMITY, $ieee);
 if ($existing !== null && $existing->packId !== null && (int) $existing->packId !== $packId) {
     if (!$opts['move']) {
@@ -355,6 +416,9 @@ try {
         ]);
         $repo->updateMeta($deviceId, $meta);
     }
+    if ($antennaId !== null) {
+        $repo->update($deviceId, ['antenna_id' => $antennaId]);
+    }
     $pdo->commit();
 } catch (\Throwable $e) {
     if ($pdo->inTransaction()) {
@@ -383,7 +447,12 @@ if ($renameNeeded) {
 
 $log('OK: device ' . $deviceId . ' (' . $ieee . ') → pack ' . $packCode);
 $log('mapa: ' . $mapResult['action'] . ($mapResult['backup'] !== null ? ' (backup ' . $mapResult['backup'] . ')' : ''));
-$log('Pendiente: reiniciar cerraduras-zigbee-ingress' . ($mqttProfile === 'dev' ? '-dev' : '')
-    . ' y cerraduras-zigbee-spool' . ($mqttProfile === 'dev' ? '-dev' : '')
+$unitSuffix = match ($mqttProfile) {
+    'dev' => '-dev',
+    'prod', '' => '',
+    default => '@' . $mqttProfile,
+};
+$log('Pendiente: reiniciar cerraduras-zigbee-ingress' . $unitSuffix
+    . ' y cerraduras-zigbee-spool' . $unitSuffix
     . ', y detectar la polaridad con F95 (/sensores).');
 exit(0);
