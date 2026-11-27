@@ -10,6 +10,7 @@ declare(strict_types=1);
 require __DIR__ . '/../../src/Support/Autoload.php';
 
 use App\Domain\Zigbee\ZigbeeAntennaNaming;
+use App\Domain\Zigbee\ZigbeePackTransferEnginePlanner;
 use App\Domain\Zigbee\ZigbeePackTransferPlanner;
 
 $pass = 0;
@@ -164,6 +165,34 @@ $dup = ZigbeePackTransferPlanner::plan('HOTEL3', 11, [
 ], [], [], 'zigbee2mqtt');
 check('primer switch', $dup[0]['desired_friendly'] === 'hotel3-zb-luz');
 check('segundo switch con sufijo', $dup[1]['desired_friendly'] === 'hotel3-zb-luz-2');
+
+// ── F153.6: la limpieza del origen no bloquea con la antena desconectada ──
+$adopted = static function (string $cleanup): array {
+    return [
+        'status' => 'ADOPTED',
+        'verify_state' => 'VERIFIED_LIVE',
+        'source_cleanup_state' => $cleanup,
+    ];
+};
+$awaiting = ZigbeePackTransferEnginePlanner::decideTransfer(
+    [$adopted('AWAITING_SOURCE'), $adopted('AWAITING_SOURCE')],
+    ['window_expired' => true]
+);
+check('origen desconectado: la transferencia cierra COMPLETED', $awaiting['status'] === 'COMPLETED');
+check('origen desconectado: fase DONE', $awaiting['phase'] === ZigbeePackTransferEnginePlanner::PHASE_DONE);
+
+$deferred = ZigbeePackTransferEnginePlanner::decideTransfer(
+    [$adopted('DEFERRED')],
+    ['window_expired' => true]
+);
+check('limpieza aplazada: sigue IN_PROGRESS', $deferred['status'] === 'IN_PROGRESS');
+check('limpieza aplazada: fase SOURCE_CLEANUP', $deferred['phase'] === ZigbeePackTransferEnginePlanner::PHASE_SOURCE_CLEANUP);
+
+$pending = ZigbeePackTransferEnginePlanner::decideTransfer(
+    [$adopted('AWAITING_SOURCE')],
+    ['window_expired' => true, 'cleanup_pending' => true]
+);
+check('el flag explícito de limpieza sigue mandando', $pending['status'] === 'IN_PROGRESS');
 
 echo "\n" . ($fail === 0 ? 'OK' : 'FAIL') . " — {$pass} passed, {$fail} failed\n";
 exit($fail === 0 ? 0 : 1);

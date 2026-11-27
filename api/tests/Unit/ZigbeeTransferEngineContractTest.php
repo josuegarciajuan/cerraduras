@@ -154,13 +154,24 @@ check('umbral de latido configurable', str_contains($policy, 'ZIGBEE_ANTENNA_HEA
 check('compatibilidad sin latido', str_contains($policy, '$legacyStaleSeconds'));
 check('el tráfico no decide la salud', str_contains($policy, 'traffic_age_seconds'));
 
-// F153.4: un origen caído no bloquea el cierre indefinidamente.
+// F153.6: un origen desconectado espera a que vuelva; no se abandona ni
+// bloquea el cierre de la transferencia.
 $svc = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferService.php');
-check('origen caído: tope y SKIPPED', str_contains($svc, "if (\$attempts >= self::MAX_CLEANUP_ATTEMPTS) {")
-    && str_contains($svc, 'antena de origen sin conexión; retirada en Zigbee2MQTT pendiente'));
+check('origen caído: espera AWAITING_SOURCE sin tope', str_contains($svc, 'ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE')
+    && !str_contains($svc, 'antena de origen sin conexión; retirada en Zigbee2MQTT pendiente'));
+check('el origen caído no cuenta como intento', str_contains($svc, "'attempted' => false"));
+check('el origen caído no bloquea el cierre', str_contains($svc, "'DONE', 'SKIPPED', ZigbeePackTransferEnginePlanner::CLEANUP_AWAITING_SOURCE"));
 
 $repo = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferRepository.php');
 check('DEFERRED recibe un pase extra tras el tope (origen caído)', str_contains($repo, "source_cleanup_state = 'DEFERRED' AND t.source_cleanup_attempts < 7"));
+check('AWAITING_SOURCE se reintenta sin tope', str_contains($repo, "t.source_cleanup_state = 'AWAITING_SOURCE'"));
+
+$enginePlanner = (string) file_get_contents($root . '/src/Domain/Zigbee/ZigbeePackTransferEnginePlanner.php');
+check('constante AWAITING_SOURCE', str_contains($enginePlanner, "CLEANUP_AWAITING_SOURCE = 'AWAITING_SOURCE'"));
+check('el planner deriva la limpieza de las filas', str_contains($enginePlanner, '$cleanupBlocking'));
+
+$migration = (string) file_get_contents($root . '/migrations/0172_zigbee_cleanup_awaiting_source.sql');
+check('migración 0172 añade el estado', str_contains($migration, "'AWAITING_SOURCE'"));
 
 // F153.5: un PARTIAL con la ventana ya cerrada no se reprocesa en bucle
 // (cada pasada reenviaba permit_join=0 y anulaba ventanas abiertas a mano).
