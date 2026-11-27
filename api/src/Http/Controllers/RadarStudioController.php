@@ -1357,7 +1357,9 @@ final class RadarStudioController
             // F181: frescura y estado del radar seleccionado, no de la sala.
             $selectedAssessment = RadarAssessmentProvider::make($this->pdo())
                 ->forDevice($roomId, $scopeDeviceId) ?? [];
-            $selectedSignal = strtoupper((string) ($selectedAssessment['signal'] ?? 'UNKNOWN'));
+            // F181.1: misma función que la fusión, para que el croquis y la
+            // tarjeta no puedan contradecirse.
+            $selectedSignal = RoomRadarFusion::signalFor($selectedAssessment);
             $presenceRaw = [
                 'state' => $selectedSignal,
                 'age_seconds' => is_numeric($selectedAssessment['last_frame_age_seconds'] ?? null)
