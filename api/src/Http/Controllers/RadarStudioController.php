@@ -322,8 +322,10 @@ final class RadarStudioController
             }
             $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
             if ($action !== 'status') {
-                // F181.1: una sola calibración activa por habitación.
-                $this->claimCalibration($roomId, $device, 'autotune:' . $action);
+                // F181.1: una sola calibración activa por habitación. El TTL es
+                // corto y se renueva en cada acción: si el operador abandona,
+                // la sala no queda bloqueada.
+                $this->claimCalibration($roomId, $device, 'autotune:' . $action, 300);
             }
             $response = $this->store->withLock($roomId, function (?array $state) use ($roomId, $action, $body, $device): Response {
                 return $this->dispatchAutotune($roomId, $action, $body, $device, $state);
@@ -375,9 +377,11 @@ final class RadarStudioController
                 $this->requireExplicitDevice($roomId, $request);
             }
             $device = $this->prepareRadar($roomId, $this->requestedDeviceId($request));
-            $claims = !in_array($action, ['status'], true);
+            // F181.1: la guía de un radar bloquea la calibración del otro, pero
+            // solo cuando de verdad hay una guía en marcha. El sondeo `evaluate`
+            // de una sala sin guía no puede retener la habitación.
+            $claims = $this->wizardActionHoldsRoom($action, $this->store->loadWizard($roomId));
             if ($claims) {
-                // F181.1: la guía de un radar bloquea la calibración del otro.
                 $this->claimCalibration($roomId, $device, 'wizard:' . $action);
             }
             $response = $this->store->withWizardLock($roomId, function (?array $state) use ($roomId, $device, $action, $body): Response {
@@ -1604,6 +1608,25 @@ final class RadarStudioController
             }
         }
         return Response::json($response->status, $decoded, $response->headers);
+    }
+
+    /**
+     * F181.1: ¿esta acción de la guía debe retener la habitación?
+     *
+     * @param array<string,mixed>|null $state
+     */
+    private function wizardActionHoldsRoom(string $action, ?array $state): bool
+    {
+        if ($action === 'status') {
+            return false;
+        }
+        if ($action === 'evaluate') {
+            // Solo el sondeo de una guía realmente activa renueva la reserva.
+            $status = (string) ($state['status'] ?? '');
+            return $state !== null
+                && $status !== \App\Domain\Sensors\RadarGuidedCalibration::STATUS_DONE;
+        }
+        return true;
     }
 
     /**
