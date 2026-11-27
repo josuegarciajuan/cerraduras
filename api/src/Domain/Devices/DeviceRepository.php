@@ -153,6 +153,7 @@ final class DeviceRepository implements DeviceRepositoryInterface
             'api_client_id' => ':ac',
             'meta_json' => ':m',
             'pack_id' => ':pid',
+            'antenna_id' => ':an',
         ];
         $sets = [];
         $params = [':id' => $id];

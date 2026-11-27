@@ -102,6 +102,11 @@ check('no reinicia servicios', !str_contains($script, 'systemctl'));
 check('no escribe polaridad', !str_contains($script, 'door_polarity ='));
 check('emparejamiento acotado a 254 s', str_contains($script, 'entre 0 y 254 segundos'));
 check('usar helper de bridge', str_contains($script, 'publish-request.js'));
+check('cualquier perfil MQTT validado por la clase', str_contains($script, "ZigbeeMqttProfile::resolve(['mqtt_profile'"));
+check('el canal lo manda la antena del pack', str_contains($script, "dp JOIN zigbee_antennas a ON a.id = dp.antenna_id"));
+check('el mapa sale de la antena', str_contains($script, "trim((string) (\$antenna['map_file']"));
+check('guarda devices.antenna_id', str_contains($script, "['antenna_id' => \$antennaId]"));
+check('no provisiona un pack en otra antena', str_contains($script, 'cambia la antena del pack antes de provisionar'));
 
 $helperPath = __DIR__ . '/../../bin/zigbee-ingress/publish-request.js';
 $helper = is_file($helperPath) ? (string) file_get_contents($helperPath) : '';
