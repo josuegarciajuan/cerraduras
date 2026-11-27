@@ -12723,3 +12723,25 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   (`pipeline_profile`, `map_file`); se admiten perfiles distintos de `dev`.
 - **RF-F181b-04.** Sin pack el modo banco es obligatorio.
 - **RF-F181b-05.** `devices.pack_id` pasa a admitir `NULL` en `DeviceRepository::insert`.
+
+## TSK-F181.1 — Radar Studio dual seguro
+
+- **TSK-F181.1-01.** Sustituir las tres construcciones inválidas de
+  `RadarAssessmentProvider` por la factoría `make()`.
+- **TSK-F181.1-02.** Normalizar `RadarAssessment` a array antes de fusionar.
+- **TSK-F181.1-03.** Separar en `/radar/live` la señal del radar seleccionado de
+  la proyección fusionada de la sala.
+- **TSK-F181.1-04.** Corregir `/radar/scope`: estado crudo del radar seleccionado
+  y roster completo.
+- **TSK-F181.1-05.** `RadarRoomCalibrationGuard` + `RadarCalibrationBusyException`.
+- **TSK-F181.1-06.** `requireExplicitDevice`, `claimCalibration`,
+  `releaseCalibration` y `targetIdentity` en el controlador.
+- **TSK-F181.1-07.** `radar-multi-ui.js` (roster, selección, fusión, respuestas
+  tardías, bloqueo).
+- **TSK-F181.1-08.** Consola dual, franja de fusión, comparación e identidad en
+  `sensores.html`.
+- **TSK-F181.1-09.** Integración en `radar-studio.js`: selección, dirty,
+  escritura bloqueada, datos en pausa y etiquetas de acción.
+- **TSK-F181.1-10.** Tests: `RadarCalibrationGuardTest`,
+  `RadarStudioMultiContractTest`, `radar-multi-ui.test.js` y BLOCK 116 ampliado.
+- **TSK-F181.1-11.** Documentación (`AGENTS.md`, `docs/ops-radar-modelos.md`).

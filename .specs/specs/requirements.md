@@ -15726,3 +15726,43 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   (`pipeline_profile`, `map_file`); se admiten perfiles distintos de `dev`.
 - **RF-F181b-04.** Sin pack el modo banco es obligatorio.
 - **RF-F181b-05.** `devices.pack_id` pasa a admitir `NULL` en `DeviceRepository::insert`.
+
+## Fase F181.1 — Radar Studio con dos radares (RF-695…RF-712)
+
+- **RF-695.** El Radar Studio muestra simultáneamente todos los radares activos de
+  la habitación (máximo dos), con etiqueta, identificador, modelo, señal, salud,
+  frescura y estado de calibración.
+- **RF-696.** El operador selecciona explícitamente el radar objetivo; la
+  selección se refleja en la URL (`device_id`) y sobrevive a una recarga.
+- **RF-697.** La señal, la edad, el `stale`, el buffer, la DP1, la DP9, el perfil
+  y el asistente pertenecen siempre al radar seleccionado.
+- **RF-698.** La decisión fusionada de la habitación (un PRESENT ocupa; dos
+  ABSENT fiables vacían; un radar no fiable deja UNKNOWN) se presenta en una
+  franja propia y nunca se confunde con la señal individual.
+- **RF-699.** Solo puede existir una calibración activa por habitación. Otra
+  petición sobre el otro radar responde `409 radar_room_calibration_active` con
+  la identidad del propietario.
+- **RF-700.** En una sala con dos radares, toda escritura exige `device_id`
+  explícito; no existe el respaldo silencioso al primer radar.
+- **RF-701.** Toda respuesta mutante identifica `room_id`, `selected_device_id`
+  y `target_device`.
+- **RF-702.** Mientras una escritura está en curso no se puede cambiar de sala
+  ni de radar.
+- **RF-703.** Si hay cambios de slider sin aplicar, cambiar de radar exige
+  confirmarlos o descartarlos; nunca se transfieren al otro radar.
+- **RF-704.** Las respuestas que no correspondan a la sala o al radar de la
+  petición se descartan y no se pintan.
+- **RF-705.** Un error de lectura no puede dejar datos antiguos como si fueran
+  actuales: se muestra «datos en pausa» con la antigüedad.
+- **RF-706.** Un `device_id` ajeno a la habitación responde `device_not_in_room`
+  y la UI recupera la selección.
+- **RF-707.** Una habitación con un solo radar conserva exactamente la interfaz y
+  el comportamiento anteriores.
+- **RF-708.** La consola dual es accesible: `radiogroup`, `aria-checked`, cambio
+  con flechas, área táctil ≥44 px y estado textual además del color.
+- **RF-709.** La interfaz funciona desde 360 px sin desplazamiento horizontal.
+- **RF-710.** Los botones de escritura nombran el radar objetivo.
+- **RF-711.** El radar no seleccionado permanece visible como tarjeta resumen
+  aunque su pipeline esté caído o sin datos.
+- **RF-712.** Se prohíbe cualquier integración Tuya, cualquier poller de nube o
+  cualquier consulta externa nueva.

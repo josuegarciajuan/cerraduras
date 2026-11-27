@@ -337,3 +337,64 @@ php api/bin/radar-provision.php --no-pack --ieee=0x... \
   retira a mano.
 - El perfil MQTT y el mapa salen de la antena (`pipeline_profile`, `map_file`),
   así que `dev2` funciona sin tocar `.env`.
+
+## Radar Studio con dos radares (F181.1)
+
+Una habitación `STANDARD` puede tener dos radares equivalentes (puerta y fondo).
+El Radar Studio los presenta a la vez pero **calibra uno cada vez**.
+
+### Qué se ve
+
+- **Consola dual**: una tarjeta por radar con señal, salud, edad del último
+  reporte, calibración, modelo e identificador. La tarjeta activa dice
+  `SELECCIONADO PARA CALIBRACIÓN`; no se depende del color.
+- **Franja de fusión**: decisión de la habitación, separada de la señal
+  individual.
+  - `SALA OCUPADA`: al menos un radar detecta.
+  - `SALA VACÍA`: los dos confirman ausencia de forma fiable.
+  - `VACÍO PROTEGIDO`: algún radar no tiene datos fiables; la sala no se vacía.
+- **Identidad persistente**: `CALIBRANDO <radar> · dispositivo <id> · <modelo>`
+  sobre el croquis y sobre el perfil. Los botones nombran el radar
+  («Aplicar a Radar puerta»).
+- **Comparación compacta**: bloque plegable con señal, salud, reporte,
+  calibración, modelo, alcance y sensibilidad. No duplica scopes.
+
+### Reglas operativas
+
+1. El scope, el buffer, la DP1, la DP9, el perfil y el asistente siempre son del
+   radar seleccionado. La fusión de la sala se lee aparte.
+2. Solo hay **una calibración activa por habitación**. Si se intenta calibrar el
+   otro radar, la API responde `409 radar_room_calibration_active` con el radar
+   que la tiene; hay que terminarla o cancelarla.
+3. En una sala dual toda escritura exige `device_id`. No existe el respaldo
+   silencioso al primer radar (`400 device_id_required`).
+4. Mientras se aplica un cambio no se puede cambiar de sala ni de radar.
+5. Si hay sliders movidos sin aplicar, cambiar de radar pide confirmación y
+   **nunca** transfiere el preview al otro radar.
+6. La selección vive en la URL (`?room=…&tab=radar&device_id=…`), así que una
+   recarga o un enlace de soporte abre el mismo radar.
+
+### Diagnóstico rápido
+
+| Síntoma | Significado |
+|---|---|
+| `datos en pausa · última actualización hace N s` | la lectura falló; el dato visible es antiguo |
+| `VACÍO PROTEGIDO` | un radar sin datos fiables; no se vacía la sala |
+| `409 radar_room_calibration_active` | el otro radar tiene la calibración |
+| `400 device_id_required` | escritura sin selección explícita en sala dual |
+| `device_not_in_room` | la selección apuntaba a un radar que ya no está en la sala |
+
+### Ficheros de estado
+
+- `api/run/radar-studio/room-<id>-dev-<device>.json`: operación de autoajuste del radar.
+- `api/run/radar-studio/wizard-room-<id>-dev-<device>.json`: calibración guiada del radar.
+- `api/run/radar-studio/room-<id>-calibration.json`: **propietario** de la
+  calibración de la habitación (exclusión mutua, caduca sola).
+
+Para desbloquear una sala a mano (operador ausente):
+
+```bash
+rm -f api/run/radar-studio/room-<id>-calibration.json
+```
+
+La reserva también caduca por TTL, así que no hace falta si se espera.
