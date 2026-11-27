@@ -3925,7 +3925,8 @@
           var verify = v.text ? ' <span class="small" style="color:' + v.color + '">' + F.escape(v.text) + '</span>' : '';
           var cleanup = d.source_cleanup_state === 'DONE' ? ' <span class="small muted">origen limpio</span>'
             : (d.source_cleanup_state === 'UNCONFIRMED' ? ' <span class="small" style="color:#e0a33a">origen SIN confirmar</span>'
-              : (d.source_cleanup_state === 'DEFERRED' ? ' <span class="small muted">origen pendiente</span>' : ''));
+              : (d.source_cleanup_state === 'AWAITING_SOURCE' ? ' <span class="small" style="color:#e0a33a">origen desconectado · retirada pendiente</span>'
+                : (d.source_cleanup_state === 'DEFERRED' ? ' <span class="small muted">origen pendiente</span>' : '')));
           var when = d.left_at ? ' <span class="small muted">salió ' + F.escape(String(d.left_at).slice(11, 19)) + '</span>' : '';
           return '<tr><td>' + F.escape(o.transferKindLabel(d.kind)) + '</td><td class="mono small">' + F.escape(d.ieee) + '</td>'
             + '<td>' + F.escape(d.label || d.target_friendly || '—') + '</td>'
@@ -3951,6 +3952,7 @@
             + '<br>Antena anterior: <b>' + (result.source_cleanup ? result.source_cleanup.done : 0) + ' retirados</b>'
             + ((result.source_cleanup && result.source_cleanup.pending) ? ', <b>' + result.source_cleanup.pending + ' pendientes</b> (se reintentará solo)' : '') + '.'
             + ((result.source_cleanup && result.source_cleanup.unconfirmed) ? '<br><b>' + result.source_cleanup.unconfirmed + '</b> retirada(s) del origen <b>sin confirmar</b> por la antena anterior.' : '')
+            + ((result.source_cleanup && result.source_cleanup.awaiting_source) ? '<br><b>' + result.source_cleanup.awaiting_source + '</b> dispositivo(s) pendientes de retirar de la antena anterior: estaba <b>desconectada</b>. Se retirarán solos cuando vuelva.' : '')
             + (result.unverified ? '<br><b>' + result.unverified + '</b> vinculado(s) sin tráfico confirmado todavía; revisa que el dispositivo siga encendido.' : '')
             + ((result.awaiting_physical) ? '<br><b>' + result.awaiting_physical + '</b> sensor(es) esperando prueba física: abre y cierra la puerta.' : '')
             + '</span></div>';
@@ -3990,7 +3992,8 @@
           + '<p class="small muted">Resumen: ' + (sum.adopted || 0) + ' vinculados · ' + (sum.skipped || 0) + ' ya estaban · '
           + (sum.pending || 0) + ' pendientes · ' + (sum.failed || 0) + ' con fallo · ' + (sum.verified_live || 0) + ' con datos reales · '
           + (sum.awaiting_physical || 0) + ' esperando prueba física · ' + (sum.lost || 0) + ' perdidos · '
-          + (sum.cleanup_pending || 0) + ' con limpieza pendiente · ' + (sum.cleanup_unconfirmed || 0) + ' sin confirmar.</p>'
+          + (sum.cleanup_pending || 0) + ' con limpieza pendiente · ' + (sum.cleanup_unconfirmed || 0) + ' sin confirmar · '
+          + (sum.cleanup_awaiting_source || 0) + ' esperando a la antena de origen.</p>'
           + (events ? '<details ' + (tr.status === 'IN_PROGRESS' ? '' : '') + '><summary class="small"><b>Registro de la transferencia</b></summary><div style="max-height:220px;overflow:auto;margin-top:6px">' + events + '</div></details>' : '');
 
         footer = '<button class="btn btn-o" @click="closeAntennaTransfer()">' + (tr.status === 'IN_PROGRESS' ? 'Seguir en segundo plano' : 'Cerrar') + '</button>';
@@ -4187,7 +4190,8 @@
         lines.push('Destino: ' + (result.to_antenna_name || ''));
         lines.push('Vinculados: ' + (result.adopted + result.skipped) + ' · Fallos: ' + result.failed + ' · Sin tráfico confirmado: ' + result.unverified);
         lines.push('Ventana: ' + (result.window_closed_confirmed_at ? 'cerrada y confirmada' : 'cerrada sin confirmación de la antena'));
-        lines.push('Origen: ' + (result.source_cleanup ? result.source_cleanup.done : 0) + ' retirados · ' + (result.source_cleanup ? result.source_cleanup.pending : 0) + ' pendientes');
+        lines.push('Origen: ' + (result.source_cleanup ? result.source_cleanup.done : 0) + ' retirados · ' + (result.source_cleanup ? result.source_cleanup.pending : 0) + ' pendientes'
+          + ((result.source_cleanup && result.source_cleanup.awaiting_source) ? ' · ' + result.source_cleanup.awaiting_source + ' esperando a que vuelva la antena de origen' : ''));
       }
       (tr.devices || []).forEach(function (device) {
         lines.push('- ' + device.kind + ' ' + device.ieee + ': ' + device.status + (device.verify_state ? ' / ' + device.verify_state : '') + (device.error_message ? ' — ' + device.error_message : ''));
