@@ -484,6 +484,14 @@
 
   async function fetchWizard() {
     if (!roomId() || S.wizardBusy || S.tab !== 'radar') return;
+    // F181.1: en una sala con dos radares no se puede hablar con «el primero».
+    // Hasta que llegue el roster no se sabe si hay dos, así que se espera a la
+    // primera lectura válida en lugar de enviar una petición sin identidad.
+    if (!S.lastOkAt) {
+      setTimeout(fetchWizard, 400);
+      return;
+    }
+    if (multi() && !deviceId()) return;
     S.wizardBusy = true;
     var seq = ++S.wizardSeq;
     try {
