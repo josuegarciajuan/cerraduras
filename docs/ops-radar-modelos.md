@@ -318,3 +318,22 @@ RADAR_MULTI_ENABLED=false
 
 Solo habitaciones `STANDARD`. Almacén y timbrado siguen con un único radar. Sin
 Tuya y sin pollers nuevos.
+
+
+---
+
+## Radar sin pack: solo antena (F181b)
+
+Para probar un radar en el banco sin asignarlo a ninguna habitación:
+
+```bash
+php api/bin/radar-provision.php --no-pack --ieee=0x... \
+  --antenna=oficina-2 --label=radar-doble-1 --dry-run
+```
+
+- `--no-pack` exige `--antenna` y `--label`.
+- `devices.pack_id` queda `NULL`: el radar no gobierna ninguna sala.
+- El modo banco (`meta.staging=true`) es obligatorio; `--activate` solo lo
+  retira a mano.
+- El perfil MQTT y el mapa salen de la antena (`pipeline_profile`, `map_file`),
+  así que `dev2` funciona sin tocar `.env`.

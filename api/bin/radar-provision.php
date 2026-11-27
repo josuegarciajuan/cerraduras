@@ -55,6 +55,7 @@ $opts = [
     'allow-multiple' => false,
     'antenna' => null,
     'staging' => null,
+    'no-pack' => false,
 ];
 foreach (array_slice($argv, 1) as $arg) {
     if (preg_match('/^--(room|ieee|profile|mqtt-profile|friendly|label|map|antenna)=(.+)$/', $arg, $m) === 1) {
@@ -67,6 +68,8 @@ foreach (array_slice($argv, 1) as $arg) {
         $opts['move'] = true;
     } elseif ($arg === '--allow-multiple') {
         $opts['allow-multiple'] = true;
+    } elseif ($arg === '--no-pack') {
+        $opts['no-pack'] = true;
     } elseif ($arg === '--staging') {
         $opts['staging'] = true;
     } elseif ($arg === '--activate') {
@@ -74,7 +77,8 @@ foreach (array_slice($argv, 1) as $arg) {
     } elseif ($arg === '--help' || $arg === '-h') {
         echo "Uso: php bin/radar-provision.php --room=<code> --ieee=<0x...> [--profile=<id>] "
             . "[--mqtt-profile=dev|prod] [--friendly=<nombre>] [--label=<texto>] [--move] [--allow-multiple] "
-            . "[--antenna=<code>] [--staging|--activate] [--apply] [--map=/ruta]\n"
+            . "[--antenna=<code>] [--staging|--activate] [--apply] [--map=/ruta] [--no-pack]\n"
+            . "  --no-pack         alta sin pack (solo se vincula a la antena; fuerza --staging)\n"
             . "  --allow-multiple  compatibilidad: el segundo radar ya está permitido (máx. 2)\n"
             . "  --antenna         antena Zigbee (zigbee_antennas.code); por defecto la del perfil MQTT\n"
             . "  --staging         alta en banco: sus tramas no gobiernan la ocupación de la sala\n"
@@ -94,34 +98,47 @@ $fail = static function (string $m) use ($log): void {
 
 $roomCode = (string) ($opts['room'] ?? '');
 $ieee = strtolower((string) ($opts['ieee'] ?? ''));
-if ($roomCode === '' || preg_match('/^0x[0-9a-f]{16}$/', $ieee) !== 1) {
-    $fail('uso: --room=<code> --ieee=<0x...>');
+$noPack = (bool) $opts['no-pack'];
+if (preg_match('/^0x[0-9a-f]{16}$/', $ieee) !== 1) {
+    $fail('uso: --ieee=<0x...> (y --room=<code> o --no-pack --antenna=<code>)');
+}
+if ($noPack && trim((string) ($opts['antenna'] ?? '')) === '') {
+    $fail('--no-pack exige --antenna=<code>: sin pack solo se puede vincular a una antena');
+}
+if (!$noPack && $roomCode === '') {
+    $fail('uso: --room=<code> --ieee=<0x...> (o --no-pack --antenna=<code>)');
 }
 
 $pdo = PdoFactory::make();
 $repo = new DeviceRepository($pdo);
 $existing = $repo->findByKindAndExternalId(Device::KIND_PRESENCE, $ieee);
 
-$stmt = $pdo->prepare(
-    'SELECT r.id, r.code, r.pack_id, dp.code AS pack_code, dp.antenna_id AS pack_antenna_id
-       FROM rooms r JOIN device_packs dp ON dp.id = r.pack_id
-      WHERE r.code = :c LIMIT 1'
-);
-$stmt->execute([':c' => $roomCode]);
-$room = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-if ($room === null) {
-    $fail('sala no encontrada o sin pack: ' . $roomCode);
+$room = null;
+if (!$noPack) {
+    $stmt = $pdo->prepare(
+        'SELECT r.id, r.code, r.pack_id, dp.code AS pack_code, dp.antenna_id AS pack_antenna_id
+           FROM rooms r JOIN device_packs dp ON dp.id = r.pack_id
+          WHERE r.code = :c LIMIT 1'
+    );
+    $stmt->execute([':c' => $roomCode]);
+    $room = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    if ($room === null) {
+        $fail('sala no encontrada o sin pack: ' . $roomCode);
+    }
+} else {
+    $log('modo sin pack: el dispositivo se vincula solo a la antena y queda en banco');
 }
 
 // Canal MQTT: el explícito manda; si no, el que ya tuviera el dispositivo
-// (un radar de oficina debe seguir en `dev` al moverlo de pack).
+// (un radar de oficina debe seguir en `dev` al moverlo de pack). F181b: si hay
+// antena y aún no hay perfil, se hereda el de la antena (`dev2`, `hotel`, ...).
 $mqttProfile = (string) ($opts['mqtt-profile'] ?? '');
+$previousProfile = is_array($existing?->meta ?? null) ? ($existing->meta['mqtt_profile'] ?? null) : null;
 if ($mqttProfile === '') {
-    $previousProfile = is_array($existing?->meta ?? null) ? ($existing->meta['mqtt_profile'] ?? null) : null;
-    $mqttProfile = is_string($previousProfile) && $previousProfile !== '' ? $previousProfile : 'prod';
+    $mqttProfile = is_string($previousProfile) && $previousProfile !== '' ? $previousProfile : '';
 }
-if (!in_array($mqttProfile, ['prod', 'dev'], true)) {
-    $fail('--mqtt-profile debe ser prod o dev');
+if ($mqttProfile !== '' && preg_match('/^[a-z0-9_-]{1,32}$/', $mqttProfile) !== 1) {
+    $fail('--mqtt-profile no es un nombre de perfil válido');
 }
 
 // F147: antena dueña del canal. Explícita, o la única antena habilitada del
@@ -129,10 +146,9 @@ if (!in_array($mqttProfile, ['prod', 'dev'], true)) {
 // pack conserva su antena.
 $antenna = null;
 $antennaCode = trim((string) ($opts['antenna'] ?? ''));
-$expectedPipeline = $mqttProfile === 'dev' ? 'dev' : 'prod';
 if ($antennaCode !== '') {
     $stmt = $pdo->prepare(
-        'SELECT id, code, pipeline_profile, enabled FROM zigbee_antennas WHERE code = :c LIMIT 1'
+        'SELECT id, code, pipeline_profile, enabled, map_file FROM zigbee_antennas WHERE code = :c LIMIT 1'
     );
     $stmt->execute([':c' => $antennaCode]);
     $antenna = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
@@ -142,13 +158,26 @@ if ($antennaCode !== '') {
     if ((int) $antenna['enabled'] !== 1) {
         $fail('antena deshabilitada: ' . $antennaCode);
     }
-    if ((string) $antenna['pipeline_profile'] !== $expectedPipeline) {
-        $fail('la antena ' . $antennaCode . ' usa perfil ' . $antenna['pipeline_profile']
+    // F181b: la antena manda en el canal. `prod` es el `.env` global; cualquier
+    // otro perfil (`dev`, `dev2`, ...) tiene que coincidir con su pipeline.
+    $expectedPipeline = (string) $antenna['pipeline_profile'];
+    if ($mqttProfile === '') {
+        $mqttProfile = $expectedPipeline === 'prod' ? 'prod' : $expectedPipeline;
+    }
+    if ($mqttProfile !== $expectedPipeline) {
+        $fail('la antena ' . $antennaCode . ' usa perfil ' . $expectedPipeline
             . ', pero --mqtt-profile=' . $mqttProfile);
     }
 } else {
+    if ($noPack) {
+        $fail('--no-pack exige --antenna=<code>');
+    }
+    if ($mqttProfile === '') {
+        $mqttProfile = 'prod';
+    }
+    $expectedPipeline = $mqttProfile === 'dev' ? 'dev' : 'prod';
     $stmt = $pdo->prepare(
-        'SELECT id, code, pipeline_profile FROM zigbee_antennas WHERE enabled = 1 AND pipeline_profile = :p'
+        'SELECT id, code, pipeline_profile, enabled, map_file FROM zigbee_antennas WHERE enabled = 1 AND pipeline_profile = :p'
     );
     $stmt->execute([':p' => $expectedPipeline]);
     $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -159,9 +188,12 @@ if ($antennaCode !== '') {
             . '; usa --antenna=<code> para fijar devices.antenna_id');
     }
 }
+if ($mqttProfile === '') {
+    $mqttProfile = 'prod';
+}
 if ($antenna !== null) {
     $log('antena: ' . $antenna['code'] . ' (id ' . (int) $antenna['id'] . ', perfil ' . $antenna['pipeline_profile'] . ')');
-    $packAntennaId = $room['pack_antenna_id'] !== null ? (int) $room['pack_antenna_id'] : null;
+    $packAntennaId = $room !== null && $room['pack_antenna_id'] !== null ? (int) $room['pack_antenna_id'] : null;
     if ($packAntennaId !== null && $packAntennaId !== (int) $antenna['id']) {
         $log('aviso: el pack ' . $room['pack_code'] . ' está vinculado a la antena ' . $packAntennaId
             . '; este dispositivo quedará en ' . $antenna['code']
@@ -175,9 +207,15 @@ $resolver = new RadarProfileResolver($registry);
 // El mapa de cada canal es distinto: producción (config local) vs DEV aislado.
 $mapPath = (string) ($opts['map'] ?? '');
 if ($mapPath === '') {
-    $mapPath = $mqttProfile === 'dev'
-        ? (string) (Config::get('ZIGBEE_DEV_MAP_FILE') ?? '/etc/cerraduras/zigbee-dev-map.json')
-        : (string) (Config::get('ZIGBEE_MQTT_MAP_FILE', 'config/zigbee2mqtt-devices.json') ?? 'config/zigbee2mqtt-devices.json');
+    // F181b: la antena conoce su mapa (`zigbee_antennas.map_file`). Es la
+    // fuente correcta para cualquier perfil (`dev`, `dev2`, prod...).
+    if ($antenna !== null && trim((string) ($antenna['map_file'] ?? '')) !== '') {
+        $mapPath = (string) $antenna['map_file'];
+    } elseif ($mqttProfile === 'dev') {
+        $mapPath = (string) (Config::get('ZIGBEE_DEV_MAP_FILE') ?? '/etc/cerraduras/zigbee-dev-map.json');
+    } else {
+        $mapPath = (string) (Config::get('ZIGBEE_MQTT_MAP_FILE', 'config/zigbee2mqtt-devices.json') ?? 'config/zigbee2mqtt-devices.json');
+    }
     if ($mapPath !== '' && $mapPath[0] !== '/') {
         $mapPath = dirname(__DIR__) . '/' . $mapPath;
     }
@@ -187,7 +225,7 @@ if ($mapPath === '') {
 //    `zigbee2mqtt/bridge/devices`; solo lectura).
 $identity = ['manufacturer' => null, 'model_id' => null, 'software_build_id' => null];
 try {
-    $profileEnv = ZigbeeMqttProfile::envForDevice(['mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null]);
+    $profileEnv = ZigbeeMqttProfile::envForDevice(['mqtt_profile' => $mqttProfile === 'prod' ? null : $mqttProfile]);
     $node = (string) (Config::get('ZIGBEE_NODE_BIN', 'node') ?? 'node');
     $helper = dirname(__DIR__) . '/bin/zigbee-ingress/read-next.js';
     $process = proc_open(
@@ -231,7 +269,10 @@ $model = $registry->byId((string) $profile['id']) ?? $registry->defaultModel();
 $log('perfil: ' . $profile['id'] . ' (' . $profile['status'] . ', por ' . $profile['resolved_by'] . ')');
 
 // 2) Ficha del dispositivo.
-if ($existing !== null && $existing->packId !== null && (int) $existing->packId !== (int) $room['pack_id']) {
+// F181b: sin pack no hay comprobaciones de pack; solo antena y etiqueta.
+if ($room === null) {
+    $log('sin pack: no se aplican límites por pack');
+} elseif ($existing !== null && $existing->packId !== null && (int) $existing->packId !== (int) $room['pack_id']) {
     if (!$opts['move']) {
         $fail('el IEEE ' . $ieee . ' ya existe en otro pack (' . $existing->packId . '). '
             . 'Usa --move para reasignarlo.');
@@ -239,7 +280,7 @@ if ($existing !== null && $existing->packId !== null && (int) $existing->packId 
     $log('movimiento: device ' . $existing->id . ' de pack ' . (int) $existing->packId
         . ' → ' . (int) $room['pack_id']);
 }
-if ($existing === null || (int) ($existing->packId ?? 0) !== (int) $room['pack_id']) {
+if ($room !== null && ($existing === null || (int) ($existing->packId ?? 0) !== (int) $room['pack_id'])) {
     // F181: dos radares equivalentes por pack STANDARD. El límite es 2; un
     // tercero se rechaza. `--allow-multiple` se mantiene por compatibilidad,
     // pero ya no es necesario para el segundo radar.
@@ -265,7 +306,9 @@ $previousFriendly = is_string($meta['friendly_name'] ?? null) && $meta['friendly
 $friendly = is_string($opts['friendly']) && $opts['friendly'] !== ''
     ? (string) $opts['friendly']
     : ($previousFriendly ?? 'radar-' . strtolower(str_replace('0x', '', $ieee)));
-$label = 'Radar · ' . $room['code'];
+$label = $room !== null
+    ? 'Radar · ' . $room['code']
+    : 'Radar · ' . strtolower(str_replace('0x', '', $ieee));
 $meta = array_merge($meta, [
     'provider' => Device::TRANSPORT_ZIGBEE2MQTT,
     'model' => $model->family(),
@@ -277,15 +320,25 @@ $meta = array_merge($meta, [
 ]);
 // F147.1: modo banco. El dispositivo se da de alta y se vincula a su antena,
 // pero no gobierna la ocupación hasta que esté físicamente instalado.
-if ($opts['staging'] === true) {
+if ($noPack) {
+    // F181b: un radar sin pack no debe gobernar ninguna sala. Se fuerza el modo
+    // banco aunque no se pase `--staging`; `--activate` lo retira a mano.
+    if ($opts['staging'] === false) {
+        unset($meta['staging']);
+        $log('staging: retirado a mano (--activate); el radar no tiene pack');
+    } else {
+        $meta['staging'] = true;
+        $log('staging: activo (sin pack: las tramas no tocan ninguna sala)');
+    }
+} elseif ($opts['staging'] === true) {
     $meta['staging'] = true;
     $log('staging: activo (las tramas de presencia no tocan la ocupación de la sala)');
 } elseif ($opts['staging'] === false) {
     unset($meta['staging']);
     $log('staging: retirado (dispositivo activo para ocupación)');
 }
-if ($mqttProfile === 'dev') {
-    $meta['mqtt_profile'] = 'dev';
+if ($mqttProfile !== 'prod' && $mqttProfile !== '') {
+    $meta['mqtt_profile'] = $mqttProfile;
 } else {
     unset($meta['mqtt_profile']);
 }
@@ -293,10 +346,13 @@ if ($mqttProfile === 'dev') {
 $radarLabel = is_string($opts['label'] ?? null) ? trim((string) $opts['label']) : '';
 if ($radarLabel !== '') {
     $meta['radar_label'] = mb_substr($radarLabel, 0, 40);
-} elseif ($existing === null) {
+} elseif ($existing === null && $room !== null) {
     // Sin etiqueta explícita, el número se asigna por orden de alta.
     $count = count($repo->findByPackAndKind((int) $room['pack_id'], Device::KIND_PRESENCE));
     $meta['radar_label'] = 'Radar ' . max(1, $count + 1);
+}
+if ($noPack && $radarLabel === '' && !isset($meta['radar_label'])) {
+    $fail('--no-pack exige --label=<nombre> para identificar el radar en la antena');
 }
 $log('dispositivo: ' . ($existing === null ? 'crear' : 'actualizar ' . $existing->id) . ' topic ' . $meta['topic']);
 $renameNeeded = $previousFriendly !== null && $previousFriendly !== $friendly;
@@ -322,7 +378,7 @@ if (!$opts['apply']) {
 }
 
 if ($renameNeeded) {
-    $profileEnv = ZigbeeMqttProfile::envForDevice(['mqtt_profile' => $mqttProfile === 'dev' ? 'dev' : null]);
+    $profileEnv = ZigbeeMqttProfile::envForDevice(['mqtt_profile' => $mqttProfile === 'prod' ? null : $mqttProfile]);
     $node = (string) (Config::get('ZIGBEE_NODE_BIN', 'node') ?? 'node');
     $helper = dirname(__DIR__) . '/bin/zigbee-ingress/publish-request.js';
     $process = proc_open(
@@ -356,7 +412,7 @@ $pdo->beginTransaction();
 try {
     if ($existing === null) {
         $deviceId = $repo->insert(
-            (int) $room['pack_id'],
+            $room !== null ? (int) $room['pack_id'] : null,
             Device::KIND_PRESENCE,
             $ieee,
             $label,
@@ -367,11 +423,14 @@ try {
         );
     } else {
         $deviceId = $existing->id;
-        $repo->update($deviceId, [
+        $fields = [
             'label' => $label,
-            'pack_id' => (int) $room['pack_id'],
             'transport' => Device::TRANSPORT_ZIGBEE2MQTT,
-        ]);
+        ];
+        if ($room !== null) {
+            $fields['pack_id'] = (int) $room['pack_id'];
+        }
+        $repo->update($deviceId, $fields);
         $repo->updateMeta($deviceId, $meta);
     }
     // F147: la antena del canal es la verdad por dispositivo.
@@ -405,6 +464,11 @@ if ($renameNeeded && $previousFriendly !== null) {
 }
 
 $log('OK: dispositivo ' . $deviceId . ' → ' . $meta['topic'] . '; mapa ' . $res['action']);
-$log('Pendiente: reiniciar cerraduras-zigbee-ingress' . ($mqttProfile === 'dev' ? '-dev' : '')
-    . ' y cerraduras-zigbee-spool' . ($mqttProfile === 'dev' ? '-dev' : '') . '.');
+$unitSuffix = match ($mqttProfile) {
+    'prod', '' => '',
+    'dev' => '-dev',
+    default => '@' . $mqttProfile,
+};
+$log('Pendiente: reiniciar cerraduras-zigbee-ingress' . $unitSuffix
+    . ' y cerraduras-zigbee-spool' . $unitSuffix . '.');
 exit(0);
