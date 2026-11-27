@@ -312,6 +312,18 @@ $meta = $existing !== null && is_array($existing->meta) ? $existing->meta : [];
 $previousFriendly = is_string($meta['friendly_name'] ?? null) && $meta['friendly_name'] !== ''
     ? (string) $meta['friendly_name']
     : null;
+// F181b: el broker manda en el nombre real. Un radar recién unido aparece con
+// su IEEE aunque la ficha aún no lo tenga: sin esto no se renombraría nunca.
+foreach (($devices ?? []) as $entry) {
+    if (!is_array($entry) || strtolower((string) ($entry['ieee_address'] ?? '')) !== $ieee) {
+        continue;
+    }
+    $brokerFriendly = trim((string) ($entry['friendly_name'] ?? ''));
+    if ($brokerFriendly !== '') {
+        $previousFriendly = $brokerFriendly;
+    }
+    break;
+}
 $friendly = is_string($opts['friendly']) && $opts['friendly'] !== ''
     ? (string) $opts['friendly']
     : ($previousFriendly ?? 'radar-' . strtolower(str_replace('0x', '', $ieee)));
