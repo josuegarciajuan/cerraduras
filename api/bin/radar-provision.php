@@ -402,10 +402,23 @@ if ($renameNeeded) {
     } else {
         $code = 1;
     }
-    if (($code ?? 1) !== 0 && !str_contains($response, 'already in use')) {
+    // F181b: el dispositivo pudo unirse con su IEEE como nombre (o ya haberse
+    // renombrado a mano). Si el nombre destino ya existe en el broker, el
+    // renombrado es idempotente: no hay nada que hacer.
+    $targetExists = false;
+    foreach (($devices ?? []) as $entry) {
+        if (is_array($entry) && (string) ($entry['friendly_name'] ?? '') === $friendly) {
+            $targetExists = true;
+            break;
+        }
+    }
+    $renameOk = ($code ?? 1) === 0
+        || str_contains($response, 'already in use')
+        || ($targetExists && str_contains($response, 'does not exist'));
+    if (!$renameOk) {
         $fail('el broker no confirmó el renombrado: ' . ($response !== '' ? $response : 'sin respuesta'));
     }
-    $log('Z2M: ' . (str_contains($response, 'already in use') ? 'el nombre ya estaba aplicado' : 'renombrado confirmado'));
+    $log('Z2M: ' . ((($code ?? 1) === 0) ? 'renombrado confirmado' : 'el nombre ya estaba aplicado'));
 }
 
 $pdo->beginTransaction();
