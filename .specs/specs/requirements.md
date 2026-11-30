@@ -15875,3 +15875,23 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
 - **RF-755.** El modal «Editar sala» deja de asignar packs; el pack y la
   posición se gestionan solo desde el cajón, con estas reglas.
 - **RF-756.** Sin migración, sin Tuya y sin pollers nuevos.
+
+## Fase F188 — Veracidad de ocupación en huecos asignados (RF-757…RF-763)
+
+- **RF-757.** El plano y la auditoría comparten un único veredicto de ocupación
+  (`RoomOccupancyTruth`); el cliente no reinterpreta los estados brutos.
+- **RF-758.** Una presencia caducada no se convierte en vacío ni se pinta como
+  “huésped dentro”: queda `UNVERIFIABLE` y mantiene la protección de luz.
+- **RF-759.** Una estancia abierta con entrada confirmada no puede imponer
+  ocupación cuando el motor de ocupación confirma `VACANT_CONFIRMED`
+  (`CONTRADICTION`).
+- **RF-760.** Una estancia abierta sin entrada confirmada se clasifica
+  `NO_ENTRY` y se revisa manualmente; no se cierra automáticamente.
+- **RF-761.** `exit-scan` selecciona también estancias `OVERSTAY`, y
+  `StayStateMachine::exitDetected()` acepta `OCCUPIED` y `OVERSTAY`, de modo
+  que la regla de salida puede cerrarlas con evidencia de vacío.
+- **RF-762.** El CLI `map-occupancy-audit.php` lista los huecos asignados con
+  su veredicto. Por defecto es dry-run; `--apply` solo cierra estancias
+  huérfanas contradictorias, deja snapshot en `api/run/` y audita en
+  `audit_log`.
+- **RF-763.** Sin migración, sin Tuya y sin pollers nuevos.

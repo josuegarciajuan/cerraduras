@@ -410,8 +410,29 @@ final class MapRoomViewBuilder
                 }
             }
 
-            $occupied = ($stay !== null && $stayView['guest_inside'])
-                || ($iot['occupancy_state'] ?? null) === 'OCCUPIED';
+            // F188: una estancia abierta no basta para afirmar que hay alguien
+            // dentro. La verdad se decide con la evidencia conjunta y se publica
+            // para que el plano no pinte ocupaciones contradictorias.
+            $occupancyTruth = RoomOccupancyTruth::evaluate([
+                'device_state' => $deviceState,
+                'presence_state' => $iot['presence_state'] ?? null,
+                'presence_stale' => (bool) ($iot['presence_stale'] ?? true),
+                'presence_age_seconds' => $iot['presence_age_seconds'] ?? null,
+                'door_state' => $iot['door_state'] ?? null,
+                'door_stale' => (bool) ($iot['door_stale'] ?? true),
+                'door_age_seconds' => $iot['door_age_seconds'] ?? null,
+                'occupancy_state' => $iot['occupancy_state'] ?? null,
+                'radar_stale' => (bool) ($iot['radar_stale'] ?? true),
+                'stay' => $stay !== null ? [
+                    'status' => $stay['status'] ?? null,
+                    'entry_confirmed_at' => $stay['entry_confirmed_at'] ?? null,
+                    'exit_detected_at' => $stay['exit_detected_at'] ?? null,
+                    'first_entry_at' => $stay['first_entry_at'] ?? null,
+                ] : null,
+                'door_stuck_seconds' => (int) (Config::getInt('MAP_AUDIT_DOOR_STUCK_SECONDS', RoomOccupancyTruth::DEFAULT_DOOR_STUCK_SECONDS)
+                    ?? RoomOccupancyTruth::DEFAULT_DOOR_STUCK_SECONDS),
+            ]);
+            $occupied = RoomOccupancyTruth::isOccupied((string) $occupancyTruth['verdict']);
             $anomalyList = $anomalies[$rid] ?? [];
             $anomalyCount = $anomalyCounts[$rid] ?? 0;
 
@@ -450,6 +471,7 @@ final class MapRoomViewBuilder
                 'stay' => $stayView,
                 'reservation' => $reservation,
                 'occupation' => $occupationOpen[$rid] ?? null,
+                'occupancy_truth' => $occupancyTruth,
                 'anomalies_open' => $anomalyCount,
                 'anomalies' => $anomalyList,
                 'devices' => $deviceView['devices'],

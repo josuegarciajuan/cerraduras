@@ -60,18 +60,25 @@ final class StayStateMachine
     }
 
     /**
-     * OCCUPIED -> EXITED. Records exit_detected_at.
+     * {OCCUPIED, OVERSTAY} -> EXITED. Records exit_detected_at.
+     *
+     * F188: una estancia OVERSTAY sigue representando a una persona que puede
+     * estar dentro; la regla de salida debe poder cerrarla cuando la evidencia
+     * confirma el vacío. Anteriormente solo OCCUPIED era aceptada y el barrido
+     * de salidas ni siquiera seleccionaba las OVERSTAY, así que quedaban
+     * abiertas indefinidamente.
      */
     public function exitDetected(Stay $stay): Stay
     {
-        if ($stay->status !== Stay::STATUS_OCCUPIED) {
+        if (!in_array($stay->status, [Stay::STATUS_OCCUPIED, Stay::STATUS_OVERSTAY], true)) {
             throw $this->wrongState($stay, Stay::STATUS_EXITED);
         }
+        $from = $stay->status;
         $nowUtc = Clock::nowUtc()->format('Y-m-d H:i:s.v');
         $rows = $this->repo->update($stay->id, [
             'status' => Stay::STATUS_EXITED,
             'exit_detected_at' => $nowUtc,
-        ], Stay::STATUS_OCCUPIED);
+        ], $from);
         if ($rows === 0) {
             throw new ConflictException('stay_wrong_state', 'Stay state changed concurrently', ['stay_id' => $stay->id]);
         }

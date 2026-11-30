@@ -18678,3 +18678,23 @@ PUT  /api/v1/rooms/{id}/slot    {"floor": 3, "slot_key": "H05"|null, "layout": "
   `floor: null` + `slot_key: null` deja la sala sin posición.
 - Los cuerpos son aditivos: los campos nuevos no cambian las respuestas previas
   de `/rooms/{id}` ni de `/map/layouts/{code}`.
+
+## F188 — `occupancy_truth` en el estado del plano
+
+`GET /api/v1/map/state`, su SSE y el CLI de auditoría añaden de forma aditiva:
+
+```json
+"occupancy_truth": {
+  "verdict": "UNVERIFIABLE|OCCUPIED_CONFIRMED|VACANT_CONFIRMED|CONTRADICTION|SENSOR_STUCK|NO_ENTRY|NO_DEVICES",
+  "reason": "presence_stale|open_stay_but_vacant_confirmed|door_open_too_long|…",
+  "fresh_presence": false,
+  "stale": true,
+  "open_stay": false,
+  "guest_inside_evidence": false
+}
+```
+
+- `stay.guest_inside` se conserva como dato histórico, pero el cliente usa
+  `occupancy_truth` para decidir la figura.
+- El CLI devuelve `counts` y `rooms[]` con `floor`, `slot_key`, `room_code`,
+  `verdict`, `reason`, `action`, `applied` y `error`.

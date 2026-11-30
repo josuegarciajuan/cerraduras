@@ -13398,6 +13398,135 @@ assert found == 2, 'no se encontraron los dos ESP de prueba (%d)' % found
     fi
 fi
 
+# ===================================================
+# BLOCK 120 — F188: veracidad de ocupación en huecos asignados
+# Trazabilidad: F188 (RF-660…RF-665)
+# ===================================================
+block "BLOCK 120 — F188: veracidad de ocupación"
+
+F188_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/RoomOccupancyTruthTest.php 2>&1)
+if printf '%s' "$F188_UNIT" | grep -q 'failed=0'; then
+    pass "F188: veredicto único de ocupación (RoomOccupancyTruthTest)"
+else
+    fail "F188: falla RoomOccupancyTruthTest" "$(printf '%s' "$F188_UNIT" | tail -4)"
+fi
+
+F188_MACHINE=$(cd "$PROJECT_DIR" && php tests/Unit/StayStateMachineTest.php 2>&1)
+if printf '%s' "$F188_MACHINE" | grep -q '0 failed'; then
+    pass "F188: una OVERSTAY puede cerrarse por la regla de salida"
+else
+    fail "F188: falla StayStateMachineTest" "$(printf '%s' "$F188_MACHINE" | tail -4)"
+fi
+
+F188_BUILDER=$(cd "$PROJECT_DIR" && php tests/Unit/MapRoomViewBuilderTest.php 2>&1)
+if printf '%s' "$F188_BUILDER" | grep -q 'Failed: 0'; then
+    pass "F188: el plano publica occupancy_truth (MapRoomViewBuilderTest)"
+else
+    fail "F188: falla MapRoomViewBuilderTest" "$(printf '%s' "$F188_BUILDER" | tail -4)"
+fi
+
+F188_VISUAL=$(cd "$PROJECT_DIR" && node tests/Unit/room-visual.test.js 2>&1)
+if printf '%s' "$F188_VISUAL" | grep -q 'Failed: 0'; then
+    pass "F188: sin evidencia no se pinta al huésped dentro (room-visual)"
+else
+    fail "F188: falla room-visual.test.js" "$(printf '%s' "$F188_VISUAL" | tail -4)"
+fi
+
+# Estático: exit-scan y la máquina de estados aceptan OVERSTAY.
+if grep -q "IN ('OCCUPIED', 'OVERSTAY')" "$PROJECT_DIR/bin/exit-scan.php" \
+   && grep -q "STATUS_OVERSTAY" "$PROJECT_DIR/src/Domain/Stays/StayStateMachine.php"; then
+    pass "F188: exit-scan y StayStateMachine cubren OVERSTAY"
+else
+    fail "F188: exit-scan o StayStateMachine no cubren OVERSTAY"
+fi
+
+# Dry-run real: el CLI clasifica las salas asignadas y NO escribe.
+F188_LAYOUT=$($MYSQL -sN -e "SELECT code FROM map_layouts ORDER BY id LIMIT 1" 2>/dev/null)
+if [ -n "$F188_LAYOUT" ]; then
+    F188_OPEN_BEFORE=$($MYSQL -sN -e "SELECT COUNT(*) FROM stays WHERE status IN ('OCCUPIED','OVERSTAY')" 2>/dev/null)
+    F188_JSON=$(cd "$PROJECT_DIR" && php bin/map-occupancy-audit.php --layout="$F188_LAYOUT" --json 2>&1)
+    F188_OK=$(printf '%s' "$F188_JSON" | php -r '
+        $raw = stream_get_contents(STDIN);
+        $data = json_decode($raw, true);
+        if (!is_array($data) || !isset($data["rooms"]) || !is_array($data["rooms"])) { echo "invalid"; exit; }
+        $bad = 0;
+        foreach ($data["rooms"] as $r) {
+            if (!isset($r["verdict"]) || $r["verdict"] === "") { $bad++; }
+        }
+        echo $bad === 0 ? "ok:" . count($data["rooms"]) : "bad:" . $bad;
+    ' 2>/dev/null)
+    F188_OPEN_AFTER=$($MYSQL -sN -e "SELECT COUNT(*) FROM stays WHERE status IN ('OCCUPIED','OVERSTAY')" 2>/dev/null)
+
+    if printf '%s' "$F188_OK" | grep -q '^ok:'; then
+        pass "F188: el CLI clasifica todas las salas asignadas ($F188_OK)"
+    else
+        fail "F188: el CLI no devuelve veredicto para todas las salas" "$(printf '%s' "$F188_JSON" | head -c 300)"
+    fi
+
+    if [ "$F188_OPEN_BEFORE" = "$F188_OPEN_AFTER" ]; then
+        pass "F188: el dry-run no modifica estancias"
+    else
+        fail "F188: el dry-run modificó estancias" "antes=$F188_OPEN_BEFORE después=$F188_OPEN_AFTER"
+    fi
+else
+    skip "F188: dry-run del CLI" "sin layouts en la BD"
+fi
+
+# Apply sobre un layout y una sala sintéticos (no toca las salas reales).
+F188_TS=$(date +%s)
+F188_ROOM="F188-T$F188_TS"
+F188_LAYOUT_CODE="F188L$F188_TS"
+$MYSQL -N -B -e "DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='$F188_LAYOUT_CODE')" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "DELETE FROM map_layouts WHERE code='$F188_LAYOUT_CODE'" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "DELETE FROM stays WHERE room_id IN (SELECT id FROM rooms WHERE code='$F188_ROOM')" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "DELETE FROM iot_sessions WHERE room_id IN (SELECT id FROM rooms WHERE code='$F188_ROOM')" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "DELETE FROM rooms WHERE code='$F188_ROOM'" >/dev/null 2>&1 || true
+
+F188_PACK="F188P$F188_TS"
+F188_DEV="f188dev$F188_TS"
+$MYSQL -N -B -e "DELETE FROM devices WHERE external_id='$F188_DEV'" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "DELETE FROM device_packs WHERE code='$F188_PACK'" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "INSERT INTO device_packs (code,name) VALUES ('$F188_PACK','F188 synthetic pack')" >/dev/null 2>&1
+F188_PID=$($MYSQL -sN -e "SELECT id FROM device_packs WHERE code='$F188_PACK'" 2>/dev/null | head -1)
+if [ -n "$F188_PID" ]; then
+    $MYSQL -N -B -e "INSERT INTO devices (pack_id,kind,transport,external_id,label) VALUES ($F188_PID,'LOCK','SIMULATED','$F188_DEV','F188 synthetic lock')" >/dev/null 2>&1
+fi
+$MYSQL -N -B -e "INSERT INTO rooms (code,floor,room_type_id,pack_id,status) VALUES ('$F188_ROOM',9,$ROOM_TYPE_PRIMARY,$F188_PID,'FREE')" >/dev/null 2>&1
+F188_RID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$F188_ROOM'" 2>/dev/null | head -1)
+if [ -n "$F188_RID" ]; then
+    $MYSQL -N -B -e "INSERT INTO iot_sessions (room_id,presence_state,door_state,occupancy_state,last_presence_event_at,last_door_event_at)
+        VALUES ($F188_RID,'ABSENT','CLOSED','VACANT_CONFIRMED',UTC_TIMESTAMP(3) - INTERVAL 2 HOUR, UTC_TIMESTAMP(3) - INTERVAL 2 HOUR)" >/dev/null 2>&1
+    $MYSQL -N -B -e "INSERT INTO stays (room_id,status,duracion_minutos,reserved_at,entry_confirmed_at)
+        VALUES ($F188_RID,'OVERSTAY',60,UTC_TIMESTAMP(3) - INTERVAL 3 DAY,UTC_TIMESTAMP(3) - INTERVAL 3 DAY)" >/dev/null 2>&1
+    F188_SID=$($MYSQL -sN -e "SELECT id FROM stays WHERE room_id=$F188_RID ORDER BY id DESC LIMIT 1" 2>/dev/null | head -1)
+    $MYSQL -N -B -e "INSERT INTO map_layouts (code,name,template_file,template_version,template_sha256,revision)
+        SELECT '$F188_LAYOUT_CODE','F188 synthetic','viavalentia.v1.json',1,template_sha256,0 FROM map_layouts WHERE code='$F188_LAYOUT' LIMIT 1" >/dev/null 2>&1
+    F188_LID=$($MYSQL -sN -e "SELECT id FROM map_layouts WHERE code='$F188_LAYOUT_CODE'" 2>/dev/null | head -1)
+    if [ -n "$F188_LID" ]; then
+        $MYSQL -N -B -e "INSERT INTO map_slot_assignments (layout_id,floor,slot_key,kind,room_id)
+            VALUES ($F188_LID,9,'H01','ROOM',$F188_RID)" >/dev/null 2>&1
+        F188_APPLY=$(cd "$PROJECT_DIR" && php bin/map-occupancy-audit.php --layout="$F188_LAYOUT_CODE" --room="$F188_ROOM" --apply --json 2>&1)
+        F188_EXIT=$($MYSQL -sN -e "SELECT exit_detected_at IS NOT NULL FROM stays WHERE id=$F188_SID" 2>/dev/null | head -1)
+        if [ "$F188_EXIT" = "1" ]; then
+            pass "F188: --apply cierra la estancia huérfana con evidencia de vacío"
+        else
+            fail "F188: --apply no cerró la estancia sintética" "$(printf '%s' "$F188_APPLY" | head -c 300)"
+        fi
+    else
+        skip "F188: apply sintético" "no se pudo crear el layout de prueba"
+    fi
+
+    # limpieza
+    $MYSQL -N -B -e "DELETE FROM audit_log WHERE scope='hotel_map' AND entity='stay' AND entity_id='$F188_SID'" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='$F188_LAYOUT_CODE')" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM map_layouts WHERE code='$F188_LAYOUT_CODE'" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM stays WHERE room_id=$F188_RID" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM iot_sessions WHERE room_id=$F188_RID" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM rooms WHERE id=$F188_RID" >/dev/null 2>&1 || true
+fi
+$MYSQL -N -B -e "DELETE FROM devices WHERE external_id='$F188_DEV'" >/dev/null 2>&1 || true
+$MYSQL -N -B -e "DELETE FROM device_packs WHERE code='$F188_PACK'" >/dev/null 2>&1 || true
+
 # =============================================================================
 # RESUMEN
 # =============================================================================
