@@ -1,10 +1,17 @@
 /**
- * monigote.js — figura del huésped en el plano (F149 / F178).
+ * monigote.js — figura del huésped en el plano (F149 / F149.10).
  *
- * F178 sustituye el peón gris con cara emoji por una **figura femenina de
- * caricatura elegante** (melena, cintura marcada, busto generoso, falda
- * acampanada, piernas y tacones) construida con geometría low-poly. Cuatro
- * situaciones:
+ * F149.10 sustituye la caricatura con ropa por una **silueta femenina simple y
+ * completamente negra**: cabeza, cuello, moño, torso con cintura y cadera,
+ * brazos, piernas y pies. Todos los meshes comparten un único material.
+ *
+ * La escala se reduce para que la figura quepa dentro del volumen de la
+ * habitación (`room-lantern.js` usa 1.14 de alto y 0.85 de ancho):
+ *
+ *   - alto de la figura  ~1.51 × 0.58 ≈ 0.88
+ *   - ancho máximo       ~0.20 × 0.58 ≈ 0.12
+ *
+ * Cuatro situaciones:
  *
  *   - `AT_DOOR`: al leer un QR o una ficha con la habitación libre aparece
  *     delante del lector con un «pop» de escala y un balanceo de espera.
@@ -18,15 +25,11 @@
  */
 import * as THREE from 'three';
 
-const SKIN = 0xd79a72;
-const HAIR = 0x1e1510;
-const BLOUSE = 0x3a2b4d;
-const SKIRT = 0x8f1339;
-const SHOES = 0x120e15;
-const BUST = 0x4a375f;
+/** Negro de la silueta. Un solo color para toda la figura. */
+const FIGURE_COLOR = 0x0b0b0f;
 
-/** Tamaño de la figura: se ve desde la vista general de la planta. */
-const FIGURE_SCALE = 1.7;
+/** Escala para caber en la habitación sin tocar el techo ni las paredes. */
+const FIGURE_SCALE = 0.58;
 
 const OFFSETS = {
   OUTSIDE: 2.4,
@@ -38,10 +41,6 @@ const OFFSETS = {
   EXITING: 0.45,
   INSIDE: -1.1,
 };
-
-function mat(color, extra) {
-  return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.62, metalness: 0.0 }, extra || {}));
-}
 
 /** Interrogante flotante dibujado en un canvas (sin recursos externos). */
 function questionTexture() {
@@ -69,111 +68,83 @@ export function createMonigote(room) {
   group.name = 'person-' + room.code;
   group.userData.pick = null;
 
-  const skinMat = mat(SKIN, { roughness: 0.55 });
-  const skirtMat = mat(SKIRT, { roughness: 0.45, emissive: 0x3d0718, emissiveIntensity: 0.45 });
-  const blouseMat = mat(BLOUSE, { emissive: 0x1c1327, emissiveIntensity: 0.5 });
-  const hairMat = mat(HAIR, { roughness: 0.85 });
-  const shoeMat = mat(SHOES, { roughness: 0.35 });
-  const bustMat = mat(BUST, { emissive: 0x1c1327, emissiveIntensity: 0.45 });
+  // Un único material para toda la silueta. Sin piel, ropa, pelo ni zapatos
+  // de colores distintos.
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: FIGURE_COLOR,
+    roughness: 0.72,
+    metalness: 0.0,
+  });
   const questionMat = new THREE.SpriteMaterial({
     map: questionTexture(), transparent: true, depthWrite: false, depthTest: false,
   });
 
-  // ── Piernas y tacones ──────────────────────────────────────────────
-  const legGeo = new THREE.CylinderGeometry(0.043, 0.032, 0.5, 10);
-  [-0.085, 0.085].forEach((x) => {
-    const leg = new THREE.Mesh(legGeo, skinMat);
-    leg.position.set(x, 0.27, 0);
-    group.add(leg);
-    // Empeine y puntera.
-    const toe = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.05, 0.19), shoeMat);
-    toe.position.set(x, 0.03, 0.05);
-    group.add(toe);
-    // Tacón fino: la silueta se lee como zapato de mujer desde lejos.
-    const heel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.011, 0.075, 6), shoeMat);
-    heel.position.set(x, 0.038, -0.028);
-    group.add(heel);
+  /** Añade un mesh del cuerpo con la marca que usan las pruebas de encaje. */
+  function body(mesh) {
+    mesh.userData.figureBody = true;
+    group.add(mesh);
+    return mesh;
+  }
+
+  // ── Piernas y pies ────────────────────────────────────────────────
+  const legGeo = new THREE.CylinderGeometry(0.034, 0.028, 0.72, 10);
+  const footGeo = new THREE.BoxGeometry(0.07, 0.045, 0.14);
+  [-0.055, 0.055].forEach((x) => {
+    const leg = body(new THREE.Mesh(legGeo, bodyMat));
+    leg.position.set(x, 0.36, 0);
+    const foot = body(new THREE.Mesh(footGeo, bodyMat));
+    foot.position.set(x, 0.026, 0.035);
   });
 
-  // ── Caderas y falda acampanada ─────────────────────────────────────
-  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 10), skirtMat);
-  hips.position.y = 0.78;
-  hips.scale.set(1.0, 0.62, 0.82);
-  group.add(hips);
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.345, 0.42, 18, 1, true), skirtMat);
-  skirt.position.y = 0.58;
-  group.add(skirt);
-  const waistband = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.022, 8, 18), blouseMat);
-  waistband.position.y = 0.8;
-  waistband.rotation.x = Math.PI / 2;
-  group.add(waistband);
-
-  // ── Torso de reloj de arena y busto ────────────────────────────────
+  // ── Torso y vestido: un solo perfil de reloj de arena ─────────────
   const profile = [
-    new THREE.Vector2(0.148, 0.78),
-    new THREE.Vector2(0.112, 0.88),
-    new THREE.Vector2(0.128, 0.96),
-    new THREE.Vector2(0.158, 1.06),
-    new THREE.Vector2(0.152, 1.14),
-    new THREE.Vector2(0.118, 1.22),
-    new THREE.Vector2(0.095, 1.27),
+    new THREE.Vector2(0.155, 0.72), // bajo acampanado
+    new THREE.Vector2(0.120, 0.86), // cadera
+    new THREE.Vector2(0.090, 1.00), // cintura marcada
+    new THREE.Vector2(0.125, 1.12), // busto
+    new THREE.Vector2(0.105, 1.22), // hombros
+    new THREE.Vector2(0.052, 1.29), // cuello
   ];
-  const torso = new THREE.Mesh(new THREE.LatheGeometry(profile, 20), blouseMat);
-  group.add(torso);
-  const bustGeo = new THREE.SphereGeometry(0.118, 14, 12);
-  [-0.082, 0.082].forEach((x) => {
-    const b = new THREE.Mesh(bustGeo, bustMat);
-    b.position.set(x, 1.08, 0.088);
-    b.scale.set(1, 0.94, 0.82);
-    group.add(b);
+  body(new THREE.Mesh(new THREE.LatheGeometry(profile, 20), bodyMat));
+
+  // ── Cuello ────────────────────────────────────────────────────────
+  const neck = body(new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.040, 0.09, 10), bodyMat));
+  neck.position.y = 1.29;
+
+  // ── Brazos ────────────────────────────────────────────────────────
+  const armGeo = new THREE.CylinderGeometry(0.032, 0.025, 0.42, 8);
+  [-1, 1].forEach((side) => {
+    const arm = body(new THREE.Mesh(armGeo, bodyMat));
+    arm.position.set(side * 0.140, 1.03, 0);
+    arm.rotation.z = side * -0.14;
   });
 
-  // ── Brazos ─────────────────────────────────────────────────────────
-  const armGeo = new THREE.CylinderGeometry(0.036, 0.029, 0.5, 8);
-  const leftArm = new THREE.Mesh(armGeo, skinMat);
-  leftArm.position.set(-0.208, 1.02, 0);
-  leftArm.rotation.z = 0.16;
-  group.add(leftArm);
-  const rightArm = new THREE.Mesh(armGeo, skinMat);
-  rightArm.position.set(0.208, 1.02, 0);
-  rightArm.rotation.z = -0.16;
-  group.add(rightArm);
-
-  // ── Cabeza, melena, flequillo y coleta ─────────────────────────────
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.128, 18, 14), skinMat);
+  // ── Cabeza y moño: la forma femenina, sin rasgos ni colores ────────
+  const head = body(new THREE.Mesh(new THREE.SphereGeometry(0.115, 18, 14), bodyMat));
   head.position.y = 1.39;
-  group.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.152, 18, 14), hairMat);
-  hair.position.set(0, 1.42, -0.035);
-  hair.scale.set(1.04, 0.98, 1.02);
-  group.add(hair);
-  const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.065, 0.1), hairMat);
-  fringe.position.set(0, 1.47, 0.105);
-  group.add(fringe);
-  [-0.13, 0.13].forEach((x) => {
-    const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.26, 8), hairMat);
-    strand.position.set(x, 1.3, -0.02);
-    strand.rotation.z = x > 0 ? -0.08 : 0.08;
-    group.add(strand);
-  });
-  const ponytail = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.026, 0.34, 8), hairMat);
-  ponytail.position.set(0, 1.27, -0.19);
+  head.scale.set(0.95, 1.05, 0.92);
+
+  const bun = body(new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 12), bodyMat));
+  bun.position.set(0, 1.37, -0.105);
+  bun.scale.set(1.0, 0.9, 0.9);
+
+  const ponytail = body(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.018, 0.30, 8), bodyMat));
+  ponytail.position.set(0, 1.24, -0.16);
   ponytail.rotation.x = 0.55;
-  group.add(ponytail);
 
   // ── Interrogante del umbral ────────────────────────────────────────
   const question = new THREE.Sprite(questionMat);
   // Nombre propio: no debe empezar por `person-<code>`, porque hay pruebas y
   // consumidores que buscan la figura recorriendo ese prefijo.
   question.name = 'question-' + room.code;
-  question.position.set(0, 1.78, 0);
+  question.position.set(0, 1.64, 0);
   question.scale.set(0.42, 0.42, 0.42);
   question.visible = false;
   group.add(question);
 
   // Sombra de contacto.
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.27, 22),
+    new THREE.CircleGeometry(0.22, 22),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false })
   );
   shadow.rotation.x = -Math.PI / 2;
@@ -253,7 +224,7 @@ export function createMonigote(room) {
 
     // Interrogante: flota sobre la cabeza mientras la puerta está abierta.
     if (kind === 'THRESHOLD') {
-      question.position.y = 1.78 + Math.sin(t / 300) * 0.05;
+      question.position.y = 1.64 + Math.sin(t / 300) * 0.05;
       alive = true;
     }
 
@@ -280,7 +251,7 @@ export function createMonigote(room) {
     if (!raf) raf = requestAnimationFrame(tick);
   }
 
-  /** Nuevo camino: figura femenina con su estado de representación. */
+  /** Nuevo camino: silueta femenina con su estado de representación. */
   function setFigure(figure) {
     const f = figure || {};
     const nextKind = f.kind || 'NONE';
@@ -288,10 +259,8 @@ export function createMonigote(room) {
       && (f.opacity === undefined || f.opacity > 0.05);
     group.visible = visible;
     const opacity = f.opacity === undefined ? 1 : f.opacity;
-    [skinMat, skirtMat, blouseMat, hairMat, shoeMat, bustMat].forEach((m) => {
-      m.transparent = opacity < 1;
-      m.opacity = opacity;
-    });
+    bodyMat.transparent = opacity < 1;
+    bodyMat.opacity = opacity;
     questionMat.opacity = opacity;
     shadow.material.opacity = 0.34 * opacity;
     question.visible = visible && nextKind === 'THRESHOLD';
@@ -335,10 +304,8 @@ export function createMonigote(room) {
       doorOffset.z + doorOffset.nz * offset
     );
     const opacity = nextOpacity === undefined ? 1 : nextOpacity;
-    [skinMat, skirtMat, blouseMat, hairMat, shoeMat, bustMat].forEach((m) => {
-      m.transparent = opacity < 1;
-      m.opacity = opacity;
-    });
+    bodyMat.transparent = opacity < 1;
+    bodyMat.opacity = opacity;
     questionMat.opacity = opacity;
     question.visible = false;
     scale = FIGURE_SCALE;
