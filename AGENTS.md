@@ -2786,7 +2786,8 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   de ancho; el interrogante del umbral queda en `1.64 × 0.58 ≈ 1.08`, bajo el
   techo de `1.14`.
 - **Sin cambios de comportamiento**: se conservan `AT_DOOR`, `THRESHOLD`,
-  `INSIDE`, `NONE`, la animación, la sombra de contacto y el `?` del umbral.
+  `INSIDE`, `NONE`, la animación, la sombra de contacto y el `?` del umbral. El
+  balanceo nunca baja la figura por debajo del suelo de la habitación.
 - **Verificación**: `api/tests/Unit/monigote-geometry.test.js` (26),
   `room-visual.test.js` (91) y `tools/map3d-e2e/monigote-fit.spec.js`
   (comparación de `Box3` de `person-201` y `room-shell-201` en `INSIDE` y
