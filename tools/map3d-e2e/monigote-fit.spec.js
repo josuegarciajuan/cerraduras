@@ -84,7 +84,7 @@ test('ocupada: la figura negra cabe dentro de la habitación', async () => {
   expect(out).not.toBeNull();
   expect(out.visible).toBe(true);
   expect(out.meshes).toBeGreaterThan(5);
-  expect(out.colors).toEqual([0x0b0b0f]);
+  expect(out.colors).toEqual([0x000000]);
   const eps = 0.02;
   expect(out.person.min[0]).toBeGreaterThanOrEqual(out.shell.min[0] - eps);
   expect(out.person.max[0]).toBeLessThanOrEqual(out.shell.max[0] + eps);
@@ -101,7 +101,7 @@ test('umbral: el interrogante y la figura caben con la puerta abierta', async ()
   }), 'f14910-threshold.png');
   expect(out).not.toBeNull();
   expect(out.visible).toBe(true);
-  expect(out.colors).toEqual([0x0b0b0f]);
+  expect(out.colors).toEqual([0x000000]);
   const eps = 0.02;
   expect(out.person.min[0]).toBeGreaterThanOrEqual(out.shell.min[0] - eps);
   expect(out.person.max[0]).toBeLessThanOrEqual(out.shell.max[0] + eps);

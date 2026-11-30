@@ -25,8 +25,8 @@
  */
 import * as THREE from 'three';
 
-/** Negro de la silueta. Un solo color para toda la figura. */
-const FIGURE_COLOR = 0x0b0b0f;
+/** Negro puro de la silueta. Un solo color para toda la figura. */
+const FIGURE_COLOR = 0x000000;
 
 /** Escala para caber en la habitación sin tocar el techo ni las paredes. */
 const FIGURE_SCALE = 0.58;
@@ -72,7 +72,7 @@ export function createMonigote(room) {
   // de colores distintos.
   const bodyMat = new THREE.MeshStandardMaterial({
     color: FIGURE_COLOR,
-    roughness: 0.72,
+    roughness: 1.0,
     metalness: 0.0,
   });
   const questionMat = new THREE.SpriteMaterial({
