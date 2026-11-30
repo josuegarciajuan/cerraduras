@@ -103,6 +103,20 @@ $availability = $mapper->mapMessage('zigbee2mqtt/door-contact/availability', 'of
 same('F90: availability produces no domain event', $availability['events'] ?? null, []);
 same('F90: availability is diagnostic only', $availability['diagnostic']['state'] ?? null, 'offline');
 
+// F185: Zigbee2MQTT 2.x publica availability como JSON; se acepta igual.
+$availabilityJson = $mapper->mapMessage('zigbee2mqtt/door-contact/availability', '{"state":"online"}', $at);
+same('F185: availability JSON produces no domain event', $availabilityJson['events'] ?? null, []);
+same('F185: availability JSON is diagnostic only', $availabilityJson['diagnostic']['state'] ?? null, 'online');
+same('F185: availability JSON keeps the device', $availabilityJson['diagnostic']['device_external_id'] ?? null, 'ieee-door-contact');
+$availabilityJsonOff = $mapper->mapMessage('zigbee2mqtt/door-contact/availability', '{ "state" : "OFFLINE" }', $at);
+same('F185: availability JSON offline is normalized', $availabilityJsonOff['diagnostic']['state'] ?? null, 'offline');
+$availabilityBad = $mapper->mapMessage('zigbee2mqtt/door-contact/availability', '{"state":"unknown"}', $at);
+same('F185: unknown availability is discarded', $availabilityBad['discard_reason'] ?? null, 'invalid_availability');
+$availabilityBadPayload = $mapper->mapMessage('zigbee2mqtt/door-contact/availability', '{"foo":1}', $at);
+same('F185: availability without state is discarded', $availabilityBadPayload['discard_reason'] ?? null, 'invalid_availability');
+$availabilityGarbage = $mapper->mapMessage('zigbee2mqtt/door-contact/availability', '{not json', $at);
+same('F185: malformed availability is discarded', $availabilityGarbage['discard_reason'] ?? null, 'invalid_availability');
+
 // Stable per-second identity collapses immediate QoS duplicates but distinguishes later repeats.
 $first = $mapper->mapMessage('zigbee2mqtt/door-contact', '{"contact":false}', $at)['events'][0]['source_event_id'] ?? null;
 $duplicate = $mapper->mapMessage(

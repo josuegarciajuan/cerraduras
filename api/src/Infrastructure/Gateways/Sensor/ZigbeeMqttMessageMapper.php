@@ -137,6 +137,32 @@ final class ZigbeeMqttMessageMapper
     }
 
     /**
+     * F185: Zigbee2MQTT publica `availability` de dos formas según la versión:
+     * texto plano (`online`/`offline`) o JSON (`{"state":"online"}`). Ambas son
+     * válidas; cualquier otra cosa se descarta.
+     */
+    private function availabilityState(string $payload): ?string
+    {
+        $raw = trim($payload);
+        if ($raw === '') {
+            return null;
+        }
+        if ($raw[0] === '{') {
+            try {
+                $decoded = json_decode($raw, true, 4, JSON_THROW_ON_ERROR);
+            } catch (JsonException) {
+                return null;
+            }
+            if (!is_array($decoded)) {
+                return null;
+            }
+            $raw = (string) ($decoded['state'] ?? '');
+        }
+        $state = strtolower(trim($raw));
+        return in_array($state, ['online', 'offline'], true) ? $state : null;
+    }
+
+    /**
      * @return array{
      *   events:list<array{device_external_id:string,sensor:string,value:string,provider:string,occurred_at:string,source_event_id:string,meta:array<string,mixed>}>,
      *   diagnostic:array{kind:string,state:string,device_external_id?:string}|null,
@@ -160,8 +186,8 @@ final class ZigbeeMqttMessageMapper
         }
 
         if ($availability) {
-            $state = strtolower(trim($payload));
-            if (!in_array($state, ['online', 'offline'], true)) {
+            $state = $this->availabilityState($payload);
+            if ($state === null) {
                 $empty['discard_reason'] = 'invalid_availability';
                 return $empty;
             }
