@@ -28967,3 +28967,20 @@ reiniciar o alcanzar `done`.
 de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
 
 **Sin migración.** Todo el estado nuevo es de fichero o de memoria del cliente.
+
+## F182 — Componentes del pack en el listado de habitaciones
+
+- `RoomPackComponents` (dominio puro) traduce los dispositivos de un pack a
+  `esp`, `qr`, `lock`, `door_sensor`, `light_sensor` y `presence_radar`.
+- Reutiliza `DeviceLivenessService` y `RadarFreshness`; el estado de
+  integración lo aporta `DeviceIntegrationStatusService`.
+- `RoomControlStatusService::devicesByPack()` carga todos los dispositivos del
+  listado en **una** consulta (`WHERE pack_id IN (...)`) y resuelve el estado
+  de integración una vez por dispositivo.
+- `controls()` añade `components` y `components_summary` de forma aditiva.
+- Reglas: QR/cerradura heredan el ESP (`inherited_from_esp`); puerta y luz no se
+  degradan por silencio (edge-triggered); el radar usa la frescura de 30 s; dos
+  radares se agregan por el peor estado.
+- UI: columna entre «Luz» y «Anomalías», chips de 22 px con clase
+  `cs-ok|cs-warn|cs-err|cs-miss`, `title`/`aria-label` con estado, motivo,
+  detalle y antigüedad. No hay poller nuevo: se refresca con `/rooms/controls`.

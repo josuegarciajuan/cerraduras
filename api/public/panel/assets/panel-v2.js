@@ -560,6 +560,89 @@
       if (!c || !c.light || !c.light.installed) return '—';
       return c.light.state || 'UNKNOWN';
     };
+
+    /* ── F182 — componentes del pack (ESP · QR · cerradura · puerta ·
+       luz · radar). Se alimentan de /api/v1/rooms/controls; no hay
+       peticiones ni sondeos adicionales.                              */
+    var COMPONENT_SPEC = [
+      ['esp', 'ESP', '🖥️'],
+      ['qr', 'Lector QR', '📷'],
+      ['lock', 'Cerradura', '🔒'],
+      ['door_sensor', 'Sensor de puerta', '🚪'],
+      ['light_sensor', 'Sensor de luz', '💡'],
+      ['presence_radar', 'Radar', '📡']
+    ];
+    var COMPONENT_STATE = {
+      ok: ['Correcto', 'cs-ok'],
+      warning: ['Atención', 'cs-warn'],
+      error: ['Caído', 'cs-err'],
+      missing: ['No instalado', 'cs-miss']
+    };
+    var COMPONENT_REASON = {
+      offline: 'sin latido',
+      esp_error: 'el ESP está caído',
+      inherited_from_esp: 'estado heredado del ESP',
+      stale: 'señal antigua',
+      no_signal: 'sin señal',
+      missing_mapping: 'sin mapeo Zigbee',
+      no_state_confirmation: 'orden sin confirmación',
+      quarantine: 'en cuarentena',
+      disabled: 'deshabilitado',
+      not_probed: 'sin sonda',
+      installation_pack_mismatch: 'pack grabado distinto',
+      retired: 'dispositivo retirado',
+      not_installed: 'no instalado'
+    };
+
+    o.roomComponents = function (id) {
+      var c = this.roomControl(id);
+      return c && c.components ? c.components : null;
+    };
+    o.componentMeta = function (state) {
+      return COMPONENT_STATE[state] || COMPONENT_STATE.warning;
+    };
+    o.componentAge = function (c) {
+      if (!c || c.age_seconds === null || c.age_seconds === undefined) return null;
+      var s = Number(c.age_seconds);
+      if (!isFinite(s) || s < 0) return null;
+      if (s < 60) return 'hace ' + Math.round(s) + ' s';
+      if (s < 3600) return 'hace ' + Math.round(s / 60) + ' min';
+      if (s < 86400) return 'hace ' + Math.round(s / 3600) + ' h';
+      return 'hace ' + Math.round(s / 86400) + ' d';
+    };
+    o.componentTitle = function (name, c) {
+      var meta = this.componentMeta(c && c.state);
+      var parts = [name + ': ' + meta[0]];
+      if (c && c.detail) parts.push(c.detail);
+      if (c && c.reason) parts.push(COMPONENT_REASON[c.reason] || c.reason);
+      var age = this.componentAge(c);
+      if (age) parts.push('última señal ' + age);
+      if (c && c.radars && c.radars.length > 1) {
+        parts.push(c.radars.map(function (r) {
+          return (r.label || ('#' + r.device_id)) + ' · ' + this.componentMeta(r.state)[0];
+        }.bind(this)).join(' / '));
+      }
+      return parts.join(' · ');
+    };
+    o.renderRoomComponents = function (id) {
+      var comps = this.roomComponents(id);
+      if (!comps) return '<span class="muted">—</span>';
+      var chips = COMPONENT_SPEC.map(function (spec) {
+        var c = comps[spec[0]] || { installed: false, state: 'missing' };
+        var meta = this.componentMeta(c.state);
+        var title = this.componentTitle(spec[1], c);
+        var label = spec[1] + ': ' + meta[0];
+        return '<span class="comp-chip ' + meta[1] + (c.installed === false ? ' is-off' : '') + '"'
+          + ' title="' + F.escape(title) + '" aria-label="' + F.escape(label) + '" tabindex="0">'
+          + '<span class="cc-ic" aria-hidden="true">' + spec[2] + '</span>'
+          + '</span>';
+      }.bind(this)).join('');
+      var sum = (this.roomControl(id) || {}).components_summary || {};
+      var alert = (sum.warning || 0) + (sum.error || 0);
+      return '<div class="comp-strip" role="group" aria-label="Componentes del pack'
+        + (alert ? ' · ' + alert + ' con aviso' : '') + '">' + chips + '</div>';
+    };
+
     o.roomActionLabel = function (label, busy) {
       return busy ? '⏳ ' + label : label;
     };
@@ -1393,6 +1476,7 @@
           + '<td class="small">' + insideText + '</td>'
           + '<td class="small">' + doorText + '</td>'
           + '<td class="small">' + lightText + '</td>'
+          + '<td class="small">' + this.renderRoomComponents(r.id) + '</td>'
           + '<td><button class="link-cell" @click="openRoomAnomalies(' + r.id + ')">' + (ctl.anomalies_open || 0) + '</button></td>'
           + '<td><div class="row-actions">'
           + (caps.unlock ? '<button class="btn btn-o btn-sm" title="Abrir cerradura" @click="openRoomLock(' + r.id + ')" ' + (this.roomBusy(r.id, 'lock') ? 'disabled' : '') + '>🔓</button> ' : '')
@@ -1417,7 +1501,7 @@
         + '<div class="fbar"><input class="grow" type="search" placeholder="Buscar sala o tipo…" x-model="roomQ" @keydown.enter="loadRoomsAnalyticsV2()"><select x-model="roomStatusFilter" @change="loadRoomsAnalyticsV2()">' + statusOpts + '</select>'
         + '<select x-model="roomFloorFilter" @change="loadRoomsAnalyticsV2()" aria-label="Filtrar por planta">' + floorOpts + '</select>'
         + '<button class="btn btn-o" @click="loadRoomsAnalyticsV2()">Aplicar</button></div>'
-        + this.v2Table(['Sala', 'Estado', 'Reserva', 'Dentro', 'Puerta', 'Luz', 'Anomalías', 'Acciones'], rows, 'Sin habitaciones');
+        + this.v2Table(['Sala', 'Estado', 'Reserva', 'Dentro', 'Puerta', 'Luz', 'Componentes', 'Anomalías', 'Acciones'], rows, 'Sin habitaciones');
     };
 
     o.openRoomOccupations = async function (roomId) {

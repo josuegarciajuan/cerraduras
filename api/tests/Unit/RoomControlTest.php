@@ -108,5 +108,32 @@ checkRoomControl(str_contains($panelCss, '.light-chip.lc-on')
     && str_contains($panelCss, '.light-chip.is-unreachable'), 'CSS F148 para estados de luz');
 checkRoomControl(!preg_match('/tuya/i', $panel), 'panel F148 sin Tuya');
 
+/* ── F182 — componentes del pack en el listado de habitaciones ───────── */
+$components = (string) file_get_contents($root . '/api/src/Domain/Rooms/RoomPackComponents.php');
+checkRoomControl(str_contains($status, 'RoomPackComponents')
+    && str_contains($status, "'components'   => \$components['components']")
+    && str_contains($status, "'components_summary'"), 'controls expone components y summary');
+checkRoomControl(str_contains($status, 'function devicesByPack') && str_contains($status, 'WHERE pack_id IN'),
+    'dispositivos del pack en una sola consulta (sin N+1)');
+foreach (["'esp'", "'qr'", "'lock'", "'door_sensor'", "'light_sensor'", "'presence_radar'"] as $key) {
+    checkRoomControl(str_contains($components, $key), "resolutor F182 declara el componente {$key}");
+}
+checkRoomControl(str_contains($components, 'DeviceLivenessService')
+    && str_contains($components, 'RadarFreshness::ageSeconds'), 'resolutor reutiliza liveness y frescura del radar');
+checkRoomControl(str_contains($components, 'inherited_from_esp'), 'QR/cerradura heredan el estado del ESP');
+checkRoomControl(str_contains($components, 'installation_pack_mismatch'), 'detecta pack grabado distinto');
+checkRoomControl(!preg_match('/curl_|fsockopen|shell_exec|MQTT/i', $components), 'resolutor F182 sin E/S de red ni MQTT');
+checkRoomControl(str_contains($panel, "'Componentes'")
+    && str_contains($panel, 'renderRoomComponents')
+    && str_contains($panel, 'comp-strip')
+    && str_contains($panel, 'COMPONENT_SPEC'), 'panel F182 con columna y tira de componentes');
+checkRoomControl(str_contains($panel, "'presence_radar'") && str_contains($panel, "'door_sensor'"),
+    'panel F182 conoce los seis componentes');
+checkRoomControl(str_contains($panelCss, '.comp-chip.cs-ok')
+    && str_contains($panelCss, '.comp-chip.cs-warn')
+    && str_contains($panelCss, '.comp-chip.cs-err')
+    && str_contains($panelCss, '.comp-chip.cs-miss'), 'CSS F182 para estados de componentes');
+checkRoomControl(!preg_match('/setInterval[^;]*components/i', $panel), 'F182 no añade un poller propio');
+
 echo "\nTotal: {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

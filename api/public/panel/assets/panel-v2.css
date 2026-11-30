@@ -416,6 +416,23 @@ body.occ-open{overflow:hidden}
   background:#fff;border-radius:50%;padding:1px 2px;box-shadow:0 1px 3px rgba(16,24,40,.2)}
 @media (prefers-reduced-motion:reduce){.light-chip,.light-chip .lc-ic{transition:none}}
 
+/* ── F182 — componentes del pack en el listado de habitaciones ───────── */
+.comp-strip{display:flex;flex-wrap:wrap;gap:3px;max-width:150px}
+.comp-chip{position:relative;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;
+  border:1px solid #dde3ec;background:#f8fafc;line-height:1;cursor:help}
+.comp-chip:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.comp-chip .cc-ic{font-size:12px;filter:grayscale(.35);opacity:.85}
+.comp-chip.cs-ok{background:#eaf8ef;border-color:#a7ddb8}
+.comp-chip.cs-ok .cc-ic{filter:none;opacity:1}
+.comp-chip.cs-warn{background:#fff7e6;border-color:#f0cd7a}
+.comp-chip.cs-warn .cc-ic{filter:none;opacity:1}
+.comp-chip.cs-err{background:#fdecec;border-color:#f0b4b4}
+.comp-chip.cs-err .cc-ic{filter:grayscale(1);opacity:.55}
+.comp-chip.cs-err::after{content:'!';position:absolute;right:-4px;top:-5px;font-size:9px;font-weight:700;color:#b91c1c}
+.comp-chip.cs-miss,.comp-chip.is-off{background:#f2f4f8;border-style:dashed;border-color:#cfd8e6}
+.comp-chip.cs-miss .cc-ic,.comp-chip.is-off .cc-ic{filter:grayscale(1);opacity:.28}
+@media (max-width:640px){.comp-strip{max-width:132px;gap:2px}.comp-chip{width:20px;height:20px;border-radius:6px}}
+
 /* F149 — tarjeta del plano 3D persistente */
 .vv-map-card {
   margin-bottom: 16px;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\Rooms;
 
 use App\Domain\Devices\Device;
+use App\Domain\Devices\DeviceIntegrationStatusService;
 use App\Domain\Warehouse\RemoteDoorOpenPolicy;
 use App\Support\Clock;
 use App\Support\Config;
@@ -21,10 +22,17 @@ use PDO;
 final class RoomControlStatusService
 {
     private PDO $pdo;
+    private DeviceIntegrationStatusService $integrationStatus;
+    private RoomPackComponents $components;
 
-    public function __construct(PDO $pdo)
-    {
+    public function __construct(
+        PDO $pdo,
+        ?DeviceIntegrationStatusService $integrationStatus = null,
+        ?RoomPackComponents $components = null
+    ) {
         $this->pdo = $pdo;
+        $this->integrationStatus = $integrationStatus ?? new DeviceIntegrationStatusService();
+        $this->components = $components ?? new RoomPackComponents();
     }
 
     /**
@@ -37,7 +45,7 @@ final class RoomControlStatusService
         $rows = $this->rows(
             "SELECT r.id, r.code, r.status, r.pack_id,
                     rt.code AS room_type_code, rt.name AS room_type,
-                    p.name AS pack_name,
+                    p.name AS pack_name, p.code AS pack_code,
                     i.door_state, i.presence_state, i.last_door_event_at, i.last_presence_event_at,
                     (SELECT s.status FROM stays s
                       WHERE s.room_id = r.id AND s.status IN ('RESERVED','OCCUPIED','OVERSTAY')
@@ -71,6 +79,11 @@ final class RoomControlStatusService
         $now = time();
         $doorStaleSeconds = max(1, (int) (Config::getInt('DOOR_STALE_SECONDS', 300) ?? 300));
         $presenceStaleSeconds = max(1, (int) (Config::getInt('PRESENCE_STALE_SECONDS', 180) ?? 180));
+
+        // F182: una sola consulta para los dispositivos de todos los packs del
+        // listado. El estado se calcula con datos ya persistidos (sin red).
+        $devicesByPack = $this->devicesByPack($rows);
+
         $items = [];
         foreach ($rows as $r) {
             $doorAge = $this->ageSeconds($r['last_door_event_at'] ?? null, $now);
@@ -83,6 +96,12 @@ final class RoomControlStatusService
             $lightMeta = $this->decodeJson($r['light_meta'] ?? null);
             $inside = ($presenceState === 'PRESENT' && !$presenceStale)
                 || (($r['stay_entry_confirmed_at'] ?? null) !== null);
+            $packId = $r['pack_id'] !== null ? (int) $r['pack_id'] : 0;
+            $components = $this->components->forDevices($devicesByPack[$packId] ?? [], [
+                'now' => $now,
+                'pack_code' => $r['pack_code'] !== null ? (string) $r['pack_code'] : null,
+                'presence_stale' => $presenceStaleSeconds,
+            ]);
             $items[] = [
                 'room_id'      => (int) $r['id'],
                 'code'         => (string) $r['code'],
@@ -113,6 +132,8 @@ final class RoomControlStatusService
                     $this->lightViewFromMeta($lightMeta)
                 ),
                 'anomalies_open' => (int) ($r['anomalies_open'] ?? 0),
+                'components'   => $components['components'],
+                'components_summary' => $components['summary'],
                 'capabilities' => [
                     'light'  => (int) ($r['light_installed'] ?? 0) > 0,
                     'unlock' => (int) ($r['lock_installed'] ?? 0) > 0,
@@ -122,6 +143,53 @@ final class RoomControlStatusService
             ];
         }
         return $items;
+    }
+
+    /**
+     * F182: devuelve los dispositivos de todos los packs del listado en una
+     * sola consulta, con su estado de integración ya calculado.
+     *
+     * @param list<array<string,mixed>> $rooms
+     * @return array<int,list<array<string,mixed>>>
+     */
+    private function devicesByPack(array $rooms): array
+    {
+        $packIds = [];
+        foreach ($rooms as $room) {
+            if (($room['pack_id'] ?? null) !== null) {
+                $packIds[(int) $room['pack_id']] = true;
+            }
+        }
+        if ($packIds === []) {
+            return [];
+        }
+        $in = implode(',', array_keys($packIds));
+        $rows = $this->rows(
+            "SELECT id, pack_id, kind, subtype, external_id, label, transport,
+                    last_seen_at, online_state, online_probed_at, meta_json,
+                    firmware_variant, firmware_version
+             FROM devices
+             WHERE pack_id IN ($in)
+             ORDER BY pack_id ASC,
+                      FIELD(kind,'RPI','SCANNER','LOCK','PROXIMITY','SWITCH','PRESENCE','CAMERA'),
+                      id ASC"
+        );
+        $byPack = [];
+        foreach ($rows as $row) {
+            $meta = $row['meta_json'] !== null ? json_decode((string) $row['meta_json'], true) : null;
+            $row['meta'] = is_array($meta) ? $meta : [];
+            $row['integration_status'] = $this->integrationStatus->forRow([
+                'id' => (int) $row['id'],
+                'pack_id' => (int) $row['pack_id'],
+                'kind' => (string) $row['kind'],
+                'external_id' => (string) $row['external_id'],
+                'transport' => $row['transport'],
+                'last_seen_at' => $row['last_seen_at'],
+                'meta' => $row['meta'],
+            ]);
+            $byPack[(int) $row['pack_id']][] = $row;
+        }
+        return $byPack;
     }
 
     /**
