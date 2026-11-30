@@ -94,6 +94,43 @@ final class DevicePackSwapService
     }
 
     /**
+     * Deja constancia de la disposición actual de dos ESP sin tocar las filas.
+     *
+     * Sirve para el caso en que el intercambio ya se hizo (por ejemplo, antes
+     * de que existiera esta operación): la base y las placas ya son la verdad
+     * y solo falta la auditoría. No modifica `devices`.
+     *
+     * @return array{changed:bool,already_swapped:bool,plan:list<array<string,mixed>>}
+     */
+    public function confirm(string $chipA, string $chipB, ?int $actorId = null, ?string $ip = null): array
+    {
+        $a = $this->loadEsp($chipA);
+        $b = $this->loadEsp($chipB);
+
+        if ($a['id'] === $b['id']) {
+            throw new ApiException(422, 'device_swap_same_device', 'Los dos identificadores apuntan al mismo dispositivo');
+        }
+
+        $plans = [
+            $this->planFor($a, $a['pack_id'] !== null ? (int) $a['pack_id'] : null, $a['pack_code']),
+            $this->planFor($b, $b['pack_id'] !== null ? (int) $b['pack_id'] : null, $b['pack_code']),
+        ];
+
+        $this->pdo->beginTransaction();
+        try {
+            $this->audit('device_pack_swap_confirmed', $plans, false, $actorId, $ip);
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return ['changed' => false, 'already_swapped' => true, 'plan' => $plans];
+    }
+
+    /**
      * Resuelve un pack por código (mayúsculas o minúsculas).
      */
     public function packIdByCode(string $code): int
