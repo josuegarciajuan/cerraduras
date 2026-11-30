@@ -15895,3 +15895,30 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   huérfanas contradictorias, deja snapshot en `api/run/` y audita en
   `audit_log`.
 - **RF-763.** Sin migración, sin Tuya y sin pollers nuevos.
+
+## Fase 149.11 — Listado de ocupaciones del plano (RF-764…RF-770)
+
+- **RF-764.** El emergente «👥 Ocupaciones» de `/viavalentia` envía siempre un
+  periodo explícito (`from`/`to`). Por defecto **30 días**; el operador puede
+  elegir *Hoy*, *7 días*, *30 días* o *Todas*. *Todas* no envía fechas.
+  Motivo: sin fechas el servidor devuelve solo las abiertas y las abiertas hoy
+  (`RoomOccupationService::listForRoom`), así que el listado salía vacío.
+- **RF-765.** El listado ofrece filtros de estado, de origen (credencial,
+  sensores, manual) y «solo con vídeo». Los valores vacíos no viajan en la
+  query del endpoint.
+- **RF-766.** Cada fila muestra el estado con su etiqueta legible
+  (`status_label`), un color por estado, el origen, el rango apertura →
+  cierre/abierta, la duración, el número de participantes y un indicador de
+  vídeo cuando hay un clip guardado.
+- **RF-767.** El detalle se expande dentro del propio emergente: participantes,
+  cronología con los textos del panel CRM y los clips **reproducibles** en
+  línea. Los eventos anteriores al agrupado (legacy) se listan aparte.
+- **RF-768.** Cuando no hay resultados, el mensaje distingue «sin ocupaciones
+  en el periodo» de «sin ocupaciones con estos filtros» y ofrece ampliar a
+  *Todas*. Un error de carga muestra el motivo y un botón de reintento.
+- **RF-769.** La paginación usa el `next_cursor` del servidor y añade filas sin
+  rehacer las ya expandidas. Una respuesta tardía de un filtro anterior se
+  descarta. Un hueco sin habitación asignada no consulta la API.
+- **RF-770.** La demo `?demo=320` respeta el mismo periodo y los mismos filtros
+  sin hacer peticiones. Sin migración, sin endpoints nuevos, sin Tuya y sin
+  pollers.

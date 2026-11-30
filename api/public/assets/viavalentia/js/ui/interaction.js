@@ -6,6 +6,12 @@
  * (máquina de «mantener pulsado», filtrado de acciones, luz optimista) vive en
  * `commands.js`; aquí solo está la parte de DOM.
  */
+/**
+ * F149.11 — lógica pura del listado de ocupaciones. Se carga como UMD antes
+ * que este módulo (`/assets/viavalentia/js/model/occupation-list.js`).
+ */
+const OL = typeof window !== 'undefined' ? window.VVOccupationList : null;
+
 export function createInteraction(deps) {
   const api = deps.api;
   const commands = deps.commands;
@@ -287,51 +293,308 @@ export function createInteraction(deps) {
     }
   }
 
-  async function openOccupations(roomId, code) {
-    modal.show('Ocupaciones · ' + (code || ''), '<div class="vv-skeleton"></div>');
-    try {
-      const data = await executor.occupations(roomId, { limit: 20 });
-      const items = (data.items || []);
-      if (items.length === 0) {
-        modal.show('Ocupaciones · ' + (code || ''), '<p class="vv-muted">Sin ocupaciones registradas.</p>');
+  /**
+   * F149.11 — listado de ocupaciones de la habitación.
+   *
+   * El servidor, sin `from`/`to`, solo devuelve las ocupaciones abiertas y las
+   * abiertas **hoy**; por eso el emergente salía vacío casi siempre. Aquí se
+   * envía siempre un periodo explícito (30 días por defecto), se ofrecen
+   * filtros, paginación por cursor y, en el detalle, la cronología con sus
+   * clips reproducibles dentro del propio emergente.
+   */
+  function openOccupations(roomId, code) {
+    const label = code === null || code === undefined ? '' : String(code);
+    const roomKey = roomId === null || roomId === undefined ? '' : String(roomId);
+    const modalTitle = (state) => 'Ocupaciones · ' + (state.code || 'habitación');
+
+    if (!OL) {
+      modal.show('Ocupaciones · ' + escAttr(label), '<p class="vv-muted">No se pudo cargar el listado: falta el módulo de filtros.</p>');
+      return;
+    }
+    if (!roomKey || roomKey === '0' || roomKey === 'null' || roomKey === 'undefined') {
+      modal.show('Ocupaciones · ' + escAttr(label), '<p class="vv-muted">Este hueco no tiene una habitación asignada, así que no hay ocupaciones que mostrar.</p>');
+      return;
+    }
+
+    const state = {
+      roomId: roomKey,
+      code: label,
+      filters: { range: OL.DEFAULT_RANGE, status: '', origin: '', withVideo: false },
+      items: [],
+      nextCursor: null,
+      loading: false,
+      error: null,
+      seq: 0,
+      expanded: Object.create(null),
+      details: Object.create(null),
+    };
+
+    modal.show(modalTitle(state), occupationsShell(state));
+    const panel = modal.el;
+    const results = panel.querySelector('#vv-occ-results');
+    const summary = panel.querySelector('#vv-occ-summary');
+    const moreBtn = panel.querySelector('#vv-occ-more');
+    if (!results || !summary) return;
+
+    // Cambio de periodo: recarga desde cero y conserva el foco.
+    const rangeSel = panel.querySelector('#vv-occ-range');
+    if (rangeSel) {
+      rangeSel.addEventListener('change', () => {
+        state.filters.range = rangeSel.value;
+        load(false);
+      });
+    }
+    const statusSel = panel.querySelector('#vv-occ-status');
+    if (statusSel) {
+      statusSel.addEventListener('change', () => {
+        state.filters.status = statusSel.value;
+        load(false);
+      });
+    }
+    const originSel = panel.querySelector('#vv-occ-origin');
+    if (originSel) {
+      originSel.addEventListener('change', () => {
+        state.filters.origin = originSel.value;
+        load(false);
+      });
+    }
+    const videoChk = panel.querySelector('#vv-occ-video');
+    if (videoChk) {
+      videoChk.addEventListener('change', () => {
+        state.filters.withVideo = videoChk.checked;
+        load(false);
+      });
+    }
+    if (moreBtn) moreBtn.addEventListener('click', () => load(true));
+
+    // Delegación: expandir filas, reintentar y ampliar el periodo.
+    results.addEventListener('click', (ev) => {
+      const retry = ev.target.closest('[data-retry]');
+      if (retry) { load(false); return; }
+      const widen = ev.target.closest('[data-widen]');
+      if (widen) {
+        state.filters = { range: 'all', status: '', origin: '', withVideo: false };
+        syncFilters();
+        load(false);
         return;
       }
-      const rows = items.map((o, i) => `
-        <li class="vv-occ">
-          <button class="vv-occ__head" data-occ="${o.id}" aria-expanded="false">
-            <span>${escAttr(o.status || '—')}</span>
-            <span class="vv-muted">${fmt(o.opened_at)} → ${o.closed_at ? fmt(o.closed_at) : 'abierta'}</span>
-          </button>
-          <div class="vv-occ__body" id="vv-occ-${i}" hidden></div>
-        </li>`).join('');
-      modal.show('Ocupaciones · ' + escAttr(code || ''), `<ul class="vv-occ-list">${rows}</ul>`);
-      modal.el.querySelectorAll('[data-occ]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const id = btn.dataset.occ;
-          const body = btn.parentElement.querySelector('.vv-occ__body');
-          if (!body.hidden) {
-            body.hidden = true;
-            btn.setAttribute('aria-expanded', 'false');
-            return;
-          }
-          body.hidden = false;
-          btn.setAttribute('aria-expanded', 'true');
-          body.innerHTML = '<div class="vv-skeleton"></div>';
-          try {
-            const occ = await executor.occupation(id);
-            const evts = (occ.occupation && occ.occupation.events) || occ.events || [];
-            const parts = (occ.occupation && occ.occupation.participants) || occ.participants || [];
-            body.innerHTML = `
-              <p class="vv-muted">Participantes: ${parts.length}</p>
-              <ul class="vv-events">${evts.map((e) => `<li><span class="vv-ev__time">${fmt(e.occurred_at)}</span> <span class="vv-ev__text">${escAttr(e.type || '')}</span></li>`).join('')}</ul>`;
-          } catch (e) {
-            body.innerHTML = '<p class="vv-muted">No se pudo cargar la cronología.</p>';
-          }
-        });
-      });
-    } catch (err) {
-      modal.show('Ocupaciones · ' + escAttr(code || ''), '<p class="vv-muted">No se pudieron cargar las ocupaciones.</p>');
+      const head = ev.target.closest('[data-occ]');
+      if (!head) return;
+      toggleDetail(head.dataset.occ);
+    });
+
+    function syncFilters() {
+      if (rangeSel) rangeSel.value = state.filters.range;
+      if (statusSel) statusSel.value = state.filters.status;
+      if (originSel) originSel.value = state.filters.origin;
+      if (videoChk) videoChk.checked = !!state.filters.withVideo;
     }
+
+    function paintStatus() {
+      if (state.loading && state.items.length === 0) {
+        summary.textContent = 'Cargando ocupaciones…';
+      } else if (state.error) {
+        summary.textContent = '';
+      } else if (state.items.length === 0) {
+        summary.textContent = 'Sin resultados';
+      } else {
+        summary.textContent = OL.labelOfRange(state.filters.range) + ' · ' +
+          OL.countLabel(state.items.length) + (state.nextCursor ? '+' : '');
+      }
+      if (moreBtn) moreBtn.hidden = !state.nextCursor || !!state.error;
+    }
+
+    function emptyHtml() {
+      const widened = OL.canWiden(state.filters);
+      return `<li class="vv-occ-empty"><p class="vv-muted">${escAttr(OL.emptyMessage(state.filters))}</p>` +
+        (widened ? '<button class="vv-btn" data-widen>Buscar en todo el historial</button>' : '') +
+        '</li>';
+    }
+
+    function errorHtml() {
+      return `<li class="vv-occ-error"><p class="vv-muted">No se pudieron cargar las ocupaciones: ${escAttr(traduirError(state.error))}.</p>` +
+        '<button class="vv-btn" data-retry>Reintentar</button></li>';
+    }
+
+    async function load(append) {
+      const seq = ++state.seq;
+      const cursor = append ? state.nextCursor : null;
+      state.loading = true;
+      state.error = null;
+      if (!append) {
+        state.items = [];
+        state.nextCursor = null;
+        state.expanded = Object.create(null);
+        state.details = Object.create(null);
+        results.innerHTML = '<li class="vv-occ-loading"><div class="vv-skeleton"></div></li>';
+        paintStatus();
+      } else if (moreBtn) {
+        moreBtn.disabled = true;
+        moreBtn.textContent = 'Cargando…';
+      }
+
+      let data = null;
+      let failure = null;
+      try {
+        data = await executor.occupations(state.roomId, OL.buildQuery(state.filters, cursor));
+      } catch (err) {
+        failure = err || new Error('error');
+      }
+      // Una respuesta lenta de un filtro anterior no pisa a la última.
+      if (seq !== state.seq) return;
+      if (moreBtn) {
+        moreBtn.disabled = false;
+        moreBtn.textContent = 'Cargar más';
+      }
+      state.loading = false;
+
+      if (failure) {
+        state.error = failure;
+        if (!append) {
+          state.items = [];
+          state.nextCursor = null;
+          results.innerHTML = errorHtml();
+        } else {
+          // Al paginar, conserva lo ya visible y avisa.
+          showToast('No se pudo cargar más: ' + traduirError(failure), 'error');
+        }
+        paintStatus();
+        return;
+      }
+
+      const incoming = (data && data.items) || [];
+      state.nextCursor = (data && data.next_cursor) || null;
+      if (append) {
+        state.items = state.items.concat(incoming);
+        if (results.querySelector('.vv-occ-loading, .vv-occ-empty, .vv-occ-error')) results.innerHTML = '';
+        results.insertAdjacentHTML('beforeend', incoming.map(rowHtml).join(''));
+      } else {
+        state.items = incoming;
+        results.innerHTML = incoming.length === 0 ? emptyHtml() : incoming.map(rowHtml).join('');
+      }
+      paintStatus();
+    }
+
+    function rowHtml(item) {
+      const row = OL.rowView(item);
+      const bodyId = 'vv-occ-body-' + safeId(row.id);
+      return `<li class="vv-occ vv-occ--s-${escAttr(row.statusKind)}">` +
+        `<button class="vv-occ__head" type="button" data-occ="${escAttr(row.id)}" aria-expanded="false" aria-controls="${bodyId}">` +
+        `<span class="vv-occ__dot" aria-hidden="true"></span>` +
+        `<span class="vv-occ__status">${escAttr(row.statusLabel)}</span>` +
+        `<span class="vv-occ__when">${escAttr(row.when)}</span>` +
+        `<span class="vv-occ__meta">${escAttr(row.originLabel)} · ${escAttr(row.duration)}` +
+        (row.participants > 1 ? ` · ${row.participants} personas` : '') + '</span>' +
+        (row.hasVideo ? '<span class="vv-occ__video" title="Con vídeo" aria-label="Con vídeo">🎥</span>' : '') +
+        '</button>' +
+        `<div class="vv-occ__body" id="${bodyId}" hidden></div>` +
+        '</li>';
+    }
+
+    function toggleDetail(id) {
+      const body = panel.querySelector('#vv-occ-body-' + safeId(id));
+      if (!body) return;
+      const head = body.parentElement.querySelector('[data-occ]');
+      if (!body.hidden) {
+        body.hidden = true;
+        if (head) head.setAttribute('aria-expanded', 'false');
+        state.expanded[id] = false;
+        return;
+      }
+      body.hidden = false;
+      if (head) head.setAttribute('aria-expanded', 'true');
+      state.expanded[id] = true;
+      const cached = state.details[id];
+      if (cached && cached.data) {
+        body.innerHTML = detailHtml(id, cached.data);
+        return;
+      }
+      if (cached && cached.loading) return;
+      state.details[id] = { loading: true };
+      body.innerHTML = '<div class="vv-skeleton"></div>';
+      executor.occupation(id).then((payload) => {
+        state.details[id] = { data: payload };
+        body.innerHTML = detailHtml(id, payload);
+      }).catch(() => {
+        state.details[id] = { error: true };
+        body.innerHTML = '<p class="vv-muted">No se pudo cargar la cronología. Vuelve a pulsar para reintentar.</p>';
+      });
+    }
+
+    load(false);
+  }
+
+  function safeId(value) {
+    return String(value === null || value === undefined ? '' : value).replace(/[^A-Za-z0-9_-]/g, '_');
+  }
+
+  function occupationsShell(state) {
+    const rangeOptions = OL.RANGES.map((r) =>
+      `<option value="${escAttr(r.id)}"${r.id === state.filters.range ? ' selected' : ''}>${escAttr(r.label)}</option>`).join('');
+    const statusOptions = OL.STATUS_FILTERS.map((s) =>
+      `<option value="${escAttr(s.id)}"${s.id === state.filters.status ? ' selected' : ''}>${escAttr(s.label)}</option>`).join('');
+    const originOptions = OL.ORIGIN_FILTERS.map((o) =>
+      `<option value="${escAttr(o.id)}"${o.id === state.filters.origin ? ' selected' : ''}>${escAttr(o.label)}</option>`).join('');
+    return `
+      <div class="vv-occ-filters" role="group" aria-label="Filtros del historial">
+        <label class="vv-occ-field"><span>Periodo</span>
+          <select id="vv-occ-range">${rangeOptions}</select></label>
+        <label class="vv-occ-field"><span>Estado</span>
+          <select id="vv-occ-status">${statusOptions}</select></label>
+        <label class="vv-occ-field"><span>Origen</span>
+          <select id="vv-occ-origin">${originOptions}</select></label>
+        <label class="vv-occ-check"><input type="checkbox" id="vv-occ-video"> Solo con vídeo</label>
+      </div>
+      <p class="vv-occ-summary" id="vv-occ-summary" role="status" aria-live="polite">Cargando ocupaciones…</p>
+      <ul class="vv-occ-list" id="vv-occ-results"></ul>
+      <button class="vv-btn vv-occ-more" id="vv-occ-more" type="button" hidden>Cargar más</button>`;
+  }
+
+  function participantLabel(p) {
+    const part = p || {};
+    return part.display_label || part.participant_type || part.participant_key || 'Sin identificar';
+  }
+
+  function clipsHtml(event) {
+    const clips = (event && Array.isArray(event.clips)) ? event.clips : [];
+    const playable = clips.filter((c) => c && c.video_url);
+    if (playable.length === 0) {
+      if (clips.length > 0) return '<span class="vv-clip-pending">Clip en preparación</span>';
+      return '';
+    }
+    return '<div class="vv-clips">' + playable.map((c) => {
+      const label = c.camera_label ? escAttr(c.camera_label) : 'cámara';
+      return `<figure class="vv-clip"><video controls preload="metadata" playsinline` +
+        ` src="${escAttr(c.video_url)}"${c.poster_url ? ` poster="${escAttr(c.poster_url)}"` : ''}` +
+        ` aria-label="Vídeo de ${label}"></video>` +
+        `<figcaption>${label}${c.duration_s ? ' · ' + escAttr(c.duration_s) + ' s' : ''}</figcaption></figure>`;
+    }).join('') + '</div>';
+  }
+
+  function detailHtml(id, payload) {
+    const occ = (payload && payload.occupation) || payload || {};
+    const events = Array.isArray(occ.events) ? occ.events : [];
+    const legacy = Array.isArray(occ.legacy_events) ? occ.legacy_events : [];
+    const parts = Array.isArray(occ.participants) ? occ.participants : [];
+    const participants = parts.length > 0
+      ? parts.map((p) => escAttr(participantLabel(p))).join(' · ')
+      : 'Sin participantes identificados';
+    const eventsHtml = events.length > 0
+      ? '<ul class="vv-events">' + events.map((e) => `<li class="vv-ev">` +
+        `<span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
+        `<span class="vv-ev__text">${escAttr(OL.eventLabel(e && e.type))}</span>` +
+        clipsHtml(e) + '</li>').join('') + '</ul>'
+      : '<p class="vv-muted">Sin eventos agrupados en esta ocupación.</p>';
+    const legacyHtml = legacy.length > 0
+      ? '<p class="vv-muted vv-occ-legacy-title">Eventos anteriores al agrupado</p><ul class="vv-events">' +
+        legacy.map((e) => `<li class="vv-ev"><span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
+          `<span class="vv-ev__text">${escAttr((e && (e.event_type || e.trigger)) || 'Evento')}</span>` +
+          clipsHtml(e) + '</li>').join('') + '</ul>'
+      : '';
+    return `<div class="vv-occ-detail" data-occ-id="${escAttr(id)}">` +
+      `<p class="vv-muted">${participants}</p>` +
+      `<p class="vv-muted vv-occ-detail__meta">${escAttr(OL.durationLabel(occ.duration_seconds))} · ${escAttr(OL.originLabel(occ.origin))}</p>` +
+      eventsHtml + legacyHtml + '</div>';
   }
 
   function openCamera(cameraOrId, label) {
@@ -380,12 +643,6 @@ export function createInteraction(deps) {
   function escAttr(value) {
     return String(value === null || value === undefined ? '' : value)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
-  function fmt(value) {
-    if (!value) return '—';
-    const d = new Date(String(value).replace(' ', 'T') + (String(value).endsWith('Z') ? '' : 'Z'));
-    return isFinite(d.getTime()) ? d.toLocaleString('es-ES', { hour12: false }) : String(value);
   }
 
   // Acciones del panel lateral.

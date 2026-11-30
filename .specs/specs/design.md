@@ -29084,3 +29084,28 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
   `action=occupancy_orphan_stay_closed`). Nunca cambia la ocupación a vacío ni
   apaga la luz.
 - **Sin migración, sin Tuya y sin pollers.**
+
+## Fase 149.11 — Listado de ocupaciones del plano
+
+- **Causa raíz.** `openOccupations` llamaba a
+  `GET /api/v1/rooms/{id}/occupations?limit=20` sin `from`/`to`. El servidor
+  aplica entonces `(active_marker = 1 OR opened_at >= UTC_DATE())`: solo las
+  abiertas y las abiertas hoy. El historial de la habitación existía pero no se
+  pedía, y el mensaje «Sin ocupaciones registradas» lo ocultaba.
+- **Diseño.** Se separa la lógica comprobable (módulo UMD
+  `model/occupation-list.js`) del DOM (`ui/interaction.js`). El cliente envía
+  siempre un periodo (`30d` por defecto; `all` sin fechas), filtra por estado,
+  origen y vídeo, pagina con cursor y pinta el detalle en el mismo emergente.
+- **Estado del emergente.** Un objeto local guarda filtros, filas, cursor,
+  `loading`, `error`, un contador de petición y las cachés de detalle y de
+  filas expandidas. Cada carga incrementa el contador; la respuesta que no
+  coincide con el último contador se descarta.
+- **Detalle.** `executor.occupation(id)` devuelve `occupation` con
+  `participants`, `events` y `legacy_events`. Cada evento puede traer
+  `clips[]` con `video_url`/`poster_url`; se pintan como `<video controls>`
+  dentro del emergente. La sesión del plano ya tiene `audit:read`, así que las
+  rutas de clip responden.
+- **Sin backend nuevo.** El endpoint ya aceptaba `from`, `to`, `status`,
+  `origin`, `with_video`, `limit` y `cursor` (F143). No hay migración.
+- **Demo.** El ejecutor local de `?demo=320` recibe la query y filtra por las
+  mismas fechas y campos, con tres ocupaciones de ejemplo.

@@ -66,7 +66,16 @@ export function createApi(options) {
       return this.get(`/api/v1/rooms/${roomId}/status`);
     },
     occupations(roomId, query) {
-      return this.get(`/api/v1/rooms/${roomId}/occupations?` + new URLSearchParams(query || {}).toString());
+      // F149.11: los filtros vacíos no viajan (nada de `&status=`), y sin
+      // ningún parámetro la ruta no lleva `?` colgando.
+      const params = new URLSearchParams();
+      Object.keys(query || {}).forEach((key) => {
+        const value = query[key];
+        if (value === null || value === undefined || value === '') return;
+        params.append(key, String(value));
+      });
+      const qs = params.toString();
+      return this.get(`/api/v1/rooms/${encodeURIComponent(roomId)}/occupations` + (qs ? `?${qs}` : ''));
     },
     occupation(id) {
       return this.get(`/api/v1/room-occupations/${id}`);
