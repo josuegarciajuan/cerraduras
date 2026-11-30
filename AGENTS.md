@@ -300,6 +300,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F181.1 Radar Studio dual seguro** | **`RadarCalibrationGuardTest`/`RadarStudioMultiContractTest` + `radar-multi-ui.test.js` + BLOCK 116** | **Implementado: consola dual con dos tarjetas, franja de fusión separada de la señal individual, identidad persistente del objetivo, `RadarRoomCalibrationGuard` (una calibración activa por habitación, 409 `radar_room_calibration_active`), `device_id` obligatorio en escrituras de sala dual, descarte de respuestas tardías, aviso de datos en pausa y factoría única `RadarAssessmentProvider::make()`; sin migración, sin Tuya y sin pollers** |
 | **F181b Radar sin pack (solo antena)** | **`PresenceProvisioningTest`** | **Implementado: `radar-provision.php --no-pack --antenna=<code> --label=<n>` deja `devices.pack_id=NULL`, hereda perfil y mapa de la antena (`dev2` incluido) y fuerza el modo banco; usado para `radar-doble-1/2` en `oficina-2`** |
 | **F182 Componentes del pack en el listado** | **`RoomPackComponentsTest`/`RoomControlTest`/`PanelV2UiTest`** | **Implementado: columna «Componentes» (ESP · QR · cerradura · puerta · luz · radar) en `/panel → Habitaciones`, `components`/`components_summary` aditivos en `/api/v1/rooms/controls`, carga por lote sin N+1, QR/cerradura heredan el ESP, puerta/luz no se degradan por silencio, radar con frescura y dos radares por peor estado; sin Tuya, sin MQTT y sin pollers** |
+| **F183 Salud real del radar en el listado** | **`RadarComponentStatusProviderTest`/`RoomPackComponentsTest`** | **Implementado: el radar usa `RadarStateStore` (`last_received_at_ms`), no `devices.last_seen_at`; habitación vacía con tramas vivas = verde/sin presencia, señal antigua = ámbar, rojo solo con `availability=offline` fresca; presencia, conectividad y pipeline separados; dos radares fusionados; sin consulta activa, sin MQTT, sin migración y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2970,3 +2971,30 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `php api/tests/Unit/RoomPackComponentsTest.php` (50),
   `RoomControlTest`, `PanelV2UiTest` y la regresión.
 - **Sin migración, sin Tuya, sin MQTT y sin pollers.**
+
+### F183 — Salud real del radar en el listado de habitaciones
+
+- **Motivo**: desde F139 una república cacheada no actualiza
+  `devices.last_seen_at`, así que el radar de una habitación vacía parecía roto.
+  La consulta directa (`dataQuery`) no es fiable: se entrega pero el MCU no
+  responde (`docs/hardware/radar-query-test-f139.md`).
+- **Fuente**: `RadarComponentStatusProvider` usa `RadarStateStore::assess()`,
+  cuya frescura es `last_received_at_ms` (una república mantiene vivo el
+  sensor). `last_seen_at` queda como dato histórico, nunca como salud.
+- **Colores**: verde = telemetría `ok` (ABSENT o PRESENT da igual); ámbar =
+  `telemetry_stale`/`no_radar_snapshot`/`online_without_telemetry`/
+  `pipeline_unavailable`; rojo solo con `availability=offline` fresca
+  (`online_state=0` y `online_probed_at` dentro de 600 s).
+- **Presencia**: campo aparte (`present|absent|unknown`). Con dos radares,
+  cualquier `present` ocupa y solo dos `absent` fiables vacían; el color sigue
+  siendo el peor estado.
+- **Integración**: `RoomControlStatusService::devicesByPack()` añade
+  `radar_status` en el mismo lote; `RoomPackComponents::radarFromStatus()` lo
+  convierte al componente. Tooltip y `aria-label` muestran salud, presencia,
+  conectividad y última recepción.
+- **Availability**: hoy `online_state`/`online_probed_at` están a `NULL` en los
+  radares del hotel; mientras no se active en Zigbee2MQTT no hay rojo posible y
+  una telemetría antigua se muestra en ámbar.
+- **Verificación**: `php api/tests/Unit/RadarComponentStatusProviderTest.php`
+  (32) y `RoomPackComponentsTest` (67).
+- **Sin consulta activa, sin MQTT desde la API, sin migración y sin pollers.**

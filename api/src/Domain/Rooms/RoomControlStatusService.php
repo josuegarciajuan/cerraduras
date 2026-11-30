@@ -6,6 +6,7 @@ namespace App\Domain\Rooms;
 use App\Domain\Devices\Device;
 use App\Domain\Devices\DeviceIntegrationStatusService;
 use App\Domain\Warehouse\RemoteDoorOpenPolicy;
+use App\Infrastructure\Sensors\RadarComponentStatusProvider;
 use App\Support\Clock;
 use App\Support\Config;
 use App\Support\Errors\NotFoundException;
@@ -24,15 +25,18 @@ final class RoomControlStatusService
     private PDO $pdo;
     private DeviceIntegrationStatusService $integrationStatus;
     private RoomPackComponents $components;
+    private RadarComponentStatusProvider $radarStatus;
 
     public function __construct(
         PDO $pdo,
         ?DeviceIntegrationStatusService $integrationStatus = null,
-        ?RoomPackComponents $components = null
+        ?RoomPackComponents $components = null,
+        ?RadarComponentStatusProvider $radarStatus = null
     ) {
         $this->pdo = $pdo;
         $this->integrationStatus = $integrationStatus ?? new DeviceIntegrationStatusService();
         $this->components = $components ?? new RoomPackComponents();
+        $this->radarStatus = $radarStatus ?? new RadarComponentStatusProvider();
     }
 
     /**
@@ -82,7 +86,7 @@ final class RoomControlStatusService
 
         // F182: una sola consulta para los dispositivos de todos los packs del
         // listado. El estado se calcula con datos ya persistidos (sin red).
-        $devicesByPack = $this->devicesByPack($rows);
+        $devicesByPack = $this->devicesByPack($rows, $now);
 
         $items = [];
         foreach ($rows as $r) {
@@ -152,8 +156,9 @@ final class RoomControlStatusService
      * @param list<array<string,mixed>> $rooms
      * @return array<int,list<array<string,mixed>>>
      */
-    private function devicesByPack(array $rooms): array
+    private function devicesByPack(array $rooms, ?int $now = null): array
     {
+        $now ??= time();
         $packIds = [];
         foreach ($rooms as $room) {
             if (($room['pack_id'] ?? null) !== null) {
@@ -187,6 +192,11 @@ final class RoomControlStatusService
                 'last_seen_at' => $row['last_seen_at'],
                 'meta' => $row['meta'],
             ]);
+            // F183: el radar se evalúa con su salud viva (RadarStateStore +
+            // availability + pipeline), no con `last_seen_at`.
+            if (strtoupper((string) $row['kind']) === Device::KIND_PRESENCE) {
+                $row['radar_status'] = $this->radarStatus->forDevice($row, $now);
+            }
             $byPack[(int) $row['pack_id']][] = $row;
         }
         return $byPack;

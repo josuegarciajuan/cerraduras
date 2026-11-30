@@ -222,6 +222,103 @@ $retired = run([
 checkComponents($retired['components']['door_sensor']['state'] === 'missing', 'dispositivo retirado nunca aparece online');
 checkComponents($retired['components']['door_sensor']['reason'] === 'retired', 'dispositivo retirado informa retired');
 
+/* ── 9b. F183 — el color del radar usa su salud viva ────────────────── */
+function radarStatus(array $overrides = []): array
+{
+    return array_replace([
+        'state' => 'ok',
+        'reason' => null,
+        'connectivity' => 'unknown',
+        'telemetry_health' => 'ok',
+        'presence' => 'absent',
+        'source' => 'radar_frame',
+        'last_received_at' => '2026-11-30T09:12:36Z',
+        'age_seconds' => 2,
+        'pipeline_state' => 'ok',
+    ], $overrides);
+}
+
+/** Radar con `last_seen_at` viejo: antes se degradaba, ahora manda la salud viva. */
+$quietRoom = run([
+    compDevice('PRESENCE', [
+        'id' => 8,
+        'last_seen_at' => iso($now - 86400),
+        'integration_status' => ['status' => 'degraded', 'mapping_configured' => true, 'last_signal_at' => iso($now - 86400), 'last_signal_age_seconds' => 86400, 'reason' => 'stale'],
+        'radar_status' => radarStatus(),
+    ]),
+]);
+checkComponents($quietRoom['components']['presence_radar']['state'] === 'ok', 'habitación vacía con recepción viva es ok');
+checkComponents($quietRoom['components']['presence_radar']['presence'] === 'absent', 'habitación vacía informa sin presencia');
+checkComponents($quietRoom['components']['presence_radar']['reason'] === null, 'radar ok no arrastra motivo stale');
+checkComponents($quietRoom['components']['presence_radar']['age_seconds'] === 2, 'la antigüedad es la de recepción, no la de last_seen_at');
+
+$occupied = run([
+    compDevice('PRESENCE', [
+        'id' => 8,
+        'last_seen_at' => iso($now - 86400),
+        'radar_status' => radarStatus(['presence' => 'present']),
+    ]),
+]);
+checkComponents($occupied['components']['presence_radar']['state'] === 'ok', 'presencia detectada no cambia la salud');
+checkComponents($occupied['components']['presence_radar']['presence'] === 'present', 'presencia detectada se informa aparte');
+
+$oldTelemetry = run([
+    compDevice('PRESENCE', [
+        'id' => 8,
+        'radar_status' => radarStatus([
+            'state' => 'warning',
+            'reason' => 'telemetry_stale',
+            'telemetry_health' => 'stale',
+            'presence' => 'unknown',
+            'age_seconds' => 7200,
+        ]),
+    ]),
+]);
+checkComponents($oldTelemetry['components']['presence_radar']['state'] === 'warning', 'telemetría antigua es ámbar, no rojo');
+checkComponents($oldTelemetry['components']['presence_radar']['reason'] === 'telemetry_stale', 'telemetría antigua informa el motivo');
+checkComponents($oldTelemetry['components']['presence_radar']['presence'] === 'unknown', 'telemetría antigua deja la presencia sin datos');
+
+$offline = run([
+    compDevice('PRESENCE', [
+        'id' => 8,
+        'radar_status' => radarStatus([
+            'state' => 'error',
+            'reason' => 'availability_offline',
+            'connectivity' => 'offline',
+            'telemetry_health' => 'unavailable',
+            'presence' => 'unknown',
+        ]),
+    ]),
+]);
+checkComponents($offline['components']['presence_radar']['state'] === 'error', 'availability offline sí es rojo');
+checkComponents($offline['components']['presence_radar']['connectivity'] === 'offline', 'rojo informa la conectividad');
+
+$dualOk = run([
+    compDevice('PRESENCE', ['id' => 8, 'radar_status' => radarStatus()]),
+    compDevice('PRESENCE', ['id' => 9, 'radar_status' => radarStatus()]),
+]);
+checkComponents($dualOk['components']['presence_radar']['state'] === 'ok', 'dos radares operativos son verdes');
+checkComponents($dualOk['components']['presence_radar']['presence'] === 'absent', 'dos radares ausentes fusionan sin presencia');
+
+$dualMixed = run([
+    compDevice('PRESENCE', ['id' => 8, 'radar_status' => radarStatus(['presence' => 'present'])]),
+    compDevice('PRESENCE', ['id' => 9, 'radar_status' => radarStatus(['presence' => 'absent'])]),
+]);
+checkComponents($dualMixed['components']['presence_radar']['presence'] === 'present', 'un radar presente ocupa la sala');
+
+$dualDegraded = run([
+    compDevice('PRESENCE', ['id' => 8, 'radar_status' => radarStatus()]),
+    compDevice('PRESENCE', ['id' => 9, 'radar_status' => radarStatus([
+        'state' => 'warning',
+        'reason' => 'telemetry_stale',
+        'telemetry_health' => 'stale',
+        'presence' => 'unknown',
+    ])]),
+]);
+checkComponents($dualDegraded['components']['presence_radar']['state'] === 'warning', 'dos radares: gana el peor estado');
+checkComponents($dualDegraded['components']['presence_radar']['presence'] === 'unknown', 'con un radar sin datos la presencia es desconocida');
+checkComponents($dualDegraded['components']['presence_radar']['telemetry_health'] === 'stale', 'la peor telemetría se publica');
+
 /* ── 10. No hay llamadas de red ni polling ──────────────────────────── */
 $source = (string) file_get_contents(__DIR__ . '/../../src/Domain/Rooms/RoomPackComponents.php');
 checkComponents(!preg_match('/curl_|fsockopen|shell_exec|exec\s*\(|MQTT|mqtt/i', $source), 'el resolutor no hace E/S de red ni MQTT');
