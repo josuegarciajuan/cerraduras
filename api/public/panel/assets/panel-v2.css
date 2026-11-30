@@ -450,3 +450,22 @@ body.occ-open{overflow:hidden}
 .vv-map-card__tools { display: flex; align-items: center; gap: 10px; }
 .vv-map-card iframe { display: block; width: 100%; height: 620px; border: 0; background: #0b1220; }
 .vv-map-card:fullscreen iframe { height: calc(100vh - 44px); }
+
+/* =========================================================================
+   F184 — salud por componente del listado de packs (tema claro)
+   Los tokens se redefinen aquí porque este fichero se carga después del CSS
+   histórico (oscuro) y el panel v2 usa la paleta clara.
+   ========================================================================= */
+:root{
+  --st-ok:#15803d;
+  --st-idle:#1d4ed8;
+  --st-warn:#b45309;
+  --st-err:#b91c1c;
+  --st-miss:#6b7280;
+}
+.pack-health .alert{color:var(--st-warn)}
+.pack-health .alert--err{color:var(--st-err)}
+.pack-health .alert--bench{color:var(--st-miss);font-weight:500}
+.pdev:hover,.pdev:focus-visible{background:#f3f6fe}
+.pdev-detail .copy:hover{color:var(--text);border-color:#cfd8e6}
+.pack-code{background:#f7f9fc}
