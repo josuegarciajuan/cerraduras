@@ -699,6 +699,8 @@ body { -webkit-font-smoothing: antialiased; }
 .vv-occ-empty, .vv-occ-error { display: block; padding: 14px 0; }
 .vv-occ-empty .vv-btn, .vv-occ-error .vv-btn { margin-top: 8px; }
 .vv-occ-more { margin-top: 10px; }
+/* `.vv-btn` fija `display:inline-flex`, que anula el atributo `hidden`. */
+.vv-occ-more[hidden] { display: none; }
 .vv-occ-detail__meta { margin-top: -6px; font-size: 12px; }
 .vv-occ-legacy-title { margin: 14px 0 2px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .vv-ev { align-items: flex-start; flex-wrap: wrap; }
