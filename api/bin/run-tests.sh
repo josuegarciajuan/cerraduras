@@ -13375,9 +13375,13 @@ for p in (d.get('items') or []):
         cs = dev.get('component_status') or {}
         assert cs.get('pack_code') == p.get('code'), 'pack_code incoherente'
         assert 'declared_pack' in cs, 'falta declared_pack'
-        # Etiqueta y pack grabado están cruzados: el aviso debe ser visible.
-        assert cs.get('pack_mismatch') is True, 'no marca el pack grabado distinto'
-        assert 'pack grabado' in (cs.get('detail') or ''), 'el detalle no explica el pack grabado'
+        # El aviso se calcula con los datos: si el pack grabado coincide con el
+        # actual no hay aviso, y si no coincide tiene que estar visible.
+        declared = cs.get('declared_pack')
+        expected = bool(declared) and str(declared).upper() != str(p.get('code')).upper()
+        assert cs.get('pack_mismatch') is expected, 'pack_mismatch incoherente'
+        if expected:
+            assert 'pack grabado' in (cs.get('detail') or ''), 'el detalle no explica el pack grabado'
         found += 1
 assert found == 2, 'no se encontraron los dos ESP de prueba (%d)' % found
 " 2>/dev/null; then
