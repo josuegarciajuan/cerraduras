@@ -12812,3 +12812,22 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   `--apply`, snapshot y auditoría).
 - **TSK-F188-06.** Tests `RoomOccupancyTruthTest`, `MapRoomViewBuilderTest`,
   `StayStateMachineTest`, `room-visual.test.js` y BLOCK 120 del runner.
+
+## Fase 149.11 — Listado de ocupaciones del plano (TSK-F149.11)
+
+- [ ] TSK-F149.11-01. (RF-764, RF-765) Módulo puro
+  `js/model/occupation-list.js`: rangos, `rangeParams`, `buildQuery` sin
+  parámetros vacíos, normalización de filtros.
+- [ ] TSK-F149.11-02. (RF-766, RF-768) Etiquetas y mensajes: `statusLabel`,
+  `statusKind`, `originLabel`, `durationLabel`, `whenLabel`, `eventLabel`,
+  `emptyMessage`, `canWiden`.
+- [ ] TSK-F149.11-03. (RF-764, RF-767, RF-769) Reescribir `openOccupations` en
+  `js/ui/interaction.js`: filtros, lista, detalle con clips, paginación,
+  reintento, ampliar y descarte de respuestas tardías.
+- [ ] TSK-F149.11-04. (RF-765, RF-769) `js/net/api.js` omite parámetros vacíos;
+  el hueco sin sala responde con aviso y no consulta.
+- [ ] TSK-F149.11-05. (RF-770) `demo-room.js`/`demo-actions.js` respetan
+  periodo y filtros y añaden tres ocupaciones de ejemplo.
+- [ ] TSK-F149.11-06. (RF-764…RF-770) Verificación: `occupation-list.test.js`,
+  `demo-room.test.js`, Playwright `occupations.spec.js`, fase 26 de
+  `verify-f149.sh` y documentación (`docs/ops-viavalentia.md`, `AGENTS.md`).

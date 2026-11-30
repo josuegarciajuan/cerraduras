@@ -18698,3 +18698,20 @@ PUT  /api/v1/rooms/{id}/slot    {"floor": 3, "slot_key": "H05"|null, "layout": "
   `occupancy_truth` para decidir la figura.
 - El CLI devuelve `counts` y `rooms[]` con `floor`, `slot_key`, `room_code`,
   `verdict`, `reason`, `action`, `applied` y `error`.
+
+## Fase 149.11 — Contrato del listado de ocupaciones en el plano
+
+- **Endpoint existente, sin cambios de forma**:
+  `GET /api/v1/rooms/{id}/occupations` (`rooms:read`).
+- **Parámetros que usa el plano**: `limit` (20), `from`, `to`
+  (`YYYY-MM-DD`, siempre ambos si el periodo no es *Todas*), `status`,
+  `origin`, `with_video=1` y `cursor`. Los vacíos se omiten.
+- **Respuesta**: `{ room_id, items[], next_cursor, server_ts }`. Cada ítem
+  conserva `status`, `status_label`, `origin`, `opened_at`, `closed_at`,
+  `open`, `duration_seconds`, `participants[]`, `video{state,saved,clips}` y
+  `attention[]`.
+- **Detalle**: `GET /api/v1/room-occupations/{id}` con `occupation.events[]`,
+  `occupation.legacy_events[]` y `occupation.participants[]`; los clips traen
+  `video_url` y `poster_url`.
+- **Consecuencia**: sin `from`/`to` el servidor devuelve «abiertas + hoy»; el
+  plano nunca depende de ese modo implícito.

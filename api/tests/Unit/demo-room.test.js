@@ -100,7 +100,29 @@ check(visualOff.stateName === 'OCUPADA', 'apagar la luz no desocupa la sala');
 
 // ── Historial demo ─────────────────────────────────────────────────
 check(D.events(Date.now()).items.length >= 1, 'la cronología demo no está vacía');
-check(D.occupations(Date.now()).items.length === 1, 'la ocupación demo existe');
+check(D.occupations(Date.now()).items.length === 3, 'la demo tiene tres ocupaciones de ejemplo');
+
+// F149.11: la demo respeta el mismo periodo y filtros que la API.
+const fixed = new Date(2026, 10, 30, 12, 0, 0).getTime();
+const allOps = D.occupations(fixed, {});
+check(allOps.items.length === 3, 'sin fechas devuelve todo el historial demo');
+check(allOps.items[0].status_label === 'Ocupada', 'la primera fila trae su etiqueta legible');
+check(Array.isArray(allOps.items[0].participants), 'la primera fila trae participantes');
+
+const todayOps = D.occupations(fixed, { from: '2026-11-30', to: '2026-11-30' });
+check(todayOps.items.length === 1, '«Hoy» deja solo la ocupación abierta de hoy');
+
+const weekOps = D.occupations(fixed, { from: '2026-11-24', to: '2026-11-30' });
+check(weekOps.items.length === 2, '7 días incluye la ocupación de hace dos días');
+const monthOps = D.occupations(fixed, { from: '2026-11-01', to: '2026-11-30' });
+check(monthOps.items.length === 3, '30 días incluye la ocupación de hace tres semanas');
+
+const statusOps = D.occupations(fixed, { status: 'COMPLETED' });
+check(statusOps.items.length === 2, 'el filtro por estado funciona en la demo');
+
+const videoOps = D.occupations(fixed, { with_video: '1' });
+check(videoOps.items.length === 2, 'el filtro «solo con vídeo» funciona en la demo');
+check(videoOps.next_cursor === null, 'la demo no pagina');
 
 console.log('\n' + '='.repeat(60));
 console.log('Passed: ' + passed);

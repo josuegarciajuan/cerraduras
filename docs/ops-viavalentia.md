@@ -594,3 +594,51 @@ bash api/bin/verify-f149.sh --only=25
 ```
 
 Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
+## F149.11 — Listado de ocupaciones del plano
+
+**El fallo**: al pulsar **👥 Ocupaciones** en `/viavalentia` el emergente salía
+vacío casi siempre. El plano llamaba a
+`GET /api/v1/rooms/{id}/occupations?limit=20` **sin fechas**, y el servidor, sin
+`from`/`to`, devuelve solo las ocupaciones abiertas y las abiertas **hoy**
+(`RoomOccupationService::listForRoom`). El historial de días anteriores existía,
+pero no se pedía.
+
+- **Periodo explícito**: el plano envía siempre un rango. Por defecto **30
+  días**; el selector ofrece *Hoy / 7 días / 30 días / Todas*. «Todas» no manda
+  fechas, así que el servidor devuelve el historial completo.
+- **Filtros**: estado, origen (credencial, sensores, manual) y «solo con
+  vídeo». Los valores vacíos no viajan en la query.
+- **Filas legibles**: `status_label` del servidor, color por estado, origen,
+  rango apertura → cierre/abierta, duración, número de personas y 🎥 si hay
+  clip guardado.
+- **Detalle dentro del emergente**: participantes, cronología con los mismos
+  textos que el panel CRM y los clips **reproducibles** en línea
+  (`/api/v1/hotel-camera-clips/{id}/video`, que la sesión del plano ya puede
+  leer con `audit:read`). Los eventos anteriores al agrupado se listan aparte.
+- **Vacío honesto**: «Sin ocupaciones en 30 días» o «Sin ocupaciones que
+  coincidan con estos filtros», con un botón **Buscar en todo el historial**
+  que amplía a *Todas*. Nunca más «Sin ocupaciones registradas» cuando sí las
+  hay.
+- **Errores**: mensaje con el motivo traducido y botón **Reintentar**. Si un
+  fallo ocurre al paginar, se conserva lo que ya estaba visible.
+- **Paginación**: «Cargar más» con el `next_cursor` del servidor, añadiendo
+  filas sin rehacer las ya expandidas.
+- **Carreras**: cada carga lleva un contador; una respuesta lenta de un filtro
+  anterior no pisa a la última.
+- **Demo 320**: el ejecutor local respeta el mismo periodo y filtros, y añade
+  tres ocupaciones de ejemplo para probar «Hoy / 7 / 30 / Todas» sin red.
+
+Lógica pura en `api/public/assets/viavalentia/js/model/occupation-list.js`
+(UMD, probado con Node). DOM en
+`api/public/assets/viavalentia/js/ui/interaction.js`.
+
+Verificación:
+
+```bash
+node api/tests/Unit/occupation-list.test.js
+node api/tests/Unit/demo-room.test.js
+bash api/bin/verify-f149.sh --only=26
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.

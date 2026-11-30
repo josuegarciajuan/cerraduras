@@ -3104,3 +3104,29 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   queda en revisión por puerta abierta desde hace días; HOTEL5 (417) pasa a
   “ocupación sin confirmar” hasta que el radar vuelva a publicar.
 - **Sin migración, sin Tuya y sin pollers.**
+
+### F149.11 — Listado de ocupaciones del plano de Vía Valentia
+
+- **El fallo**: en `/viavalentia`, **👥 Ocupaciones** salía vacío casi siempre.
+  El plano pedía `/api/v1/rooms/{id}/occupations?limit=20` **sin fechas** y el
+  servidor, sin `from`/`to`, devuelve solo las abiertas y las abiertas **hoy**.
+- **Periodo**: el plano envía siempre un rango. Por defecto **30 días**;
+  selector *Hoy / 7 días / 30 días / Todas*. «Todas» no manda fechas.
+- **Filtros**: estado, origen y «solo con vídeo»; los vacíos no viajan.
+- **Filas**: `status_label`, color por estado, origen, apertura → cierre,
+  duración, participantes y 🎥 si hay clip.
+- **Detalle**: cronología con los textos del panel CRM y los clips
+  **reproducibles dentro del emergente** (`/api/v1/hotel-camera-clips/{id}/video`).
+  Los eventos previos al agrupado se listan aparte.
+- **Vacío honesto** con botón **Buscar en todo el historial**; **Reintentar**
+  ante error; **Cargar más** con el `next_cursor` del servidor.
+- **Carreras**: contador de petición; una respuesta lenta no pisa a la última.
+- **Demo 320**: ejecutor local con el mismo filtrado y tres ocupaciones de
+  ejemplo.
+- **Lógica pura**: `js/model/occupation-list.js` (UMD). DOM en
+  `js/ui/interaction.js`. La página carga el módulo antes de `main.js` con la
+  versión `20261130-f14911`.
+- **Verificación**: `occupation-list.test.js` (62), `demo-room.test.js`,
+  `interaction.test.js`, Playwright `occupations.spec.js` y fase 26 de
+  `api/bin/verify-f149.sh`. Sin migración, sin endpoints nuevos, sin Tuya y sin
+  pollers.

@@ -655,6 +655,65 @@ body { -webkit-font-smoothing: antialiased; }
 .vv-modal__body { padding: 12px 16px 18px; overflow: auto; }
 .vv-occ__head { width: 100%; display: flex; justify-content: space-between; gap: 10px; background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 7px 0; }
 
+/* ── F149.11 · listado de ocupaciones ──────────────────────────────── */
+.vv-occ-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: flex-end;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--vv-border);
+  border-radius: 12px;
+  background: rgba(90, 78, 60, 0.04);
+}
+.vv-occ-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vv-ink-soft); }
+.vv-occ-field select {
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--vv-ink);
+  background: #fdfbf7;
+  border: 1px solid var(--vv-border-strong);
+  border-radius: 8px;
+  padding: 5px 8px;
+  min-width: 132px;
+}
+.vv-occ-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--vv-ink); padding-bottom: 4px; }
+.vv-occ-summary { margin: 0 0 6px; font-size: 12px; color: var(--vv-ink-soft); font-variant-numeric: tabular-nums; }
+.vv-occ-list { max-height: 58vh; overflow: auto; }
+.vv-occ { align-items: center; }
+.vv-occ__head:focus-visible { outline: 2px solid var(--vv-navy); outline-offset: 2px; border-radius: 8px; }
+.vv-occ__dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--vv-ink-soft); }
+.vv-occ--s-occupied .vv-occ__dot { background: #1f7a4d; }
+.vv-occ--s-pending .vv-occ__dot { background: var(--vv-gold-text); }
+.vv-occ--s-attention .vv-occ__dot { background: #b3402f; }
+.vv-occ--s-closed .vv-occ__dot { background: #9a8f7d; }
+.vv-occ__status { font-weight: 600; }
+.vv-occ--s-attention .vv-occ__status { color: #8d2f21; }
+.vv-occ__when, .vv-occ__meta { color: var(--vv-ink-soft); font-variant-numeric: tabular-nums; }
+.vv-occ__meta { margin-left: auto; }
+.vv-occ__video { font-size: 13px; }
+.vv-occ__body { flex-basis: 100%; padding: 4px 0 10px; }
+.vv-occ-empty, .vv-occ-error { display: block; padding: 14px 0; }
+.vv-occ-empty .vv-btn, .vv-occ-error .vv-btn { margin-top: 8px; }
+.vv-occ-more { margin-top: 10px; }
+.vv-occ-detail__meta { margin-top: -6px; font-size: 12px; }
+.vv-occ-legacy-title { margin: 14px 0 2px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.vv-ev { align-items: flex-start; flex-wrap: wrap; }
+.vv-clips { display: flex; flex-wrap: wrap; gap: 10px; flex-basis: 100%; margin-top: 6px; }
+.vv-clip { margin: 0; width: min(240px, 100%); }
+.vv-clip video { width: 100%; border-radius: 8px; background: #12100d; display: block; }
+.vv-clip figcaption { font-size: 11px; color: var(--vv-ink-soft); margin-top: 3px; }
+.vv-clip-pending { font-size: 11px; color: var(--vv-ink-soft); font-style: italic; }
+@media (max-width: 640px) {
+  .vv-occ-filters { gap: 8px; }
+  .vv-occ-field select { min-width: 0; width: 100%; }
+  .vv-occ-field { flex: 1 1 44%; }
+  .vv-occ__meta { margin-left: 0; flex-basis: 100%; }
+}
+
 /* ── Directo de cámara (modal) ─────────────────────────────────────── */
 .vv-camera-popup {
   position: fixed;

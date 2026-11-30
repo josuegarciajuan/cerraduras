@@ -81,23 +81,30 @@ export function createDemoActions(deps) {
       return Promise.resolve(demo.events(Date.now()));
     },
 
-    occupations() {
-      return Promise.resolve(demo.occupations(Date.now()));
+    // F149.11: la demo respeta el mismo periodo y filtros que la API.
+    occupations(roomId, query) {
+      return Promise.resolve(demo.occupations(Date.now(), query));
     },
 
     occupation(id) {
-      const list = demo.occupations(Date.now()).items;
+      const list = demo.occupations(Date.now(), {}).items;
       const found = list.find((item) => String(item.id) === String(id)) || list[0] || null;
       return Promise.resolve({
         occupation: found
           ? {
             id: found.id,
             status: found.status,
+            status_label: found.status_label,
+            origin: found.origin,
+            duration_seconds: found.duration_seconds,
             events: [
-              { type: 'ENTRY', occurred_at: found.opened_at },
-              { type: 'LIGHT_ON', occurred_at: found.opened_at },
-            ],
-            participants: [{ worker_name: 'Demostración' }],
+              { type: 'CREDENTIAL_ACCEPTED', occurred_at: found.opened_at },
+              { type: 'ENTRY_CONFIRMED', occurred_at: found.opened_at },
+              { type: 'PRESENCE_CONFIRMED', occurred_at: found.opened_at },
+              found.closed_at ? { type: 'VACANCY_CONFIRMED', occurred_at: found.closed_at } : null,
+            ].filter(Boolean),
+            legacy_events: [],
+            participants: found.participants || [],
           }
           : null,
       });
