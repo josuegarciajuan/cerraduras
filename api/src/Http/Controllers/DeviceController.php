@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Domain\Devices\DeviceIntegrationStatusService;
+use App\Domain\Devices\DevicePackSwapService;
 use App\Domain\Devices\DeviceService;
 use App\Http\Request;
 use App\Http\Response;
@@ -24,11 +25,16 @@ final class DeviceController
 {
     private DeviceService $devices;
     private DeviceIntegrationStatusService $status;
+    private ?DevicePackSwapService $swap;
 
-    public function __construct(DeviceService $devices, ?DeviceIntegrationStatusService $status = null)
-    {
+    public function __construct(
+        DeviceService $devices,
+        ?DeviceIntegrationStatusService $status = null,
+        ?DevicePackSwapService $swap = null
+    ) {
         $this->devices = $devices;
         $this->status = $status ?? new DeviceIntegrationStatusService();
+        $this->swap = $swap;
     }
 
     /** @return array<string,mixed> */
@@ -151,6 +157,96 @@ final class DeviceController
         }
         $device = $this->devices->create($packId, $kind, $externalId, null, $apiClientId, $meta, $subtype, $transport);
         return Response::json(201, $this->serialize($device));
+    }
+
+    /**
+     * F187 — intercambia el ESP de dos packs con una operación real.
+     * POST /api/v1/devices/pack-swap (scope: rooms:write)
+     *
+     * Body: { "a": "<chip>", "b": "<chip>", "apply": true }
+     *
+     * Sin `apply` devuelve solo el plan (dry-run): no escribe nada.
+     */
+    public function packSwap(Request $request): Response
+    {
+        $body = JsonBody::require($request->jsonBody);
+        $a = JsonBody::string($body, 'a', 128);
+        $b = JsonBody::string($body, 'b', 128);
+        $apply = $this->wantsApply($body);
+
+        return Response::json(200, $this->swapResult(
+            fn () => $this->swapService()->swap($a, $b, $apply, $this->actorId($request), $request->remoteIp),
+            $apply
+        ));
+    }
+
+    /**
+     * F187 — cambia un ESP de pack (sin intercambio).
+     * POST /api/v1/devices/pack-move (scope: rooms:write)
+     *
+     * Body: { "chip": "<chip>", "pack_code": "HOTEL2", "apply": true }
+     *       { "chip": "<chip>", "pack_id": 978, "apply": true }
+     *       { "chip": "<chip>", "pack_id": null, "apply": true }  (sin pack)
+     */
+    public function packMove(Request $request): Response
+    {
+        $body = JsonBody::require($request->jsonBody);
+        $chip = JsonBody::string($body, 'chip', 128);
+        $apply = $this->wantsApply($body);
+
+        if (array_key_exists('pack_code', $body) && is_string($body['pack_code']) && trim($body['pack_code']) !== '') {
+            $packId = $this->packIdByCode(trim($body['pack_code']));
+        } elseif (array_key_exists('pack_id', $body)) {
+            $packId = $body['pack_id'] === null ? 0 : (int) $body['pack_id'];
+        } else {
+            throw new BadRequestException('pack_id or pack_code is required (null pack_id to unassign)');
+        }
+
+        return Response::json(200, $this->swapResult(
+            fn () => $this->swapService()->move($chip, $packId, $apply, $this->actorId($request), $request->remoteIp),
+            $apply
+        ));
+    }
+
+    /** @param array<string,mixed> $body */
+    private function wantsApply(array $body): bool
+    {
+        if (array_key_exists('apply', $body)) {
+            return (bool) $body['apply'];
+        }
+        // Sin `apply` explícito la API nunca escribe: el panel y el CLI deciden.
+        return false;
+    }
+
+    /** @param callable():array<string,mixed> $run */
+    private function swapResult(callable $run, bool $apply): array
+    {
+        $result = $run();
+        return [
+            'applied' => $apply,
+            'changed' => (bool) $result['changed'],
+            'already_swapped' => (bool) $result['already_swapped'],
+            'plan' => $result['plan'],
+        ];
+    }
+
+    private function swapService(): DevicePackSwapService
+    {
+        if ($this->swap === null) {
+            throw new \RuntimeException('DevicePackSwapService no está configurado');
+        }
+        return $this->swap;
+    }
+
+    private function actorId(Request $request): ?int
+    {
+        $client = $request->attr('api_client');
+        return is_array($client) && isset($client['id']) ? (int) $client['id'] : null;
+    }
+
+    private function packIdByCode(string $code): int
+    {
+        return $this->swapService()->packIdByCode($code);
     }
 
     /**

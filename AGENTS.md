@@ -304,7 +304,42 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F184 Listado de packs legible y con estado real** | **`PackComponentStatusTest`/`PackListUiTest`/`pack-view.test.js` + BLOCK 117** | **Implementado: fila de dos líneas sin truncar el nombre, detalle expandible, estado por componente (En línea/En espera/Degradado/Sin datos/Retirado/En banco), resumen «n/m en línea» con barra segmentada y refresco por parcheo; `component_status`/`health_summary` aditivos; sin migración, sin Tuya y sin pollers** |
 | **F185 Availability en todas las antenas y payload JSON** | **`ZigbeeMqttMessageMapperTest`** | **Implementado: `availability.enabled` en dev/dev2/prod (`active.timeout=30`, `passive.timeout=1500`); el mapper acepta `{"state":"online"}` y el texto plano, descarta el resto como `invalid_availability`; `devices.online_state`/`online_probed_at` reflejan la conectividad real; sin migración, sin Tuya y sin pollers. Hotel sin coordinador desde 2026-11-29 13:31 (Dongle-M mudo)** |
 | **F186 Pack y hueco del plano desde el cajón** | **`RoomAssignmentTest` + BLOCK 118** | **Implementado: tarjeta «Pack y posición en el plano» en el cajón de la habitación, `GET /rooms/{id}/assignables` y `PUT /rooms/{id}/{pack,slot}`; packs y huecos ocupados deshabilitados y rechazados por el servidor (`409 pack_in_use`/`slot_in_use`) dentro de la transacción con bloqueo de fila; `ApplyPackService` con modo `safe` (el `replace` histórico se conserva), `MapAssignmentService` con `expect_empty`, `PATCH /rooms/{id}` ya no roba packs; el modal antiguo deja de asignar packs; sin migración, sin Tuya y sin pollers** |
+| **F187 Intercambio real del ESP entre packs** | **`DevicePackSwapTest` + BLOCK 119** | **Implementado: `DevicePackSwapService` (`swap`/`move`, solo `RPI`), transacción con `FOR UPDATE`, un ESP por pack (`409 pack_has_multiple_esp`), etiqueta reescrita solo desde el código del pack (`retagLabel`) y auditoría `device_pack_swap`; `POST /api/v1/devices/pack-swap` y `/pack-move` con dry-run por defecto, CLI `bin/device-pack-swap.php` y `PATCH /devices` ya no deja dos ESP en un pack; el listado de packs y la tarjeta de dispositivos publican `pack_code`/`declared_pack`/`pack_mismatch` y muestran «GRABADO …» aunque el ESP esté caído; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
+
+### F187 — Intercambio real del ESP entre packs
+
+- **Motivo**: el cambio físico de los ESP de dos packs se hacía con un
+  `UPDATE devices SET pack_id` a mano: sin validación, sin auditoría y sin
+  impedir que un pack acabara con dos placas. El listado no lo reflejaba.
+- **Servicio**: `api/src/Domain/Devices/DevicePackSwapService.php`.
+  - `swap(chipA, chipB)`: intercambia los packs de dos `RPI`.
+  - `move(chip, packId)`: cambia un `RPI` de pack (`0` lo deja sin pack).
+  - Solo `RPI` (`422 only_esp_can_move`); sin pack no se intercambia
+    (`422 device_without_pack`); el mismo dispositivo o el mismo pack se
+    rechazan; el destino con otro ESP responde `409 pack_has_multiple_esp`.
+  - Todo en una transacción con `SELECT … FOR UPDATE`. La etiqueta solo se
+    reescribe si contiene el código del pack de origen
+    (`retagLabel`, público y estático, sin nombres fijos).
+  - `audit_log`: `action=device_pack_swap|device_pack_move` y
+    `device_pack_swap_reconciled` cuando la base ya tenía ese estado.
+- **API**: `POST /api/v1/devices/pack-swap` y `POST /api/v1/devices/pack-move`
+  (`rooms:write`). Sin `apply:true` solo devuelven el plan.
+- **CLI**: `php bin/device-pack-swap.php --a=<chip> --b=<chip> [--apply]`
+  (dry-run por defecto) y `--chip=… --pack=<id|código>`.
+- **Un ESP por pack en cualquier camino**: `DeviceService::update()` rechaza
+  un `PATCH` que movería un `RPI` a un pack que ya tiene otro.
+- **Listados**: `component_status` publica `pack_code`, `declared_pack` y
+  `pack_mismatch`. El listado de packs y la tarjeta de dispositivos pintan
+  «GRABADO `<pack>`» aunque el ESP esté caído; el detalle muestra «Pack» y
+  «Pack grabado · distinto del actual». La fila identifica el chip.
+- **Estado real (2026-11-30)**: los ESP de HOTEL1 y HOTEL2 ya están
+  intercambiados en la base (`8035d19fc114` en HOTEL1 y `4423d19fc114` en
+  HOTEL2). Cada placa conserva el pack grabado de fábrica, así que el aviso
+  «pack grabado distinto» es correcto hasta reflashear.
+- **Verificación**: `php tests/Unit/DevicePackSwapTest.php` y BLOCK 119 del
+  runner (dry-run, apply, idempotencia, conflictos, auditoría y listados).
+  Sin migración, sin Tuya y sin pollers.
 
 ### F100 — Actualización remota de firmware (OTA)
 

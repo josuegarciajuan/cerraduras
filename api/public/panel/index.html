@@ -951,6 +951,9 @@ function crm(){return{
     // No repetir el firmware si el dato clave ya lo compone.
     let fwv=[d.firmware_variant,d.firmware_version].filter(Boolean).join(' ');
     if(fwv&&(!cs||!cs.headline||cs.headline.indexOf(fwv)===-1))parts.push(this.esc(fwv));
+    // F187: el pack grabado en el firmware se pinta como marca propia, también
+    // cuando el ESP está caído (antes solo aparecía dentro del tooltip).
+    if(cs&&cs.pack_mismatch)parts.push(this.packDeclaredChip(cs));
     // Transporte solo si es anómalo; el chip redundante desaparece.
     let tr=(d.transport||'').toUpperCase();
     if(tr==='SIMULATED'||tr==='TUYA'||tr==='UNKNOWN')parts.push(this.transportBadge(tr));
@@ -959,13 +962,18 @@ function crm(){return{
     if(st&&st!=='operational'&&st!=='associated')parts.push(this.provBadge(d.integration_status));
     return parts.join(' · ');
   },
+  packDeclaredChip(cs){
+    let d=cs&&cs.declared_pack?cs.declared_pack:'—';
+    return'<span class="pchip" style="--pc:#e0b94e;--pcbg:rgba(224,185,78,.14)" title="El firmware declara el pack '+this.esc(d)+' pero la placa está en '+this.esc(cs.pack_code||'otro pack')+'">GRABADO '+this.esc(d)+'</span>';
+  },
   packDetailHtml(d,cs){
     let rows=[],meta=d.meta||{};
     rows.push(['Identificador',('<span class="mono">'+this.esc(d.external_id||'—')+'</span>'+(d.external_id?'<button class="copy" title="Copiar identificador completo" @click.stop="copyPackId(\''+this.esc(String(d.external_id).replace(/'/g,''))+'\', $event)">copiar</button>':''))]);
     if(cs&&cs.reason)rows.push(['Motivo',this.esc(this.packReasonText(cs))]);
     if(d.subtype)rows.push(['Variante',this.esc(this.ESP_VARIANT_NAME[d.subtype]||d.subtype)]);
     if(d.firmware_version)rows.push(['Firmware',this.esc([d.firmware_variant,d.firmware_version].filter(Boolean).join(' '))]);
-    if(meta.installation_pack)rows.push(['Pack grabado',this.esc(meta.installation_pack)]);
+    if(cs&&cs.pack_code)rows.push(['Pack',this.esc(cs.pack_code)]);
+    if(meta.installation_pack)rows.push(['Pack grabado',this.esc(meta.installation_pack)+(cs&&cs.pack_mismatch?' <b style="color:#e0b94e">distinto del actual</b>':'')]);
     if(meta.mqtt_profile)rows.push(['Perfil MQTT',this.esc(meta.mqtt_profile)]);
     if(d.antenna_name)rows.push(['Antena',this.esc(d.antenna_name)]);
     if(d.battery_pct!==null&&d.battery_pct!==undefined)rows.push(['Batería',this.esc(d.battery_pct+'%')]);
@@ -988,7 +996,7 @@ function crm(){return{
     let batt=(d.battery_pct!==null&&d.battery_pct!==undefined)?this.battHtml(d.battery_pct,true):'';
     return'<li><button type="button" class="pdev" data-pdev="'+d.id+'" aria-expanded="'+(open?'true':'false')+'" @click="togglePackDevice($event,'+d.id+')">'
       +'<span class="pdev-ic" style="--c:'+c+';--c-bg:'+bg+'">'+this.glyph(d.kind)+'</span>'
-      +'<span class="pdev-body"><span class="pdev-lb">'+name+'</span><span class="pdev-meta">'+this.packMetaLine(d)+'</span><span class="pdev-id">'+this.esc(d.external_id||'')+'</span></span>'
+      +'<span class="pdev-body"><span class="pdev-lb">'+name+'</span><span class="pdev-meta">'+this.packMetaLine(d)+'</span><span class="pdev-id">'+(d.kind==='RPI'?'chip ':'')+this.esc(d.external_id||'')+'</span></span>'
       +'<span class="pdev-state" data-pdev-state="'+d.id+'" data-sig="">'+this.stHtml(cs,true)+batt+'</span>'
       +'</button>'+this.packDetailHtml(d,cs)+'</li>';
   },
@@ -1015,6 +1023,14 @@ function crm(){return{
     let upd=d.kind==='RPI'?'<button class="icon-btn" title="Actualizar firmware" @click="updateFirmware('+d.id+')">&#8679;</button>':'';
     let acts='<div class="dv-acts">'+loc+upd+'<button class="icon-btn" title="Editar" @click="openDeviceForm('+d.id+')">'+this.pencilSvg()+'</button><button class="icon-btn icon-btn--danger" title="Eliminar" @click="deleteDevice('+d.id+')">'+this.trashSvg()+'</button></div>';
     let variant=(d.kind==='RPI'&&d.subtype)?'<span class="tchip" style="--tc:#c9a35b;--tcbg:rgba(201,163,91,.14)">'+this.esc(this.ESP_VARIANT_NAME[d.subtype]||d.subtype)+'</span>':'';
+    // F187: la tarjeta de dispositivos también avisa si el pack grabado en el
+    // firmware no es el pack en el que está la placa. Se lee de la BD, no de
+    // ninguna tabla fija.
+    let mismatchChip='';
+    if(d.kind==='RPI'&&d.pack_code&&d.meta&&d.meta.installation_pack
+       &&String(d.meta.installation_pack).toUpperCase()!==String(d.pack_code).toUpperCase()){
+      mismatchChip='<span class="tchip" style="--tc:#e0b94e;--tcbg:rgba(224,185,78,.14)" title="El firmware declara el pack '+this.esc(d.meta.installation_pack)+' pero la placa está en '+this.esc(d.pack_code)+'">GRABADO '+this.esc(d.meta.installation_pack)+'</span>';
+    }
     let espTel='';
     if(d.kind==='RPI'){
       let bits=[];
@@ -1033,7 +1049,7 @@ function crm(){return{
       let cancel=(!op.finished&&op.status==='WAITING')?' <button class="icon-btn" title="Cancelar actualización de firmware" @click="cancelFirmwareOp('+d.id+')">✕</button>':'';
       fwStatus='<span class="tchip" style="--tc:'+col+';--tcbg:rgba(108,142,224,.14)" title="Cambio solicitado: '+this.esc(op.to_variant+' '+op.to_version)+'">'+this.esc(op.status_label||op.status)+pct+'</span>'+cancel;
     }
-    return'<article class="dv-card" style="--c:'+c+';--c-bg:'+bg+';--i:'+(idx%50)+'"><div class="dv-glyph">'+this.glyph(d.kind)+'</div><div class="dv-body"><div class="dv-title">'+this.esc(d.label||this.KIND_NAME[d.kind]||d.kind)+this.kindChip(d.kind)+variant+this.transportBadge(d.transport)+fwStatus+'</div><div class="dv-id mono">id '+d.id+' · ext '+this.esc(d.external_id||'—')+'</div><div class="dv-specs">'+this.provBadge(d.integration_status)+espTel+this.specChips(d.kind,d.meta)+'</div></div><div class="dv-side">'+batt+acts+'</div></article>';
+    return'<article class="dv-card" style="--c:'+c+';--c-bg:'+bg+';--i:'+(idx%50)+'"><div class="dv-glyph">'+this.glyph(d.kind)+'</div><div class="dv-body"><div class="dv-title">'+this.esc(d.label||this.KIND_NAME[d.kind]||d.kind)+this.kindChip(d.kind)+variant+this.transportBadge(d.transport)+mismatchChip+fwStatus+'</div><div class="dv-id mono">id '+d.id+' · ext '+this.esc(d.external_id||'—')+'</div><div class="dv-specs">'+this.provBadge(d.integration_status)+espTel+this.specChips(d.kind,d.meta)+'</div></div><div class="dv-side">'+batt+acts+'</div></article>';
   },
   deriveDevices(){
     let out=[];
@@ -1264,7 +1280,8 @@ function crm(){return{
       invalid_transport:'El origen o transporte seleccionado no es válido.',
       invalid_external_id:'El ID externo no es válido.',
       subtype_invalid:'La variante del ESP no es válida.',
-      device_not_rpi:'Solo los ESP pueden cambiar de variante.'
+      device_not_rpi:'Solo los ESP pueden cambiar de variante.',
+      pack_has_multiple_esp:'Ese pack ya tiene otro ESP. Cada pack admite un único ESP; intercámbialos con la operación de cambio de pack.'
     };
     return m[e&&e.code]||(e&&e.message)||'No se pudo guardar el dispositivo';
   },

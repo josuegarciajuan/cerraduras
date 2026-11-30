@@ -13234,6 +13234,166 @@ print('%s|%s' % (free[1]['floor'], free[1]['slot_key']) if len(free)>1 else '')
 fi
 
 # =============================================================================
+# BLOCK 119 — F187: mover e intercambiar el ESP entre packs (operación real)
+# Trazabilidad: F187 (swap atómico, un ESP por pack, auditoría, listados)
+# =============================================================================
+block "BLOCK 119 — F187: intercambio de ESP entre packs"
+
+F187_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/DevicePackSwapTest.php 2>&1)
+if printf '%s' "$F187_UNIT" | grep -q ', 0 failed'; then
+    pass "F187: reglas del servicio y listados (DevicePackSwapTest)"
+else
+    fail "F187: falla DevicePackSwapTest" "$(printf '%s' "$F187_UNIT" | tail -4)"
+fi
+
+F187_ADM=$(get_key ADMIN-CLI)
+if [ -z "$F187_ADM" ]; then
+    skip "F187: HTTP intercambio de ESP" "ADMIN-CLI no disponible"
+else
+    F187_TS=$(date +%s)
+    F187_PA_CODE="TEST-F187-A-$F187_TS"
+    F187_PB_CODE="TEST-F187-B-$F187_TS"
+    F187_EA="f187a${F187_TS: -6}"
+    F187_EB="f187b${F187_TS: -6}"
+    F187_EL="f187l${F187_TS: -6}"
+
+    # limpieza de una corrida anterior interrumpida
+    $MYSQL -N -B -e "DELETE FROM devices WHERE external_id IN ('$F187_EA','$F187_EB','$F187_EL')" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM device_packs WHERE code LIKE 'TEST-F187-%'" >/dev/null 2>&1 || true
+
+    $MYSQL -N -B -e "INSERT INTO device_packs (code,name) VALUES ('$F187_PA_CODE','F187 Pack A'),('$F187_PB_CODE','F187 Pack B')" >/dev/null 2>&1 || true
+    F187_PA=$($MYSQL -N -B -e "SELECT id FROM device_packs WHERE code='$F187_PA_CODE'" 2>/dev/null | head -1)
+    F187_PB=$($MYSQL -N -B -e "SELECT id FROM device_packs WHERE code='$F187_PB_CODE'" 2>/dev/null | head -1)
+
+    if [ -z "$F187_PA" ] || [ -z "$F187_PB" ]; then
+        skip "F187: HTTP intercambio de ESP" "no se pudieron crear los packs de prueba"
+    else
+        # Dos ESP, cada uno en un pack, con la etiqueta y el pack grabado
+        # cruzados a propósito (el caso real del hotel).
+        $MYSQL -N -B -e "INSERT INTO devices (pack_id,kind,transport,external_id,label,meta_json) VALUES
+            ($F187_PA,'RPI','LOCAL','$F187_EA','Lector QR R35D-B · $F187_PA_CODE','{\"installation_pack\":\"$F187_PB_CODE\"}'),
+            ($F187_PB,'RPI','LOCAL','$F187_EB','Lector QR R35D-B · $F187_PB_CODE','{\"installation_pack\":\"$F187_PA_CODE\"}'),
+            ($F187_PA,'LOCK','LOCAL','$F187_EL','Cerradura · $F187_PA_CODE',NULL)" >/dev/null 2>&1 || true
+        F187_DA=$($MYSQL -N -B -e "SELECT id FROM devices WHERE external_id='$F187_EA'" 2>/dev/null | head -1)
+        F187_DB=$($MYSQL -N -B -e "SELECT id FROM devices WHERE external_id='$F187_EB'" 2>/dev/null | head -1)
+
+        if [ -z "$F187_DA" ] || [ -z "$F187_DB" ]; then
+            skip "F187: HTTP intercambio de ESP" "no se pudieron crear los dispositivos de prueba"
+        else
+            f187_call() {
+                local out
+                out=$(curl -s -o "$TMP_BODY" -w "%{http_code}" --max-time 10 \
+                    -X "$1" -H "X-API-Key: $F187_ADM" -H "Content-Type: application/json" \
+                    -d "$3" "$API_BASE$2" 2>/dev/null || echo "000")
+                printf '%s|%s' "$out" "$(cat "$TMP_BODY" 2>/dev/null)"
+            }
+
+            # ── 1. dry-run: calcula el plan y NO escribe ────────────────
+            F187_R=$(f187_call POST /api/v1/devices/pack-swap "{\"a\":\"$F187_EA\",\"b\":\"$F187_EB\"}")
+            F187_PACK_A=$($MYSQL -N -B -e "SELECT pack_id FROM devices WHERE id=$F187_DA" 2>/dev/null | head -1)
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^200' \
+               && printf '%s' "$F187_R" | grep -q '"changed":true' \
+               && [ "$F187_PACK_A" = "$F187_PA" ]; then
+                pass "F187: sin apply solo devuelve el plan (no escribe)"
+            else
+                fail "F187: el dry-run no escribe o no calcula" "$(printf '%s' "$F187_R" | head -c 300) pack=$F187_PACK_A"
+            fi
+
+            # ── 2. apply: intercambia pack y etiqueta ───────────────────
+            F187_R=$(f187_call POST /api/v1/devices/pack-swap "{\"a\":\"$F187_EA\",\"b\":\"$F187_EB\",\"apply\":true}")
+            F187_ROW=$($MYSQL -N -B -e "SELECT CONCAT(pack_id,'|',label) FROM devices WHERE id=$F187_DA" 2>/dev/null | head -1)
+            F187_ROW_B=$($MYSQL -N -B -e "SELECT CONCAT(pack_id,'|',label) FROM devices WHERE id=$F187_DB" 2>/dev/null | head -1)
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^200' \
+               && printf '%s' "$F187_R" | grep -q '"changed":true' \
+               && [ "$F187_ROW" = "$F187_PB|Lector QR R35D-B · $F187_PB_CODE" ] \
+               && [ "$F187_ROW_B" = "$F187_PA|Lector QR R35D-B · $F187_PA_CODE" ]; then
+                pass "F187: el intercambio cambia pack y etiqueta de los dos ESP"
+            else
+                fail "F187: el intercambio no se aplicó" "$(printf '%s' "$F187_R" | head -c 300) A=$F187_ROW B=$F187_ROW_B"
+            fi
+
+            # ── 3. auditoría real del cambio ────────────────────────────
+            F187_AUD=$($MYSQL -N -B -e "SELECT COUNT(*) FROM audit_log WHERE entity='device' AND action='device_pack_swap' AND entity_id='$F187_DA'" 2>/dev/null | head -1)
+            if [ "${F187_AUD:-0}" -ge 1 ]; then
+                pass "F187: el intercambio deja auditoría en audit_log"
+            else
+                fail "F187: no hay auditoría del intercambio" "filas=$F187_AUD"
+            fi
+
+            # ── 4. repetir es idempotente ───────────────────────────────
+            F187_R=$(f187_call POST /api/v1/devices/pack-swap "{\"a\":\"$F187_EA\",\"b\":\"$F187_EB\",\"apply\":true}")
+            F187_ROW=$($MYSQL -N -B -e "SELECT pack_id FROM devices WHERE id=$F187_DA" 2>/dev/null | head -1)
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^200' \
+               && printf '%s' "$F187_R" | grep -q '"changed":false' \
+               && printf '%s' "$F187_R" | grep -q '"already_swapped":true' \
+               && [ "$F187_ROW" = "$F187_PB" ]; then
+                pass "F187: repetir el intercambio no vuelve a mover nada"
+            else
+                fail "F187: repetir la operación no es idempotente" "$(printf '%s' "$F187_R" | head -c 300)"
+            fi
+
+            # ── 5. dos ESP en el mismo pack → 409 ───────────────────────
+            F187_R=$(f187_call POST /api/v1/devices/pack-move "{\"chip\":\"$F187_EA\",\"pack_id\":$F187_PA,\"apply\":true}")
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^409' && printf '%s' "$F187_R" | grep -q 'pack_has_multiple_esp'; then
+                pass "F187: mover un ESP a un pack con otro ESP → 409"
+            else
+                fail "F187: el pack admitiría dos ESP" "$(printf '%s' "$F187_R" | head -c 300)"
+            fi
+
+            # ── 6. el PATCH genérico tampoco deja dos ESP ───────────────
+            F187_R=$(f187_call PATCH "/api/v1/devices/$F187_DA" "{\"pack_id\":$F187_PA}")
+            F187_ROW=$($MYSQL -N -B -e "SELECT pack_id FROM devices WHERE id=$F187_DA" 2>/dev/null | head -1)
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^409' \
+               && printf '%s' "$F187_R" | grep -q 'pack_has_multiple_esp' \
+               && [ "$F187_ROW" = "$F187_PB" ]; then
+                pass "F187: PATCH /devices no deja dos ESP en un pack"
+            else
+                fail "F187: PATCH sigue duplicando ESP" "$(printf '%s' "$F187_R" | head -c 300) pack=$F187_ROW"
+            fi
+
+            # ── 7. solo el ESP se mueve ─────────────────────────────────
+            F187_R=$(f187_call POST /api/v1/devices/pack-move "{\"chip\":\"$F187_EL\",\"pack_id\":$F187_PB,\"apply\":true}")
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^422' && printf '%s' "$F187_R" | grep -q 'only_esp_can_move'; then
+                pass "F187: una cerradura no se mueve de pack → 422"
+            else
+                fail "F187: se puede mover un dispositivo que no es ESP" "$(printf '%s' "$F187_R" | head -c 300)"
+            fi
+
+            # ── 8. los listados publican pack grabado y la diferencia ───
+            F187_PACKS=$(curl -s --max-time 10 -H "X-API-Key: $F187_ADM" "$API_BASE/api/v1/device-packs" 2>/dev/null || true)
+            if printf '%s' "$F187_PACKS" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+found = 0
+for p in (d.get('items') or []):
+    if p.get('code') not in ('$F187_PA_CODE', '$F187_PB_CODE'):
+        continue
+    for dev in (p.get('devices') or []):
+        if str(dev.get('external_id')) not in ('$F187_EA', '$F187_EB'):
+            continue
+        cs = dev.get('component_status') or {}
+        assert cs.get('pack_code') == p.get('code'), 'pack_code incoherente'
+        assert 'declared_pack' in cs, 'falta declared_pack'
+        # Etiqueta y pack grabado están cruzados: el aviso debe ser visible.
+        assert cs.get('pack_mismatch') is True, 'no marca el pack grabado distinto'
+        assert 'pack grabado' in (cs.get('detail') or ''), 'el detalle no explica el pack grabado'
+        found += 1
+assert found == 2, 'no se encontraron los dos ESP de prueba (%d)' % found
+" 2>/dev/null; then
+                pass "F187: los listados muestran pack, chip y pack grabado distinto"
+            else
+                fail "F187: el listado no refleja el pack grabado" "$(printf '%s' "$F187_PACKS" | head -c 300)"
+            fi
+
+            # ── limpieza ────────────────────────────────────────────────
+            $MYSQL -N -B -e "DELETE FROM devices WHERE external_id IN ('$F187_EA','$F187_EB','$F187_EL')" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "DELETE FROM device_packs WHERE id IN ($F187_PA,$F187_PB)" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "DELETE FROM audit_log WHERE entity='device' AND action LIKE 'device_pack_%' AND payload_json LIKE '%$F187_EA%'" >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""
