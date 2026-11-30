@@ -120,7 +120,26 @@ final class RoomService
             $updates['notes'] = $fields['notes'] === null ? null : (string) $fields['notes'];
         }
         if (array_key_exists('pack_id', $fields)) {
-            $updates['pack_id'] = $fields['pack_id'];
+            $packId = ($fields['pack_id'] === null || $fields['pack_id'] === '')
+                ? null
+                : (int) $fields['pack_id'];
+            // F186: un pack no puede estar en dos habitaciones. Antes este
+            // PATCH lo "robaba" en silencio a la otra sala.
+            if ($packId !== null) {
+                $holder = $this->rooms->findByPackId($packId);
+                if ($holder !== null && $holder->id !== $room->id) {
+                    throw new ConflictException(
+                        'pack_in_use',
+                        'Ese pack ya está asignado a otra habitación',
+                        [
+                            'pack_id' => $packId,
+                            'room_code' => $holder->code,
+                            'rooms' => [['room_id' => $holder->id, 'room_code' => $holder->code]],
+                        ]
+                    );
+                }
+            }
+            $updates['pack_id'] = $packId;
         }
         if (array_key_exists('floor', $fields)) {
             $updates['floor'] = $this->normalizeFloor($fields['floor']);

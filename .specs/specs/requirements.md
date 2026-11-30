@@ -15847,3 +15847,31 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   re-renderizar la tarjeta y sin perder el detalle desplegado ni el foco.
 - **RF-744.** Sin migración, sin Tuya, sin MQTT desde la API y sin pollers de
   sistema nuevos.
+
+## Fase F186 — Pack y hueco del plano desde el cajón de la habitación (RF-745…RF-756)
+
+- **RF-745.** El cajón de detalle de una habitación (`/panel → Habitaciones → Ver`)
+  ofrece una tarjeta «Pack y posición en el plano» con el pack actual y la
+  posición actual.
+- **RF-746.** El selector de pack incluye los libres y el suyo, y muestra los
+  ocupados por otra sala deshabilitados con el código de esa sala.
+- **RF-747.** El selector de posición incluye los huecos de habitación de la
+  plantilla, agrupados por planta, y deshabilita el que ocupa otra sala.
+- **RF-748.** Asignar un pack que ya pertenece a otra habitación responde
+  `409 pack_in_use`; el pack nunca se quita en silencio a la otra sala.
+- **RF-749.** `PATCH /api/v1/rooms/{id}` con un `pack_id` de otra sala también
+  responde `409 pack_in_use`.
+- **RF-750.** Colocar una habitación en un hueco ocupado responde
+  `409 slot_in_use`; el hueco conserva a su inquilino.
+- **RF-751.** Mover una habitación de hueco libera el anterior y ocupa el nuevo
+  en una sola operación atómica.
+- **RF-752.** Dejar la habitación sin posición libera su hueco; quitar el pack
+  no borra la posición, y mover la posición no cambia el pack.
+- **RF-753.** Las comprobaciones de «en uso» se hacen dentro de la transacción
+  que escribe (bloqueo de fila), de modo que dos cambios simultáneos no pueden
+  dejar un pack o un hueco en dos habitaciones.
+- **RF-754.** Quitar el pack pide confirmación y explica que la sala se libera
+  si estaba reservada u ocupada.
+- **RF-755.** El modal «Editar sala» deja de asignar packs; el pack y la
+  posición se gestionan solo desde el cajón, con estas reglas.
+- **RF-756.** Sin migración, sin Tuya y sin pollers nuevos.

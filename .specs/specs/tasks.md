@@ -12784,3 +12784,18 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   `prefers-reduced-motion`.
 - **TSK-F184-07.** Tests `PackComponentStatusTest`, `PackListUiTest`,
   `pack-view.test.js` y BLOCK 117 del runner.
+
+## Fase F186 — Pack y hueco del plano desde el cajón
+
+- **TSK-F186-01.** `RoomAssignmentService` (`options`, `assignPack`,
+  `assignSlot`) con layout aislado y `expect_empty`.
+- **TSK-F186-02.** `ApplyPackService` modo `safe` (`409 pack_in_use`) y
+  `RoomService::update()` sin robo por `PATCH`.
+- **TSK-F186-03.** `RoomAssignmentController` y rutas
+  `assignables`/`pack`/`slot` con scopes `rooms:read`, `rooms:write` y
+  `map:write`.
+- **TSK-F186-04.** Tarjeta «Pack y posición en el plano» en el cajón, opciones
+  ocupadas deshabilitadas, confirmaciones y traducción de conflictos.
+- **TSK-F186-05.** Eliminar la asignación de pack del modal de sala antiguo.
+- **TSK-F186-06.** Tests `RoomAssignmentTest` y BLOCK 118 del runner (pack y
+  hueco de otra sala → 409, libre → 200, liberar → 200).

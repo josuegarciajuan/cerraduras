@@ -13051,6 +13051,189 @@ else
 fi
 
 # =============================================================================
+# BLOCK 118 — F186: pack y hueco del plano desde el cajón, sin robar
+# Trazabilidad: F186 (pack_in_use, slot_in_use, assignables, panel)
+# =============================================================================
+block "BLOCK 118 — F186: asignación segura de pack y hueco"
+
+F186_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/RoomAssignmentTest.php 2>&1)
+if printf '%s' "$F186_UNIT" | grep -q ', 0 failed'; then
+    pass "F186: contrato del cajón (RoomAssignmentTest)"
+else
+    fail "F186: falla RoomAssignmentTest" "$(printf '%s' "$F186_UNIT" | tail -3)"
+fi
+
+F186_ADM=$(get_key ADMIN-CLI)
+if [ -z "$F186_ADM" ]; then
+    skip "F186: HTTP pack/hueco" "ADMIN-CLI no disponible"
+else
+    F186_TS=$(date +%s)
+    F186_LAYOUT="f185-test-$F186_TS"
+    F186_PA_CODE="TEST-F186-PA-$F186_TS"
+    F186_PB_CODE="TEST-F186-PB-$F186_TS"
+    F186_RA_CODE="TEST-F186-A-$F186_TS"
+    F186_RB_CODE="TEST-F186-B-$F186_TS"
+
+    # limpieza de una corrida anterior interrumpida
+    $MYSQL -N -B -e "DELETE a FROM map_slot_assignments a JOIN rooms r ON r.id=a.room_id WHERE r.code LIKE 'TEST-F186-%'" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM map_layouts WHERE code LIKE 'f185-test-%'" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM rooms WHERE code LIKE 'TEST-F186-%'" >/dev/null 2>&1 || true
+    $MYSQL -N -B -e "DELETE FROM device_packs WHERE code LIKE 'TEST-F186-%'" >/dev/null 2>&1 || true
+
+    F186_RT=$($MYSQL -N -B -e "SELECT id FROM room_types WHERE code='STANDARD' LIMIT 1" 2>/dev/null | head -1)
+    [ -z "$F186_RT" ] && F186_RT=$($MYSQL -N -B -e "SELECT id FROM room_types ORDER BY id LIMIT 1" 2>/dev/null | head -1)
+
+    $MYSQL -N -B -e "INSERT INTO device_packs (code,name) VALUES ('$F186_PA_CODE','F186 Pack A'),('$F186_PB_CODE','F186 Pack B')" >/dev/null 2>&1 || true
+    F186_PA=$($MYSQL -N -B -e "SELECT id FROM device_packs WHERE code='$F186_PA_CODE'" 2>/dev/null | head -1)
+    F186_PB=$($MYSQL -N -B -e "SELECT id FROM device_packs WHERE code='$F186_PB_CODE'" 2>/dev/null | head -1)
+
+    if [ -z "$F186_RT" ] || [ -z "$F186_PA" ] || [ -z "$F186_PB" ]; then
+        skip "F186: HTTP pack/hueco" "no se pudo preparar tipo/packs de prueba"
+    else
+        $MYSQL -N -B -e "INSERT INTO rooms (code,room_type_id,status,pack_id,floor) VALUES ('$F186_RA_CODE',$F186_RT,'FREE',$F186_PA,9),('$F186_RB_CODE',$F186_RT,'FREE',NULL,9)" >/dev/null 2>&1 || true
+        F186_RA=$($MYSQL -N -B -e "SELECT id FROM rooms WHERE code='$F186_RA_CODE'" 2>/dev/null | head -1)
+        F186_RB=$($MYSQL -N -B -e "SELECT id FROM rooms WHERE code='$F186_RB_CODE'" 2>/dev/null | head -1)
+        # layout aislado: no toca el plano de producción
+        $MYSQL -N -B -e "INSERT INTO map_layouts (code,name,template_file,template_version,template_sha256,revision) VALUES ('$F186_LAYOUT','F186 test','viavalentia.v1.json',1,'$(printf '0%.0s' $(seq 1 64))',1)" >/dev/null 2>&1 || true
+
+        if [ -z "$F186_RA" ] || [ -z "$F186_RB" ]; then
+            skip "F186: HTTP pack/hueco" "no se pudieron crear las salas de prueba"
+        else
+            # ── 1. assignables expone libre/ocupado ─────────────────────
+            F186_OPTS=$(curl -s --max-time 10 -H "X-API-Key: $F186_ADM" \
+                "$API_BASE/api/v1/rooms/$F186_RA/assignables?layout=$F186_LAYOUT" 2>/dev/null || true)
+            if printf '%s' "$F186_OPTS" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+packs={str(p['id']):p for p in d.get('packs',[])}
+assert packs['$F186_PA']['current'] is True, 'PA debe ser el actual'
+assert packs['$F186_PA']['free'] is True, 'PA debe ser libre (es suyo)'
+assert packs['$F186_PB']['free'] is True, 'PB debe estar libre'
+assert int(d['room']['pack_id']) == int('$F186_PA'), 'room.pack_id'
+assert d['layout']['code'] == '$F186_LAYOUT', 'layout'
+" 2>/dev/null; then
+                pass "F186: assignables marca el pack actual y los libres"
+            else
+                fail "F186: assignables no describe packs" "$(printf '%s' "$F186_OPTS" | head -c 300)"
+            fi
+
+            # helper: método + ruta + body → "HTTPCODE|BODY"
+            f185_call() {
+                local out
+                out=$(curl -s -o "$TMP_BODY" -w "%{http_code}" --max-time 10 \
+                    -X "$1" -H "X-API-Key: $F186_ADM" -H "Content-Type: application/json" \
+                    -d "$3" "$API_BASE$2" 2>/dev/null || echo "000")
+                printf '%s|%s' "$out" "$(cat "$TMP_BODY" 2>/dev/null)"
+            }
+
+            # ── 2. no se puede coger un pack de otra sala ───────────────
+            F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RB/pack" "{\"pack_id\":$F186_PA,\"layout\":\"$F186_LAYOUT\"}")
+            if printf '%s' "$F186_R" | head -c 3 | grep -q '^409' && printf '%s' "$F186_R" | grep -q 'pack_in_use'; then
+                pass "F186: PUT pack ocupado → 409 pack_in_use"
+            else
+                fail "F186: PUT pack ocupado no se rechaza" "$(printf '%s' "$F186_R" | head -c 300)"
+            fi
+
+            # ── 3. PATCH /rooms tampoco lo roba ─────────────────────────
+            F186_R=$(f185_call PATCH "/api/v1/rooms/$F186_RB" "{\"pack_id\":$F186_PA}")
+            if printf '%s' "$F186_R" | head -c 3 | grep -q '^409' && printf '%s' "$F186_R" | grep -q 'pack_in_use'; then
+                pass "F186: PATCH pack_id ocupado → 409 pack_in_use"
+            else
+                fail "F186: PATCH pack_id sigue robando el pack" "$(printf '%s' "$F186_R" | head -c 300)"
+            fi
+
+            F186_HOLD=$($MYSQL -N -B -e "SELECT pack_id FROM rooms WHERE id=$F186_RA" 2>/dev/null | head -1)
+            if [ "$F186_HOLD" = "$F186_PA" ]; then
+                pass "F186: el pack sigue en su sala original"
+            else
+                fail "F186: el pack se movió de sala" "pack_id=$F186_HOLD esperado=$F186_PA"
+            fi
+
+            # ── 4. un pack libre sí se asigna ───────────────────────────
+            F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RB/pack" "{\"pack_id\":$F186_PB,\"layout\":\"$F186_LAYOUT\"}")
+            if printf '%s' "$F186_R" | head -c 3 | grep -q '^200'; then
+                pass "F186: PUT pack libre → 200"
+            else
+                fail "F186: PUT pack libre falla" "$(printf '%s' "$F186_R" | head -c 300)"
+            fi
+
+            # ── 5. quitar el pack ───────────────────────────────────────
+            F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RB/pack" "{\"pack_id\":null,\"layout\":\"$F186_LAYOUT\"}")
+            F186_NULL=$($MYSQL -N -B -e "SELECT IFNULL(pack_id,'NULL') FROM rooms WHERE id=$F186_RB" 2>/dev/null | head -1)
+            if printf '%s' "$F186_R" | head -c 3 | grep -q '^200' && [ "$F186_NULL" = "NULL" ]; then
+                pass "F186: quitar pack → 200 y sala sin pack"
+            else
+                fail "F186: quitar pack no funciona" "$(printf '%s' "$F186_R" | head -c 300) pack=$F186_NULL"
+            fi
+
+            # ── 6. huecos: dos libres para probar ───────────────────────
+            F186_SLOTS=$(curl -s --max-time 10 -H "X-API-Key: $F186_ADM" \
+                "$API_BASE/api/v1/rooms/$F186_RA/assignables?layout=$F186_LAYOUT" 2>/dev/null || true)
+            F186_TWO=$(printf '%s' "$F186_SLOTS" | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+free=[s for s in d.get('slots',[]) if s.get('free') and not s.get('current')]
+print('%s|%s' % (free[0]['floor'], free[0]['slot_key']) if len(free)>1 else '')
+print('%s|%s' % (free[1]['floor'], free[1]['slot_key']) if len(free)>1 else '')
+" 2>/dev/null || true)
+            F186_S1=$(printf '%s\n' "$F186_TWO" | sed -n '1p')
+            F186_S2=$(printf '%s\n' "$F186_TWO" | sed -n '2p')
+
+            if [ -z "$F186_S1" ] || [ -z "$F186_S2" ]; then
+                skip "F186: hueco" "la plantilla no tiene dos huecos libres"
+            else
+                F186_F1=${F186_S1%%|*}; F186_K1=${F186_S1#*|}
+                F186_F2=${F186_S2%%|*}; F186_K2=${F186_S2#*|}
+
+                F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RA/slot" "{\"floor\":$F186_F1,\"slot_key\":\"$F186_K1\",\"layout\":\"$F186_LAYOUT\"}")
+                if printf '%s' "$F186_R" | head -c 3 | grep -q '^200'; then
+                    pass "F186: colocar la sala en un hueco libre → 200"
+                else
+                    fail "F186: no coloca la sala en el hueco" "$(printf '%s' "$F186_R" | head -c 300)"
+                fi
+
+                F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RB/slot" "{\"floor\":$F186_F1,\"slot_key\":\"$F186_K1\",\"layout\":\"$F186_LAYOUT\"}")
+                if printf '%s' "$F186_R" | head -c 3 | grep -q '^409' && printf '%s' "$F186_R" | grep -q 'slot_in_use'; then
+                    pass "F186: hueco ocupado → 409 slot_in_use"
+                else
+                    fail "F186: el hueco ocupado se puede usurpar" "$(printf '%s' "$F186_R" | head -c 300)"
+                fi
+
+                F186_OCC=$($MYSQL -N -B -e "SELECT room_id FROM map_slot_assignments WHERE layout_id=(SELECT id FROM map_layouts WHERE code='$F186_LAYOUT') AND floor=$F186_F1 AND slot_key='$F186_K1'" 2>/dev/null | head -1)
+                if [ "$F186_OCC" = "$F186_RA" ]; then
+                    pass "F186: el hueco sigue siendo de la sala original"
+                else
+                    fail "F186: el hueco cambió de dueño" "room_id=$F186_OCC esperado=$F186_RA"
+                fi
+
+                F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RB/slot" "{\"floor\":$F186_F2,\"slot_key\":\"$F186_K2\",\"layout\":\"$F186_LAYOUT\"}")
+                if printf '%s' "$F186_R" | head -c 3 | grep -q '^200'; then
+                    pass "F186: segundo hueco libre → 200"
+                else
+                    fail "F186: no coloca la segunda sala" "$(printf '%s' "$F186_R" | head -c 300)"
+                fi
+
+                F186_R=$(f185_call PUT "/api/v1/rooms/$F186_RA/slot" "{\"floor\":null,\"slot_key\":null,\"layout\":\"$F186_LAYOUT\"}")
+                F186_LEFT=$($MYSQL -N -B -e "SELECT COUNT(*) FROM map_slot_assignments WHERE layout_id=(SELECT id FROM map_layouts WHERE code='$F186_LAYOUT') AND room_id=$F186_RA" 2>/dev/null | head -1)
+                if printf '%s' "$F186_R" | head -c 3 | grep -q '^200' && [ "$F186_LEFT" = "0" ]; then
+                    pass "F186: dejar la sala sin posición → 200 y hueco libre"
+                else
+                    fail "F186: no libera el hueco de la sala" "$(printf '%s' "$F186_R" | head -c 300) filas=$F186_LEFT"
+                fi
+            fi
+
+            # ── limpieza ────────────────────────────────────────────────
+            $MYSQL -N -B -e "DELETE a FROM map_slot_assignments a JOIN map_layouts l ON l.id=a.layout_id WHERE l.code='$F186_LAYOUT'" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "DELETE FROM map_assignment_history WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='$F186_LAYOUT')" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "DELETE FROM map_layouts WHERE code='$F186_LAYOUT'" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "UPDATE rooms SET pack_id=NULL WHERE id IN ($F186_RA,$F186_RB)" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "DELETE FROM rooms WHERE id IN ($F186_RA,$F186_RB)" >/dev/null 2>&1 || true
+            $MYSQL -N -B -e "DELETE FROM device_packs WHERE id IN ($F186_PA,$F186_PB)" >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

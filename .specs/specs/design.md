@@ -29031,3 +29031,32 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
 - **Accesibilidad.** La fila es un `<button aria-expanded>` con foco visible y
   44 px mínimos; `aria-hidden` en el glifo; `title` con motivo y edad.
 - **Sin migración, sin Tuya, sin MQTT desde la API y sin pollers de sistema.**
+
+## F186 — Pack y hueco del plano desde el cajón de la habitación
+
+- **Servicio único.** `App\Domain\Rooms\RoomAssignmentService` (creado con
+  `RoomAssignmentService::make($pdo)`) concentra `options()`, `assignPack()` y
+  `assignSlot()`. `options()` devuelve packs y huecos con `free`, `current` y
+  `used_by_room`, además de la `revision` del layout; el cliente solo pinta.
+- **Pack.** Se reutiliza `ApplyPackService` con un modo nuevo `safe`: dentro de
+  la transacción se bloquean las filas `rooms` que tienen ese pack
+  (`SELECT … FOR UPDATE`) y, si hay otra sala, se responde `409 pack_in_use` con
+  su código. El modo `replace` se conserva para los flujos históricos
+  (`/apply-pack`, registro de dispositivos) y sigue cubierto por BLOCK 21.
+  `RoomService::update()` valida también `pack_id` contra `findByPackId()`.
+- **Hueco.** `MapAssignmentService::apply()` acepta `revision = null` (no se
+  compara con el cliente, pero se bloquea el layout con `FOR UPDATE`) y un flag
+  `expect_empty` por cambio: si el hueco destino ya tiene otra sala, responde
+  `409 slot_in_use`. El layout y la plantilla se resuelven por código
+  (`layout` opcional; por defecto `viavalentia`), así el cajón no depende del
+  editor 3D. Mover la sala emite dos cambios en la misma transacción: liberar
+  el hueco anterior y ocupar el nuevo.
+- **Cámaras.** Pertenecen al hueco (F152): mover la habitación no mueve
+  cámaras; la UI lo advierte.
+- **Panel.** `openRoomDrawer` carga `/api/v1/rooms/{id}/assignables`, pinta la
+  tarjeta con dos selectores y guarda con `PUT …/pack` y `PUT …/slot`. Los
+  cambios piden confirmación, traducen `pack_in_use`, `slot_in_use` y
+  `revision_conflict`, y al terminar recargan el cajón (los dispositivos y las
+  cámaras pueden cambiar). El modal antiguo pierde el selector de pack y ya no
+  llama a `apply-pack`.
+- **Sin migración, sin Tuya y sin pollers.**

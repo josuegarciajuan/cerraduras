@@ -18644,3 +18644,37 @@ Cada dispositivo añade `component_status` (nunca sustituye a
 - `health_summary.total` excluye los dispositivos con `meta.staging`.
 - El orden de `devices` y el resto de campos no cambian; el contrato es
   aditivo y compatible con clientes antiguos.
+
+## F186 — Pack y hueco desde el cajón
+
+```
+GET  /api/v1/rooms/{id}/assignables?layout=viavalentia     (rooms:read)
+PUT  /api/v1/rooms/{id}/pack    {"pack_id": 12|null, "layout": "viavalentia"}   (rooms:write)
+PUT  /api/v1/rooms/{id}/slot    {"floor": 3, "slot_key": "H05"|null, "layout": "viavalentia"}   (map:write)
+```
+
+`assignables` (respuesta, y también cuerpo de los dos `PUT` tras el éxito):
+
+```json
+{
+  "ok": true,
+  "room": {"id": 205, "code": "205", "pack_id": 12, "pack": {"id": 12, "code": "PACK_A", "name": "…"}},
+  "packs": [{"id": 12, "code": "PACK_A", "name": "…", "free": true, "current": true, "used_by_room": null},
+            {"id": 13, "code": "PACK_B", "name": "…", "free": false, "current": false,
+             "used_by_room": {"id": 201, "code": "201"}}],
+  "layout": {"code": "viavalentia", "revision": 41},
+  "slots": [{"floor": 2, "slot_key": "H20", "slot_code": 201, "label": "201",
+             "free": true, "current": false, "used_by_room": null}],
+  "slot": {"floor": 2, "slot_key": "H20", "slot_code": 205, "label": "205", "free": true, "current": true, "used_by_room": null},
+  "server_ts": "…"
+}
+```
+
+- Errores: `409 pack_in_use` (`details.room_code`, `details.rooms`),
+  `409 slot_in_use` (`details.room_code`), `409 revision_conflict` (sin
+  `revision` explícita no se envía), `422 unknown_slot`, `404 layout_not_found`,
+  `404 room_not_found`.
+- `pack_id: null` quita el pack (libera la sala si estaba reservada u ocupada).
+  `floor: null` + `slot_key: null` deja la sala sin posición.
+- Los cuerpos son aditivos: los campos nuevos no cambian las respuestas previas
+  de `/rooms/{id}` ni de `/map/layouts/{code}`.
