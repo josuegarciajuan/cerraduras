@@ -1068,7 +1068,7 @@ function crm(){return{
         let devs=p.devices||[];
         let list=devs.length?'<ul class="pack-devs">'+devs.map(d=>this.packDevRow(d)).join('')+'</ul>':'<div class="pdev pdev--empty">Ningún dispositivo en este pack · <button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Añadir</button></div>';
         let up=window.PanelFormat?window.PanelFormat.dateTime(p.updated_at):(p.updated_at||'—');
-        let antennaLine='<div class="pack-antenna"><span title="Antena Zigbee asignada"><b style="font-weight:500">Antena:</b> '+(p.antenna_name?this.esc(p.antenna_name):'sin asignar')+'</span><span class="dim">· actualizado '+this.esc(up)+'</span>'+ant+'</div>';
+        let antennaLine='<div class="pack-antenna"><span title="Antena Zigbee asignada"><b style="font-weight:500">Antena:</b> '+(p.antenna_name?this.esc(p.antenna_name):'Sin antena')+'</span><span class="dim">· actualizado '+this.esc(up)+'</span>'+ant+'</div>';
         return'<article class="pack-card" style="--i:'+i+'">'
           +'<header class="pack-head"><div class="pack-id">'
             +'<span class="pack-code mono">'+this.esc(p.code)+'</span>'

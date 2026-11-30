@@ -225,7 +225,7 @@ Para detección real de `offline` en Zigbee, activar en Zigbee2MQTT:
 ```yaml
 availability:
   enabled: true
-  active: { timeout: 10 }
+  active: { timeout: 30 }
   passive: { timeout: 1500 }
 ```
 
@@ -234,6 +234,27 @@ availability:
   límite físico de un end-device dormido.
 - Los mensajes `<topic>/availability` solo actualizan conectividad; no cambian
   presencia, puerta, visitas ni grabaciones.
+
+### F185 — Availability activada en todas las antenas
+
+- **Estado (2026-11-30)**: `availability.enabled: true` en `dev`
+  (`/opt/cerraduras-zigbee-dev`), `dev2` (`/opt/cerraduras-zigbee-dev2`) y
+  `prod` (`/opt/cerraduras-zigbee`, hotel). `active.timeout=30` y
+  `passive.timeout=1500` (minutos, como en el esquema de Zigbee2MQTT).
+- **Payload**: Zigbee2MQTT 2.x publica `{"state":"online"}`. El mapper
+  (`ZigbeeMqttMessageMapper`) acepta tanto ese JSON como el texto plano
+  `online`/`offline`; cualquier otro valor se descarta como
+  `invalid_availability` y **no** toca la conectividad.
+- **Efecto**: `presence_events` no cambia; `devices.online_state` /
+  `devices.online_probed_at` se actualizan con cada mensaje y el panel de
+  habitaciones (F183) puede mostrar rojo solo con `offline` fresca.
+- **Verificado** en `dev2`: `zigbee2mqtt/radar-doble-1/availability` y
+  `radar-doble-2/availability` llegan al ingress y al spool; el spool los
+  procesa como `availability`, no como evento de dominio.
+- **Pendiente**: el coordinador del hotel (Dongle-M `192.168.1.7`) está mudo
+  desde el 2026-11-29 13:31 local: Zigbee2MQTT reinicia en bucle con
+  `HOST_FATAL_ERROR` / `RESET_SOFTWARE` y el NCP no responde a ASH. Sin
+  coordinador no hay mensajes de availability en producción hasta recuperarlo.
 
 ## Diagnóstico de la luz (`ZBMINIL2`)
 
