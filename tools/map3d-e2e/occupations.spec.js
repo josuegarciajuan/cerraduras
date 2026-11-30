@@ -115,13 +115,15 @@ test.beforeAll(async ({ browser }) => {
           duration_seconds: 1800,
           participants: [{ display_label: 'Huésped' }],
           events: [
-            { type: 'CREDENTIAL_ACCEPTED', occurred_at: '2026-11-29T09:00:00Z', clips: [] },
+            { event_type: 'CREDENTIAL_ACCEPTED', occurred_at: '2026-11-29T09:00:00Z', clips: [] },
+            { event_type: 'DOOR_MOVEMENT', direction: 'ENTRY', occurred_at: '2026-11-29T09:00:02Z', clips: [] },
             {
-              type: 'ENTRY_CONFIRMED',
+              event_type: 'ENTRY_CONFIRMED',
+              direction: 'ENTRY',
               occurred_at: '2026-11-29T09:00:05Z',
               clips: [{ id: 1, camera_label: 'CH 01', duration_s: 15, video_url: '/api/v1/hotel-camera-clips/1/video', poster_url: null }],
             },
-            { type: 'VACANCY_CONFIRMED', occurred_at: '2026-11-29T09:30:00Z', clips: [] },
+            { event_type: 'VACANCY_CONFIRMED', occurred_at: '2026-11-29T09:30:00Z', clips: [] },
           ],
           legacy_events: [
             { id: 90, event_type: 'ENTRY', trigger: 'ENTRY', occurred_at: '2026-11-29T09:00:01Z', clips: [] },
@@ -238,6 +240,7 @@ test('el detalle expande la cronología y reproduce los clips dentro', async () 
   const body = page.locator('.vv-occ__body').first();
   await expect(body).toBeVisible();
   await expect(body).toContainText(/Credencial aceptada/);
+  await expect(body).toContainText(/Movimiento de puerta · entrada/);
   await expect(body).toContainText(/Entrada confirmada/);
   await expect(body).toContainText(/anteriores al agrupado/);
   const video = body.locator('video');

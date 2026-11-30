@@ -33,6 +33,9 @@ c(str_contains($migration, 'source_key') && str_contains($migration, 'UNIQUE KEY
 c(!preg_match('/DROP\s+TABLE/i', $migration), 'migración sin DROP TABLE');
 
 $service = src('src/Domain/RoomOccupations/RoomOccupationService.php');
+// F149.11.1: el plano y el panel leen `event_type`; si el SELECT lo renombra,
+// la cronología se queda sin descripción.
+c(str_contains($service, 'participant_id, event_type'), 'la cronología publica event_type');
 foreach ([
     'recordCredentialAccepted', 'recordDoorMovement', 'recordOccupancyConfirmed',
     'recordVacancyVerifyStarted', 'recordVacancyVerifyCancelled', 'recordVacancyConfirmed',

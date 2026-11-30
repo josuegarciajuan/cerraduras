@@ -69,7 +69,11 @@
     VACANCY_VERIFY_CANCELLED: 'Verificación cancelada',
     VACANCY_CONFIRMED: 'Habitación completamente vacía',
     ENTRY_TIMEOUT: 'Ventana de entrada vencida',
-    MANUAL_CLOSE: 'Cierre manual'
+    MANUAL_CLOSE: 'Cierre manual',
+    // Eventos de cámara anteriores al agrupado (`legacy_events`).
+    ENTRY: 'Entrada',
+    EXIT: 'Salida',
+    MOVEMENT: 'Movimiento'
   };
 
   var STATUS_FILTERS = [
@@ -255,9 +259,31 @@
     return from + ' → ' + to;
   }
 
-  function eventLabel(type) {
-    var key = str(type);
-    return EVENT_LABELS[key] || key || '—';
+  /**
+   * Tipo de un evento. La API entrega **`event_type`** (columna de
+   * `room_occupation_events`); `type` se acepta solo por compatibilidad.
+   */
+  function eventType(event) {
+    if (event === null || event === undefined) return '';
+    if (typeof event === 'string') return event;
+    return str(event.event_type || event.type);
+  }
+
+  /**
+   * Texto de la cronología. Un tipo no catalogado se humaniza
+   * (`ACCESS_DENIED` → «Access denied») en vez de desaparecer.
+   */
+  function eventLabel(event) {
+    var key = eventType(event);
+    if (EVENT_LABELS[key]) return EVENT_LABELS[key];
+    if (!key) return '—';
+    var text = key.replace(/_/g, ' ').toLowerCase().trim();
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  /** Sentido del evento cuando lo trae (`ENTRY` → «entrada»). */
+  function directionLabel(direction) {
+    return ({ ENTRY: 'entrada', EXIT: 'salida' })[str(direction)] || '';
   }
 
   function countLabel(n) {
@@ -327,7 +353,9 @@
     durationLabel: durationLabel,
     formatDateTime: formatDateTime,
     whenLabel: whenLabel,
+    eventType: eventType,
     eventLabel: eventLabel,
+    directionLabel: directionLabel,
     countLabel: countLabel,
     emptyMessage: emptyMessage,
     canWiden: canWiden,

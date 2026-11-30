@@ -642,3 +642,24 @@ bash api/bin/verify-f149.sh --only=26
 ```
 
 Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
+### F149.11.1 — La cronología mostraba solo la fecha
+
+**El fallo**: al desplegar una ocupación, cada evento pintaba la hora pero no la
+descripción. `room_occupation_events` publica el tipo en **`event_type`**, y el
+cliente leía `e.type` (campo inexistente), así que la etiqueta caía a `—`. El
+E2E no lo detectó porque el mock usaba `type`: el mock se parecía al cliente, no
+al servidor.
+
+- `occupation-list.js` incorpora `eventType(event)` —lee `event_type` y acepta
+  `type` solo por compatibilidad— y `eventLabel(event)` acepta el evento entero.
+- Un tipo no catalogado se **humaniza** (`ACCESS_DENIED` → «Access denied») en
+  lugar de desaparecer.
+- Se añaden las etiquetas de los eventos de cámara previos al agrupado
+  (`ENTRY` → «Entrada», `EXIT` → «Salida», `MOVEMENT` → «Movimiento»).
+- `directionLabel()` añade «· entrada» / «· salida» cuando el evento lo declara.
+- El mock del E2E usa la forma real (`event_type` + `direction`) y comprueba el
+  texto «Movimiento de puerta · entrada».
+- Guardias: `RoomOccupationContractTest` exige `participant_id, event_type` en
+  el `SELECT` de la cronología y la fase 26 comprueba que el cliente no vuelve a
+  leer `e.type`.
