@@ -84,7 +84,6 @@ final class ApplyPackService
             $oldRoomIds = $oldRooms->fetchAll(PDO::FETCH_ASSOC);
 
             if ($mode === 'safe' && $oldRoomIds !== []) {
-                $this->pdo->rollBack();
                 $holders = array_map(
                     static fn(array $r): array => ['room_id' => (int) $r['id'], 'room_code' => (string) $r['code']],
                     $oldRoomIds
@@ -124,7 +123,9 @@ final class ApplyPackService
                 'message' => 'Pack asignado a la habitación',
             ];
         } catch (\Throwable $e) {
-            $this->pdo->rollBack();
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
             throw $e;
         }
     }

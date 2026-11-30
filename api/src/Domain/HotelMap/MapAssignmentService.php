@@ -411,12 +411,16 @@ final class MapAssignmentService
             && $current['room_id'] !== null
             && (int) $current['room_id'] !== (int) $change['room_id']
         ) {
-            $this->fail('slot_in_use', 'Esa posición del plano ya está ocupada por otra habitación', [
-                'slot_key' => (string) $change['slot_key'],
-                'floor' => (int) $change['floor'],
-                'room_id' => (int) $current['room_id'],
-                'room_code' => $this->roomCode((int) $current['room_id']),
-            ]);
+            throw new ConflictException(
+                'slot_in_use',
+                'Esa posición del plano ya está ocupada por otra habitación',
+                [
+                    'slot_key' => (string) $change['slot_key'],
+                    'floor' => (int) $change['floor'],
+                    'room_id' => (int) $current['room_id'],
+                    'room_code' => $this->roomCode((int) $current['room_id']),
+                ]
+            );
         }
 
         // La referencia no puede estar en otra posición.

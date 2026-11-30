@@ -43,11 +43,12 @@ $checks = [
     ['new room action', 'openRoomForm()'],
     ['room form code field', 'id="rmf_code"'],
     ['room form type field', 'id="rmf_type"'],
-    ['room form pack field', 'id="rmf_pack"'],
     ['room create endpoint', "api('/api/v1/rooms'"],
     ['room update endpoint', "api('/api/v1/rooms/'+id"],
-    ['canonical apply-pack', "/apply-pack/'+desired"],
-    ['pack removal via PATCH', 'pack_id:null'],
+    // F185: el pack no se asigna desde el modal de sala; el cajón de la
+    // habitación es la única vía y solo ofrece packs y huecos libres.
+    ['sin selector de pack en el modal', 'id="rmf_pack"', false],
+    ['sin apply-pack en el panel', "/apply-pack/'+desired", false],
     ['Zigbee pilot label', 'ZIGBEE · PILOTO'],
     ['device transport field', 'id="dvf_transport"'],
     ['Zigbee transport option', 'Zigbee2MQTT local'],
@@ -61,8 +62,30 @@ $checks = [
     ['new pack action', 'openPackForm()'],
 ];
 
-foreach ($checks as [$label, $needle]) {
-    if (str_contains($html, $needle)) {
+foreach ($checks as $check) {
+    $label = $check[0];
+    $needle = $check[1];
+    $expected = $check[2] ?? true;
+    $found = str_contains($html, $needle);
+    if ($found === $expected) {
+        pass($label);
+    } else {
+        fail($expected ? "falta {$label}: {$needle}" : "sigue presente {$label}: {$needle}");
+    }
+}
+
+// F185: el pack y el hueco se cambian desde el cajón de la habitación.
+$panelJs = (string) file_get_contents(__DIR__ . '/../../public/panel/assets/panel-v2.js');
+$f185 = [
+    ['tarjeta de pack y posición en el cajón', 'renderRoomAssignmentCard'],
+    ['el cajón carga assignables', "/api/v1/rooms/' + id + '/assignables'"],
+    ['guardar pack por PUT', "'/pack', { pack_id: value }"],
+    ['guardar posición por PUT', "'/slot', { floor: floor, slot_key: slotKey }"],
+    ['packs ocupados deshabilitados', "(p.free ? '' : ' disabled')"],
+    ['huecos ocupados deshabilitados', "(s.free ? '' : ' disabled')"],
+];
+foreach ($f185 as [$label, $needle]) {
+    if (str_contains($panelJs, $needle)) {
         pass($label);
     } else {
         fail("falta {$label}: {$needle}");
