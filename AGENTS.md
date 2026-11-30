@@ -2778,7 +2778,7 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Motivo**: la figura de F149.8 tenía `FIGURE_SCALE` 1,7 y sobresalía del
   prisma de la habitación (`1.14` de alto y `0.85` de ancho). La falda era más
   ancha que la sala y la figura usaba seis materiales de piel, pelo y ropa.
-- **Silueta**: `FIGURE_COLOR = 0x0b0b0f` y un único `MeshStandardMaterial` para
+- **Silueta**: `FIGURE_COLOR = 0x000000` y un único `MeshStandardMaterial` para
   cabeza, cuello, moño, coleta, torso, brazos, piernas y pies. La forma femenina
   se consigue con el perfil de reloj de arena (`LatheGeometry`) y el moño, sin
   colores ni prendas diferenciadas.

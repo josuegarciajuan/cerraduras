@@ -1334,7 +1334,7 @@ phase25() {
   title "FASE 25 — Monigote negro encajado en la habitación (F149.10)"
 
   # Silueta única negra y escala acotada al volumen de la sala.
-  grep_pass "el color de la figura es negro" 'FIGURE_COLOR = 0x0b0b0f' "$VV_JS/scene/monigote.js"
+  grep_pass "el color de la figura es negro" 'FIGURE_COLOR = 0x000000' "$VV_JS/scene/monigote.js"
   grep_pass "la escala cabe en la habitación" 'FIGURE_SCALE = 0.58' "$VV_JS/scene/monigote.js"
   grep_pass "los meshes del cuerpo están marcados" 'userData.figureBody = true' "$VV_JS/scene/monigote.js"
   grep_pass "el interrogante queda bajo el techo" 'question.position.set\(0, 1.64, 0\)' "$VV_JS/scene/monigote.js"

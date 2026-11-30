@@ -28,7 +28,7 @@ console.log('='.repeat(60) + '\n');
 // ── Material único ───────────────────────────────────────────────────
 const standardMaterials = src.match(/new THREE\.MeshStandardMaterial/g) || [];
 check(standardMaterials.length === 1, 'la figura usa un único MeshStandardMaterial', String(standardMaterials.length));
-check(/const FIGURE_COLOR = 0x0b0b0f;/.test(src), 'el color de la figura es negro');
+check(/const FIGURE_COLOR = 0x000000;/.test(src), 'el color de la figura es negro puro');
 check(/const FIGURE_SCALE = 0\.58;/.test(src), 'la escala está acotada a 0,58');
 
 const oldColors = ['0xd79a72', '0x1e1510', '0x3a2b4d', '0x8f1339', '0x120e15', '0x4a375f'];

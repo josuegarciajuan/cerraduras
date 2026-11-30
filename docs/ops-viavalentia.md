@@ -566,7 +566,7 @@ La figura de F149.8 sobresalía del volumen de la sala: `FIGURE_SCALE` era
 ancha que los `0.85` de la puerta. Además usaba seis materiales de piel, pelo y
 ropa.
 
-- **Silueta única negra**: `FIGURE_COLOR = 0x0b0b0f` y un solo
+- **Silueta única negra**: `FIGURE_COLOR = 0x000000` y un solo
   `MeshStandardMaterial`. Todos los meshes del cuerpo comparten el material:
   cabeza, cuello, moño, coleta, torso, brazos, piernas y pies.
 - **Forma femenina simple**: el torso usa un `LatheGeometry` con cintura
