@@ -152,9 +152,11 @@ checkPack($byId[51]['reason'] === 'idle_no_changes', 'la espera explica que no h
 
 // Cámara del pack: dato clave legible.
 [$byId] = statuses([
-    dev('CAMERA', ['id' => 52, 'transport' => 'LOCAL', 'meta' => ['position' => 'INTERIOR']]),
+    dev('CAMERA', ['id' => 52, 'transport' => 'LOCAL', 'subtype' => 'INTERIOR', 'meta' => []]),
+    dev('CAMERA', ['id' => 53, 'transport' => 'LOCAL', 'meta' => ['position' => 'EXTERIOR']]),
 ]);
-checkPack($byId[52]['headline'] === 'Cámara interior', 'la cámara muestra su posición como dato clave');
+checkPack($byId[52]['headline'] === 'Cámara interior', 'la cámara usa su subtipo como dato clave');
+checkPack($byId[53]['headline'] === 'Cámara exterior', 'la cámara usa su posición como dato clave');
 
 // Puerta configurada que nunca ha emitido sigue en aviso.
 [$byId] = statuses([

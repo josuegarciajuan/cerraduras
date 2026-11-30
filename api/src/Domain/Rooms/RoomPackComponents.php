@@ -207,7 +207,7 @@ final class RoomPackComponents
             $component['edge_triggered'] = $edge;
             $component['bench'] = $bench;
             $component['inherited'] = $reason === 'inherited_from_esp';
-            $component['headline'] = $this->headlineFor($kind, $component, $meta);
+            $component['headline'] = $this->headlineFor($kind, $component, $meta, $device);
 
             $items[] = $component;
 
@@ -267,8 +267,9 @@ final class RoomPackComponents
      *
      * @param array<string,mixed> $component
      * @param array<string,mixed> $meta
+     * @param array<string,mixed> $device
      */
-    private function headlineFor(string $kind, array $component, array $meta): string
+    private function headlineFor(string $kind, array $component, array $meta, array $device = []): string
     {
         switch ($kind) {
             case Device::KIND_RPI:
@@ -311,6 +312,10 @@ final class RoomPackComponents
             case Device::KIND_CAMERA:
                 $pos = isset($meta['position']) && is_string($meta['position'])
                     ? strtoupper($meta['position']) : '';
+                if ($pos === '') {
+                    $pos = isset($device['subtype']) && is_string($device['subtype'])
+                        ? strtoupper($device['subtype']) : '';
+                }
                 return $pos === 'EXTERIOR' ? 'Cámara exterior'
                     : ($pos === 'INTERIOR' ? 'Cámara interior' : 'Cámara');
 
