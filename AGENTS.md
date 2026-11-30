@@ -326,7 +326,8 @@ hasta el momento (regresión completa). Debe ejecutarse:
 - **API**: `POST /api/v1/devices/pack-swap` y `POST /api/v1/devices/pack-move`
   (`rooms:write`). Sin `apply:true` solo devuelven el plan.
 - **CLI**: `php bin/device-pack-swap.php --a=<chip> --b=<chip> [--apply]`
-  (dry-run por defecto) y `--chip=… --pack=<id|código>`.
+  (dry-run por defecto) y `--chip=… --pack=<id|código>`. Con `--confirm` audita
+  la disposición actual (`device_pack_swap_confirmed`) sin tocar dispositivos.
 - **Un ESP por pack en cualquier camino**: `DeviceService::update()` rechaza
   un `PATCH` que movería un `RPI` a un pack que ya tiene otro.
 - **Listados**: `component_status` publica `pack_code`, `declared_pack` y

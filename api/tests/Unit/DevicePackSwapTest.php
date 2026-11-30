@@ -79,6 +79,7 @@ chk('repetir lo ya aplicado queda conciliado', str_contains($serviceSrc, 'device
 chk('actualiza pack_id y etiqueta con la misma sentencia', preg_match('/UPDATE devices SET pack_id = :pid, label = :label/', $serviceSrc) === 1);
 chk('registra antes/después en el payload', str_contains($serviceSrc, "'from_pack_code'") && str_contains($serviceSrc, "'to_pack_code'"));
 chk('no escribe fuera de la operación (preview sin apply)', str_contains($serviceSrc, 'if ($apply && $updates !== [])'));
+chk('puede auditar la disposición actual sin escribir', str_contains($serviceSrc, 'function confirm(') && str_contains($serviceSrc, 'device_pack_swap_confirmed'));
 
 echo "\n── Cualquier UPDATE no puede dejar dos ESP en un pack ───────────\n";
 chk('PATCH /devices valida el ESP del pack destino', str_contains($deviceSvc, "'pack_has_multiple_esp'"));
@@ -99,6 +100,7 @@ echo "\n── CLI ────────────────────�
 chk('el CLI existe y usa el servicio', str_contains($cli, 'DevicePackSwapService'));
 chk('por defecto es dry-run', str_contains($cli, '$apply = false'));
 chk('--apply es explícito', str_contains($cli, "--apply"));
+chk('--confirm audita sin tocar datos', str_contains($cli, "--confirm") && str_contains($cli, 'confirm('));
 chk('no contiene códigos de pack fijos', preg_match('/HOTEL\d/', $cli) !== 1);
 
 echo "\n── Listados ─────────────────────────────────────────────────────\n";

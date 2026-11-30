@@ -27,6 +27,7 @@ use App\Support\Config;
 Config::load(__DIR__ . '/../.env');
 
 $apply = false;
+$confirm = false;
 $chipA = null;
 $chipB = null;
 $chip = null;
@@ -35,6 +36,8 @@ $pack = null;
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--apply') {
         $apply = true;
+    } elseif ($arg === '--confirm') {
+        $confirm = true;
     } elseif (preg_match('/^--a=(.+)$/', $arg, $m)) {
         $chipA = trim($m[1]);
     } elseif (preg_match('/^--b=(.+)$/', $arg, $m)) {
@@ -46,6 +49,7 @@ foreach (array_slice($argv, 1) as $arg) {
     } elseif ($arg === '--help' || $arg === '-h') {
         fwrite(STDOUT,
             "Uso: php bin/device-pack-swap.php --a=<chip> --b=<chip> [--apply]\n"
+            . "     php bin/device-pack-swap.php --a=<chip> --b=<chip> --confirm   (audita la disposición actual, sin escribir)\n"
             . "     php bin/device-pack-swap.php --chip=<chip> --pack=<id|código> [--apply]\n");
         exit(0);
     } else {
@@ -84,7 +88,9 @@ try {
             fwrite(STDERR, "[device-pack-swap] el intercambio necesita --a y --b\n");
             exit(2);
         }
-        $result = $service->swap($chipA, $chipB, $apply);
+        $result = $confirm
+            ? $service->confirm($chipA, $chipB)
+            : $service->swap($chipA, $chipB, $apply);
     } elseif ($chip !== null || $pack !== null) {
         if ($chip === null || $pack === null) {
             fwrite(STDERR, "[device-pack-swap] mover necesita --chip y --pack\n");
@@ -111,7 +117,7 @@ try {
     exit(1);
 }
 
-$line($apply ? 'Aplicado:' : 'Simulación (sin cambios; añade --apply):');
+$line($confirm ? 'Disposición actual (auditada, sin cambios):' : ($apply ? 'Aplicado:' : 'Simulación (sin cambios; añade --apply):'));
 $printPlan($result['plan']);
 
 if ($result['changed']) {
@@ -119,7 +125,11 @@ if ($result['changed']) {
     exit(0);
 }
 
-$line($apply
-    ? 'Sin cambios: la base ya tenía ese estado; queda constancia en audit_log.'
-    : 'Sin cambios pendientes: la base ya tiene ese estado.');
+if ($confirm) {
+    $line('Auditoría registrada (device_pack_swap_confirmed); no se modificó ningún dispositivo.');
+} else {
+    $line($apply
+        ? 'Sin cambios: la base ya tenía ese estado; queda constancia en audit_log.'
+        : 'Sin cambios pendientes: la base ya tiene ese estado.');
+}
 exit(0);
