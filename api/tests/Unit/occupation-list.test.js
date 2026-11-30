@@ -97,7 +97,26 @@ check(OL.durationLabel(-5) === '—', 'una duración negativa no se muestra');
 
 check(OL.eventLabel('CREDENTIAL_ACCEPTED') === 'Credencial aceptada', 'catálogo de eventos alineado con el panel');
 check(OL.eventLabel('VACANCY_CONFIRMED') === 'Habitación completamente vacía', 'el cierre tiene texto legible');
-check(OL.eventLabel('OTRO') === 'OTRO', 'un evento desconocido no se pierde');
+check(OL.eventLabel('OTRO') === 'Otro', 'un evento desconocido se humaniza, no desaparece');
+
+// F149.11.1: la API entrega `event_type`, no `type`.
+check(OL.eventType({ event_type: 'DOOR_MOVEMENT' }) === 'DOOR_MOVEMENT', 'lee event_type del servidor');
+check(OL.eventType({ type: 'ENTRY' }) === 'ENTRY', 'acepta type por compatibilidad');
+check(OL.eventType({ event_type: 'DOOR_MOVEMENT', type: 'OTRO' }) === 'DOOR_MOVEMENT', 'event_type manda');
+check(OL.eventType('PRESENCE_CONFIRMED') === 'PRESENCE_CONFIRMED', 'acepta la cadena directa');
+check(OL.eventType(null) === '', 'sin evento no hay tipo');
+
+check(OL.eventLabel({ event_type: 'DOOR_MOVEMENT' }) === 'Movimiento de puerta', 'la fila del servidor se traduce');
+check(OL.eventLabel({ event_type: 'PRESENCE_CONFIRMED', direction: 'ENTRY' }) === 'Presencia confirmada', 'presencia confirmada con sentido');
+check(OL.eventLabel({ event_type: 'ACCESS_DENIED' }) === 'Access denied', 'un tipo nuevo se humaniza');
+check(OL.eventLabel({ event_type: 'ENTRY' }) === 'Entrada', 'los eventos de cámara previos al agrupado se traducen');
+check(OL.eventLabel({ event_type: 'MOVEMENT' }) === 'Movimiento', 'el movimiento previo se traduce');
+check(OL.eventLabel({}) === '—', 'sin tipo devuelve guion');
+
+check(OL.directionLabel('ENTRY') === 'entrada', 'sentido de entrada');
+check(OL.directionLabel('EXIT') === 'salida', 'sentido de salida');
+check(OL.directionLabel('UNKNOWN') === '', 'un sentido desconocido no se pinta');
+check(OL.directionLabel(null) === '', 'sin sentido no se pinta');
 
 // ── Fechas y resumen de fila ─────────────────────────────────────────
 check(OL.formatDateTime(null) === '—', 'sin fecha devuelve guion');

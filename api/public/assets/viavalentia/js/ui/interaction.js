@@ -555,6 +555,12 @@ export function createInteraction(deps) {
     return part.display_label || part.participant_type || part.participant_key || 'Sin identificar';
   }
 
+  /** « · entrada» / « · salida» cuando el evento lo declara. */
+  function directionSuffix(event) {
+    const label = OL.directionLabel(event && event.direction);
+    return label ? ' · ' + escAttr(label) : '';
+  }
+
   function clipsHtml(event) {
     const clips = (event && Array.isArray(event.clips)) ? event.clips : [];
     const playable = clips.filter((c) => c && c.video_url);
@@ -582,13 +588,13 @@ export function createInteraction(deps) {
     const eventsHtml = events.length > 0
       ? '<ul class="vv-events">' + events.map((e) => `<li class="vv-ev">` +
         `<span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
-        `<span class="vv-ev__text">${escAttr(OL.eventLabel(e && e.type))}</span>` +
+        `<span class="vv-ev__text">${escAttr(OL.eventLabel(e))}${directionSuffix(e)}</span>` +
         clipsHtml(e) + '</li>').join('') + '</ul>'
       : '<p class="vv-muted">Sin eventos agrupados en esta ocupación.</p>';
     const legacyHtml = legacy.length > 0
       ? '<p class="vv-muted vv-occ-legacy-title">Eventos anteriores al agrupado</p><ul class="vv-events">' +
         legacy.map((e) => `<li class="vv-ev"><span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
-          `<span class="vv-ev__text">${escAttr((e && (e.event_type || e.trigger)) || 'Evento')}</span>` +
+          `<span class="vv-ev__text">${escAttr(OL.eventLabel(e && (e.event_type || e.trigger || e.type)))}${directionSuffix(e)}</span>` +
           clipsHtml(e) + '</li>').join('') + '</ul>'
       : '';
     return `<div class="vv-occ-detail" data-occ-id="${escAttr(id)}">` +

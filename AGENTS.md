@@ -3130,3 +3130,19 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `interaction.test.js`, Playwright `occupations.spec.js` y fase 26 de
   `api/bin/verify-f149.sh`. Sin migración, sin endpoints nuevos, sin Tuya y sin
   pollers.
+
+### F149.11.1 — La cronología de la ocupación no mostraba la descripción
+
+- **Bug**: `room_occupation_events` publica el tipo en `event_type`; el detalle
+  leía `e.type` y la etiqueta caía a `—`, dejando solo la fecha. El mock del E2E
+  usaba `type` y por eso la prueba pasaba.
+- **Fix**: `OL.eventType()`/`OL.eventLabel()` aceptan el evento entero y leen
+  `event_type` (con `type` solo como respaldo). Un tipo desconocido se humaniza.
+  Se añaden `ENTRY`/`EXIT`/`MOVEMENT` (eventos de cámara previos) y
+  `directionLabel()` («· entrada» / «· salida»).
+- **Guardias**: `RoomOccupationContractTest` exige `participant_id, event_type`
+  en el `SELECT`; la fase 26 de `verify-f149.sh` comprueba que el cliente no
+  vuelve a leer `e.type`; el E2E usa la forma real del servidor.
+- **Verificación**: `occupation-list.test.js` (77), `RoomOccupationContractTest`
+  (97), Playwright `occupations.spec.js` y fase 26. Sin migración, sin Tuya y
+  sin pollers.
