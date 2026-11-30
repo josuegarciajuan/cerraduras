@@ -205,11 +205,13 @@ export function createMonigote(room) {
       const p = Math.min(1, (t - walkStart) / walkMs);
       const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
       group.position.lerpVectors(walkFrom, walkTo, eased);
-      bob = Math.sin(p * Math.PI * 4) * 0.03;
+      bob = Math.abs(Math.sin(p * Math.PI * 4)) * 0.03;
       if (p >= 1) walking = false;
       alive = true;
     } else {
-      bob = kind === 'INSIDE' ? Math.sin(t / 700) * 0.012 : Math.sin(t / 420) * 0.02;
+      bob = kind === 'INSIDE'
+        ? 0.006 + Math.sin(t / 700) * 0.006
+        : 0.010 + Math.sin(t / 420) * 0.010;
       alive = kind !== 'NONE' && visible && scaleTarget > 0;
     }
 

@@ -576,7 +576,8 @@ ropa.
   alto y `0.12` de ancho, dentro de los `1.14 × 0.85` de la habitación. El
   interrogante del umbral queda a `1.64 × 0.58 ≈ 1.08`, por debajo del techo.
 - **Sin cambios de comportamiento**: se conservan `AT_DOOR`, `THRESHOLD`,
-  `INSIDE`, `NONE`, la animación, la sombra de contacto y el `?` del umbral.
+  `INSIDE`, `NONE`, la animación, la sombra de contacto y el `?` del umbral. El
+  balanceo nunca baja la figura por debajo del suelo de la habitación.
 - **Prueba de encaje**: `tools/map3d-e2e/monigote-fit.spec.js` compara los
   `Box3` de `person-201` y `room-shell-201` y exige que la figura quede dentro
   en `INSIDE` y `THRESHOLD`, además de comprobar que todos los meshes usan el
