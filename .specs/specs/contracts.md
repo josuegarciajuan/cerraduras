@@ -18594,3 +18594,53 @@ Campos añadidos (los anteriores conservan su forma):
 - `state=error` solo con `availability_offline` fresca.
 - La presencia no altera el color: una sala vacía con radar sano es `ok/absent`.
 - Sin rutas nuevas ni migración.
+
+## F184 — Estado por componente en `GET /api/v1/device-packs` (aditivo)
+
+Cada pack añade `health_summary`:
+
+```
+"health_summary": {
+  "ok": 0, "warning": 0, "error": 0, "missing": 0,
+  "total": 0,          // dispositivos contables (excluye modo banco)
+  "bench": 0,          // dispositivos en modo banco
+  "worst_state": "ok|warning|error|missing"
+}
+```
+
+Cada dispositivo añade `component_status` (nunca sustituye a
+`integration_status`, que conserva su forma y semántica Zigbee):
+
+```
+"component_status": {
+  "id": 123,
+  "kind": "RPI|SCANNER|LOCK|PROXIMITY|SWITCH|PRESENCE|CAMERA|…",
+  "state": "ok|warning|error|missing",
+  "reason": null|"no_signal"|"stale"|"idle_no_changes"|"missing_mapping"|
+            "inherited_from_esp"|"quarantine"|"retired"|"bench"|
+            "installation_pack_mismatch"|"no_state_confirmation"|…,
+  "liveness": "online|offline|idle|unknown|bench|retired",
+  "edge_triggered": true,          // puerta y luz
+  "inherited": false,              // QR/cerradura heredan del ESP
+  "bench": false,                  // meta.staging
+  "installed": true,
+  "label": "…|null",
+  "last_signal_at": "ISO-8601|null",
+  "age_seconds": 0,
+  "headline": "Cerrada",
+  "detail": "CERRADURA 2.9-ota-r2",
+  // solo radar:
+  "presence": "present|absent|unknown",
+  "connectivity": "online|offline|unknown",
+  "telemetry_health": "ok|stale|unavailable"
+}
+```
+
+- `component_status` se calcula con `RoomPackComponents::statusByDevice()`,
+  reutilizando la lógica de F182/F183.
+- Puerta y luz con mapeo correcto y alguna señal previa nunca pasan a `error`
+  por silencio: se marcan `state=ok`, `liveness=idle`,
+  `reason=idle_no_changes`.
+- `health_summary.total` excluye los dispositivos con `meta.staging`.
+- El orden de `devices` y el resto de campos no cambian; el contrato es
+  aditivo y compatible con clientes antiguos.
