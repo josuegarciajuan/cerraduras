@@ -73,6 +73,7 @@ final class StandardOccupancyPolicy
     public const REASON_EXIT_RESIDUAL           = 'exit_residual_presence';
     public const REASON_EXIT_QUIET              = 'exit_quiet_window';
     public const REASON_EXIT_UNCONFIRMED        = 'exit_unconfirmed';
+    public const REASON_EXIT_SILENCE_WAIT       = 'exit_silence_absence_pending';
     public const REASON_ACCESS_PENDING          = 'credential_pending';
     public const REASON_DEGRADED_DOOR           = 'door_sensor_untrusted';
     // F180: el sensor repitió el valor de puerta (rebote/república cacheada).
@@ -341,6 +342,12 @@ final class StandardOccupancyPolicy
         $absenceReason = $health === self::HEALTH_OK
             ? null
             : ($radarSilentAbsent ? self::REASON_RADAR_SILENCE_ABSENT : self::REASON_RADAR_STALE);
+        // F190: la ventana de ausencia por silencio debe poder madurar dentro de
+        // la verificación de salida. Antes, un radar que enmudecía justo tras
+        // cerrar la puerta convertía la salida en incertidumbre a los ~4 min y
+        // ya no podía vaciar nunca (HOTEL? / PROTO2, 2026-11-28). Se espera a
+        // que la ausencia por silencio sea evaluable en lugar de rendirse.
+        $silenceMs = max(0, (int) ($in['radar_silence_absence_ms'] ?? 300_000));
         $hasContext = $activeStay || $accessContext || $door === IotSession::DOOR_OPEN || $recentOpen;
 
         $out = self::base($state, $presence, $cycle, $in);
@@ -400,12 +407,20 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_PRESENT;
                 return $out;
             }
-            if (!$absenceReliable || $door !== IotSession::DOOR_CLOSED) {
-                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
-                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
-                $out['light'] = self::LIGHT_ON;
-                $out['reason'] = $absenceReason ?? self::REASON_UNCERTAIN;
-                return $out;
+            $exit = self::exitFinalization(
+                $presence,
+                $door,
+                $absenceReliable,
+                $absenceReason,
+                $radarSilentAbsent,
+                $lastActivityMs,
+                $lastCloseMs,
+                $silenceMs,
+                $now,
+                $uncertainSince
+            );
+            if ($exit !== null) {
+                return array_merge($out, $exit);
             }
             $out['state'] = self::STATE_VACANT_CONFIRMED;
             $out['entry_deadline_ms'] = null;
@@ -860,6 +875,9 @@ final class StandardOccupancyPolicy
         $door = strtoupper((string) ($in['door_state'] ?? IotSession::DOOR_UNKNOWN));
         $health = strtolower((string) ($in['radar_health'] ?? self::HEALTH_UNAVAILABLE));
         $now = (int) ($in['now_ms'] ?? 0);
+        // F190: misma ventana de ausencia por silencio que v1.
+        $radarSilentAbsent = (bool) ($in['radar_silent_absent'] ?? false);
+        $silenceMs = max(0, (int) ($in['radar_silence_absence_ms'] ?? 300_000));
         $entryDue = self::nullableInt($in['entry_deadline_ms'] ?? null);
         $vacancyDue = self::nullableInt($in['vacancy_deadline_ms'] ?? null);
         $uncertainSince = self::nullableInt($in['uncertain_since_ms'] ?? null);
@@ -1029,20 +1047,6 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_ACTIVITY_IN_WINDOW;
                 return $out;
             }
-            if ($health !== self::HEALTH_OK) {
-                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
-                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
-                $out['light'] = self::LIGHT_ON;
-                $out['reason'] = $health === self::HEALTH_STALE ? self::REASON_RADAR_STALE : self::REASON_RADAR_GAP;
-                return $out;
-            }
-            if ($door !== IotSession::DOOR_CLOSED) {
-                $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
-                $out['uncertain_since_ms'] = $uncertainSince ?? $now;
-                $out['light'] = self::LIGHT_ON;
-                $out['reason'] = self::REASON_UNCERTAIN;
-                return $out;
-            }
             if (!$doorTrusted && $nightFlag) {
                 // Sin sensor de puerta fiable no se vacía de noche por silencio.
                 $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
@@ -1050,6 +1054,23 @@ final class StandardOccupancyPolicy
                 $out['light'] = self::LIGHT_ON;
                 $out['reason'] = self::REASON_DEGRADED_DOOR;
                 return $out;
+            }
+            $exit = self::exitFinalization(
+                $presence,
+                $door,
+                $health === self::HEALTH_OK || $radarSilentAbsent,
+                $health === self::HEALTH_OK
+                    ? null
+                    : ($radarSilentAbsent ? self::REASON_RADAR_SILENCE_ABSENT : self::REASON_RADAR_STALE),
+                $radarSilentAbsent,
+                null,
+                $lastCloseMs,
+                $silenceMs,
+                $now,
+                $uncertainSince
+            );
+            if ($exit !== null) {
+                return array_merge($out, $exit);
             }
             $out['state'] = self::STATE_VACANT_CONFIRMED;
             $out['entry_deadline_ms'] = null;
@@ -1183,6 +1204,77 @@ final class StandardOccupancyPolicy
 
         $out['light'] = self::LIGHT_ON;
         return $out;
+    }
+
+    /**
+     * F190 — finalización de una verificación de salida.
+     *
+     * Devuelve la decisión que sustituye al bloque genérico, o `null` cuando la
+     * ausencia ya es fiable y el llamante puede confirmar el vacío.
+     *
+     * Si el radar enmudeció y su última lectura fue ausencia, no se convierte
+     * la salida en incertidumbre: se espera a que la ventana de ausencia por
+     * silencio madure. Así una salida real con puerta cerrada y último DP1
+     * ABSENT termina en vacío en vez de quedar atrapada para siempre.
+     *
+     * @return array<string,mixed>|null
+     */
+    private static function exitFinalization(
+        string $presence,
+        string $door,
+        bool $absenceReliable,
+        ?string $absenceReason,
+        bool $radarSilentAbsent,
+        ?int $lastActivityMs,
+        ?int $lastCloseMs,
+        int $silenceMs,
+        int $now,
+        ?int $uncertainSince
+    ): ?array {
+        if ($door !== IotSession::DOOR_CLOSED) {
+            return [
+                'state' => self::STATE_OCCUPANCY_UNCERTAIN,
+                'uncertain_since_ms' => $uncertainSince ?? $now,
+                'light' => self::LIGHT_ON,
+                'reason' => $absenceReason ?? self::REASON_UNCERTAIN,
+            ];
+        }
+        if ($absenceReliable) {
+            return null;
+        }
+        $activityAfterClose = $lastActivityMs !== null
+            && $lastCloseMs !== null
+            && $lastActivityMs > $lastCloseMs;
+        if ($activityAfterClose) {
+            return [
+                'state' => self::STATE_OCCUPANCY_UNCERTAIN,
+                'uncertain_since_ms' => $uncertainSince ?? $now,
+                'light' => self::LIGHT_ON,
+                'reason' => self::REASON_ACTIVITY_IN_WINDOW,
+            ];
+        }
+        $base = $lastCloseMs ?? $now;
+        $silenceDue = $base + $silenceMs;
+        if ($silenceMs > 0
+            && !$radarSilentAbsent
+            && $presence !== IotSession::PRESENCE_PRESENT
+            && $now < $silenceDue
+        ) {
+            return [
+                'state' => self::STATE_EXIT_VERIFY,
+                'vacancy_deadline_ms' => $silenceDue,
+                'exit_phase' => 'quiet',
+                'exit_close_ms' => $base,
+                'light' => self::LIGHT_ON,
+                'reason' => self::REASON_EXIT_SILENCE_WAIT,
+            ];
+        }
+        return [
+            'state' => self::STATE_OCCUPANCY_UNCERTAIN,
+            'uncertain_since_ms' => $uncertainSince ?? $now,
+            'light' => self::LIGHT_ON,
+            'reason' => $absenceReason ?? self::REASON_UNCERTAIN,
+        ];
     }
 
     /** @param array<string,mixed> $in */

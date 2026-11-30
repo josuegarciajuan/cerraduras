@@ -175,7 +175,9 @@ $d = P::resolve(base([
     'now_ms' => 100000,
     'radar_health' => P::HEALTH_STALE,
 ]));
-check('stale en EXIT_VERIFY → UNCERTAIN', $d['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
+// F190: un radar stale en la ventana espera a que madure la ausencia por
+// silencio; no se rinde antes de tiempo ni apaga.
+check('stale en EXIT_VERIFY espera a la ausencia por silencio', $d['state'] === P::STATE_EXIT_VERIFY);
 check('stale en EXIT_VERIFY no apaga', $d['light'] !== P::LIGHT_OFF);
 
 // Resolver ENTRY_VERIFY sin presencia: vacío + OFF.

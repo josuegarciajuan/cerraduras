@@ -306,6 +306,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F186 Pack y hueco del plano desde el cajón** | **`RoomAssignmentTest` + BLOCK 118** | **Implementado: tarjeta «Pack y posición en el plano» en el cajón de la habitación, `GET /rooms/{id}/assignables` y `PUT /rooms/{id}/{pack,slot}`; packs y huecos ocupados deshabilitados y rechazados por el servidor (`409 pack_in_use`/`slot_in_use`) dentro de la transacción con bloqueo de fila; `ApplyPackService` con modo `safe` (el `replace` histórico se conserva), `MapAssignmentService` con `expect_empty`, `PATCH /rooms/{id}` ya no roba packs; el modal antiguo deja de asignar packs; sin migración, sin Tuya y sin pollers** |
 | **F187 Intercambio real del ESP entre packs** | **`DevicePackSwapTest` + BLOCK 119** | **Implementado: `DevicePackSwapService` (`swap`/`move`, solo `RPI`), transacción con `FOR UPDATE`, un ESP por pack (`409 pack_has_multiple_esp`), etiqueta reescrita solo desde el código del pack (`retagLabel`) y auditoría `device_pack_swap`; `POST /api/v1/devices/pack-swap` y `/pack-move` con dry-run por defecto, CLI `bin/device-pack-swap.php` y `PATCH /devices` ya no deja dos ESP en un pack; el listado de packs y la tarjeta de dispositivos publican `pack_code`/`declared_pack`/`pack_mismatch` y muestran «GRABADO …» aunque el ESP esté caído; sin migración, sin Tuya y sin pollers** |
 | **F188 Veracidad de ocupación en huecos asignados** | **`RoomOccupancyTruthTest`/`MapRoomViewBuilderTest`/`StayStateMachineTest`/`room-visual.test.js` + BLOCK 120** | **Implementado: veredicto único `RoomOccupancyTruth`, `occupancy_truth` aditivo en `/map/state`, el plano no pinta dentro sin evidencia, `exit-scan` y `exitDetected()` cubren `OVERSTAY`, CLI `bin/map-occupancy-audit.php` (dry-run/`--apply` con snapshot y auditoría); sin migración, sin Tuya y sin pollers** |
+| **F190 Veracidad de episodios de ocupación** | **`StandardOccupancyExitSilenceTest` (15)/`OccupationEpisodeAuditorTest` (15) + BLOCK F190** | **Implementado: la verificación de salida espera la ventana de ausencia por silencio antes de convertirse en incertidumbre, la cancelación guarda su motivo, `bin/occupation-audit.php` detecta y divide episodios físicos fusionados (credencial o apertura tras ≥5 min de vaciedad) con snapshot y rollback; 503 separada en 3 episodios y 11 ocupaciones más reparadas; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F187 — Intercambio real del ESP entre packs
@@ -3103,6 +3104,43 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Datos iniciales**: PROTO2 (414) cierra su estancia 10032; HOTEL4 (412)
   queda en revisión por puerta abierta desde hace días; HOTEL5 (417) pasa a
   “ocupación sin confirmar” hasta que el radar vuelva a publicar.
+- **Sin migración, sin Tuya y sin pollers.**
+
+### F190 — Veracidad de episodios de ocupación
+
+- **Motivo**: la ocupación 503 de PROTO2 (28/11 19:34 → 29/11 10:23) mezclaba
+  varias visitas reales. La verificación de salida se cancelaba a los ~253 s
+  porque el radar enmudecía, pero la ausencia por silencio no se aceptaba hasta
+  los 300 s (`RADAR_SILENCE_ABSENCE_SECONDS`). El intento pasaba a
+  `OCCUPANCY_UNCERTAIN`, que exige un ciclo de puerta **posterior** dentro de
+  `exit_watch`, y la ocupación quedaba abierta para siempre.
+- **Espera de silencio**: `StandardOccupancyPolicy::exitFinalization()` (v1 y v2)
+  mantiene `EXIT_VERIFY` con motivo `exit_silence_absence_pending` hasta que la
+  ventana de silencio madura, en lugar de convertir la salida en incertidumbre.
+  Si la última lectura no era `ABSENT`, sigue protegiendo (`UNCERTAIN`).
+- **Motivo de cancelación**: `recordVacancyVerifyCancelled()` guarda `reason`,
+  `previous_state`, `current_state`, `presence` y `radar_health` en `meta_json`.
+- **Auditor**: `OccupationEpisodeAuditor` (puro) recorre presencia, puerta,
+  accesos y fichas. Una sala está vacía con puerta `CLOSED` y radar `ABSENT`;
+  si se mantiene `min_gap` (180 s) y aparece una entrada, propone un corte.
+  - `high`: credencial aceptada, o apertura de puerta tras ≥300 s vacía.
+  - `medium`: presencia aislada sin puerta ni credencial (recuperación del
+    radar). **Nunca se aplica automáticamente.**
+- **Reparación**: `php bin/occupation-audit.php [--occupation=ID] [--room=CODE]
+  [--min-gap=180] [--only-with-cuts] [--json=PATH] [--apply] [--rollback=...]`.
+  `OccupationSplitService` divide en transacción con `FOR UPDATE`, conserva la
+  fila original como último episodio si está abierta (o primero si está
+  cerrada), reasigna eventos/participantes/clips por rango, verifica que no se
+  pierda ningún evento y escribe snapshot + manifiesto en `api/run/`.
+  `--rollback` restaura desde el snapshot o el manifiesto.
+- **Datos reparados**: 503 → 503, 568, 569 (19:34→20:00, 20:00→21:18,
+  21:18→10:23 local). Además 125, 185, 390, 428, 430, 462, 471, 486, 115 y 364.
+  El resto de huecos detectados son `medium` y quedan solo en el informe.
+- **Integridad**: tras la reparación, 0 eventos huérfanos, 0 ocupaciones sin
+  eventos, 0 solapamientos y una sola activa por sala.
+- **Operación**: el motor STANDARD siguiente ya no deja escapar una salida con
+  puerta cerrada y última lectura `ABSENT`. Si se quiere desactivar, poner
+  `RADAR_SILENCE_ABSENCE_SECONDS=0` (vuelve al comportamiento anterior).
 - **Sin migración, sin Tuya y sin pollers.**
 
 ### F149.11 — Listado de ocupaciones del plano de Vía Valentia

@@ -1455,7 +1455,13 @@ final class IotSessionService
                 } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CONFIRM, $hotelActions, true)) {
                     $this->occupationVacancyConfirmed($room->id, $cycleKey, $evtUtc);
                 } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CANCEL, $hotelActions, true)) {
-                    $this->occupationVacancyCancelled($room->id, $cycleKey, $evtUtc);
+                    $this->occupationVacancyCancelled($room->id, $cycleKey, $evtUtc, [
+                        'reason' => $result['reason'] ?? null,
+                        'previous_state' => (string) $previousOcc,
+                        'current_state' => (string) $currentOcc,
+                        'presence' => (string) $session->presenceState,
+                        'radar_health' => (string) $session->radarHealth,
+                    ]);
                 }
             }
             \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
@@ -1491,11 +1497,11 @@ final class IotSessionService
         }
     }
 
-    private function occupationVacancyCancelled(int $roomId, string $cycleKey, string $at): void
+    private function occupationVacancyCancelled(int $roomId, string $cycleKey, string $at, array $context = []): void
     {
         try {
             (new \App\Domain\RoomOccupations\RoomOccupationService())
-                ->recordVacancyVerifyCancelled($roomId, $cycleKey, $at);
+                ->recordVacancyVerifyCancelled($roomId, $cycleKey, $at, $context);
         } catch (\Throwable $e) {
             error_log('[room-occupations] vacancy cancelled failed: ' . $e->getMessage());
         }
@@ -1602,6 +1608,12 @@ final class IotSessionService
                     'door_state' => $session->doorState,
                     'radar_health' => $radarHealth,
                     'radar_silent_absent' => $radarSilentAbsent,
+                    // F190: la verificación de salida espera a que madure la
+                    // ventana de ausencia por silencio antes de rendirse.
+                    'radar_silence_absence_ms' => max(
+                        0,
+                        (int) (\App\Support\Config::get('RADAR_SILENCE_ABSENCE_SECONDS') ?? 300)
+                    ) * 1000,
                     'now_ms' => $nowMs,
                     'entry_deadline_ms' => $entryDue,
                     'vacancy_deadline_ms' => $vacancyDue,
@@ -1766,7 +1778,13 @@ final class IotSessionService
                     } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CONFIRM, $hotelActions, true)) {
                         $this->occupationVacancyConfirmed($roomId, $cycleKey, $now->format('Y-m-d H:i:s.v'));
                     } elseif (in_array(\App\Domain\HotelCameras\HotelCameraExitTransition::ACTION_CANCEL, $hotelActions, true)) {
-                        $this->occupationVacancyCancelled($roomId, $cycleKey, $now->format('Y-m-d H:i:s.v'));
+                        $this->occupationVacancyCancelled($roomId, $cycleKey, $now->format('Y-m-d H:i:s.v'), [
+                            'reason' => $decision['reason'] ?? null,
+                            'previous_state' => (string) $previousState,
+                            'current_state' => (string) $session->occupancyState,
+                            'presence' => (string) $session->presenceState,
+                            'radar_health' => (string) $radarHealth,
+                        ]);
                     }
                     \App\Domain\HotelCameras\HotelCameraExitTransition::applySafe(
                         $roomId,
