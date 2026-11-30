@@ -161,6 +161,8 @@ if ($apply) {
     $file = $runDir . '/map-occupancy-audit-' . gmdate('Ymd\THis\Z') . '.json';
     @file_put_contents($file, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
     $snapshot['snapshot_file'] = $file;
+    // La salida humana debe reflejar lo aplicado, no solo el plan.
+    $report = $snapshot['rooms'];
 }
 
 if ($json) {
