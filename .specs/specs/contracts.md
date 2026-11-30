@@ -18594,3 +18594,87 @@ Campos añadidos (los anteriores conservan su forma):
 - `state=error` solo con `availability_offline` fresca.
 - La presencia no altera el color: una sala vacía con radar sano es `ok/absent`.
 - Sin rutas nuevas ni migración.
+
+## F184 — Estado por componente en `GET /api/v1/device-packs` (aditivo)
+
+Cada pack añade `health_summary`:
+
+```
+"health_summary": {
+  "ok": 0, "warning": 0, "error": 0, "missing": 0,
+  "total": 0,          // dispositivos contables (excluye modo banco)
+  "bench": 0,          // dispositivos en modo banco
+  "worst_state": "ok|warning|error|missing"
+}
+```
+
+Cada dispositivo añade `component_status` (nunca sustituye a
+`integration_status`, que conserva su forma y semántica Zigbee):
+
+```
+"component_status": {
+  "id": 123,
+  "kind": "RPI|SCANNER|LOCK|PROXIMITY|SWITCH|PRESENCE|CAMERA|…",
+  "state": "ok|warning|error|missing",
+  "reason": null|"no_signal"|"stale"|"idle_no_changes"|"missing_mapping"|
+            "inherited_from_esp"|"quarantine"|"retired"|"bench"|
+            "installation_pack_mismatch"|"no_state_confirmation"|…,
+  "liveness": "online|offline|idle|unknown|bench|retired",
+  "edge_triggered": true,          // puerta y luz
+  "inherited": false,              // QR/cerradura heredan del ESP
+  "bench": false,                  // meta.staging
+  "installed": true,
+  "label": "…|null",
+  "last_signal_at": "ISO-8601|null",
+  "age_seconds": 0,
+  "headline": "Cerrada",
+  "detail": "CERRADURA 2.9-ota-r2",
+  // solo radar:
+  "presence": "present|absent|unknown",
+  "connectivity": "online|offline|unknown",
+  "telemetry_health": "ok|stale|unavailable"
+}
+```
+
+- `component_status` se calcula con `RoomPackComponents::statusByDevice()`,
+  reutilizando la lógica de F182/F183.
+- Puerta y luz con mapeo correcto y alguna señal previa nunca pasan a `error`
+  por silencio: se marcan `state=ok`, `liveness=idle`,
+  `reason=idle_no_changes`.
+- `health_summary.total` excluye los dispositivos con `meta.staging`.
+- El orden de `devices` y el resto de campos no cambian; el contrato es
+  aditivo y compatible con clientes antiguos.
+
+## F185 — Pack y hueco desde el cajón
+
+```
+GET  /api/v1/rooms/{id}/assignables?layout=viavalentia     (rooms:read)
+PUT  /api/v1/rooms/{id}/pack    {"pack_id": 12|null, "layout": "viavalentia"}   (rooms:write)
+PUT  /api/v1/rooms/{id}/slot    {"floor": 3, "slot_key": "H05"|null, "layout": "viavalentia"}   (map:write)
+```
+
+`assignables` (respuesta, y también cuerpo de los dos `PUT` tras el éxito):
+
+```json
+{
+  "ok": true,
+  "room": {"id": 205, "code": "205", "pack_id": 12, "pack": {"id": 12, "code": "PACK_A", "name": "…"}},
+  "packs": [{"id": 12, "code": "PACK_A", "name": "…", "free": true, "current": true, "used_by_room": null},
+            {"id": 13, "code": "PACK_B", "name": "…", "free": false, "current": false,
+             "used_by_room": {"id": 201, "code": "201"}}],
+  "layout": {"code": "viavalentia", "revision": 41},
+  "slots": [{"floor": 2, "slot_key": "H20", "slot_code": 201, "label": "201",
+             "free": true, "current": false, "used_by_room": null}],
+  "slot": {"floor": 2, "slot_key": "H20", "slot_code": 205, "label": "205", "free": true, "current": true, "used_by_room": null},
+  "server_ts": "…"
+}
+```
+
+- Errores: `409 pack_in_use` (`details.room_code`, `details.rooms`),
+  `409 slot_in_use` (`details.room_code`), `409 revision_conflict` (sin
+  `revision` explícita no se envía), `422 unknown_slot`, `404 layout_not_found`,
+  `404 room_not_found`.
+- `pack_id: null` quita el pack (libera la sala si estaba reservada u ocupada).
+  `floor: null` + `slot_key: null` deja la sala sin posición.
+- Los cuerpos son aditivos: los campos nuevos no cambian las respuestas previas
+  de `/rooms/{id}` ni de `/map/layouts/{code}`.

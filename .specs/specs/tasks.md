@@ -12766,3 +12766,36 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F183-04.** Tooltip y `aria-label` con presencia y conectividad.
 - **TSK-F183-05.** `RadarComponentStatusProviderTest` + ampliación de
   `RoomPackComponentsTest`.
+
+## TSK-F184 — Listado de packs legible y con estado real
+
+- **TSK-F184-01.** `RoomPackComponents::statusByDevice()` con estado, liveness,
+  dato clave, herencia desde el ESP, modo banco y resumen.
+- **TSK-F184-02.** `DevicePackRepository` entrega `online_state` y
+  `online_probed_at`; `DevicePackController` añade `component_status` y
+  `health_summary` de forma aditiva.
+- **TSK-F184-03.** `pack-view.js` con la presentación pura (estados, motivos,
+  edades, colores y resumen) y su test Node.
+- **TSK-F184-04.** Fila de dos líneas, detalle expandible, copia del
+  identificador y cabecera con barra de salud.
+- **TSK-F184-05.** Refresco de estado por parcheo de celdas, pausado con la
+  pestaña oculta, sin re-renderizar la tarjeta.
+- **TSK-F184-06.** Tokens `--st-*` en el tema claro y soporte de
+  `prefers-reduced-motion`.
+- **TSK-F184-07.** Tests `PackComponentStatusTest`, `PackListUiTest`,
+  `pack-view.test.js` y BLOCK 117 del runner.
+
+## Fase F185 — Pack y hueco del plano desde el cajón
+
+- **TSK-F185-01.** `RoomAssignmentService` (`options`, `assignPack`,
+  `assignSlot`) con layout aislado y `expect_empty`.
+- **TSK-F185-02.** `ApplyPackService` modo `safe` (`409 pack_in_use`) y
+  `RoomService::update()` sin robo por `PATCH`.
+- **TSK-F185-03.** `RoomAssignmentController` y rutas
+  `assignables`/`pack`/`slot` con scopes `rooms:read`, `rooms:write` y
+  `map:write`.
+- **TSK-F185-04.** Tarjeta «Pack y posición en el plano» en el cajón, opciones
+  ocupadas deshabilitadas, confirmaciones y traducción de conflictos.
+- **TSK-F185-05.** Eliminar la asignación de pack del modal de sala antiguo.
+- **TSK-F185-06.** Tests `RoomAssignmentTest` y BLOCK 118 del runner (pack y
+  hueco de otra sala → 409, libre → 200, liberar → 200).

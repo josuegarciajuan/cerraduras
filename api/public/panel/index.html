@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>Cerraduras — Panel CRM</title>
 <script src="/assets/qrcode.min.js"></script>
+<script src="/panel/assets/pack-view.js"></script>
 <script src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -76,33 +77,85 @@ tr:hover td{background:rgba(108,142,224,.05)}
 .legend{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .legend-item{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim)}
 .legend-item i{width:8px;height:8px;border-radius:2px;background:var(--c)}
-.packs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
-.pack-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;transition:border-color .2s,transform .2s;animation:cardIn .45s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i)*60ms)}
-.pack-card:hover{border-color:#3a3f52;transform:translateY(-2px)}
-.pack-head{display:flex;align-items:flex-start;gap:10px}
+/* F184 — salud por componente en el listado de packs */
+:root{--st-ok:#4caf93;--st-idle:#7d9bd6;--st-warn:#e0a33a;--st-err:#e0556a;--st-miss:#6d7185}
+.packs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:16px}
+.pack-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;transition:border-color .2s;animation:cardIn .45s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(min(var(--i),12)*55ms)}
+.pack-card:hover{border-color:#3a3f52}
+.pack-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
 .pack-id{flex:1;min-width:0}
 .pack-code{font-family:var(--font-mono);font-size:11px;color:var(--dim);background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:2px 7px;display:inline-block}
-.pack-name{font-size:15px;font-weight:600;margin-top:6px}
+.pack-name{font-size:15px;font-weight:600;margin-top:6px;overflow-wrap:anywhere}
+.pack-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .room-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--accent);background:rgba(108,142,224,.13);border:1px solid rgba(108,142,224,.35);border-radius:20px;padding:3px 10px;white-space:nowrap;flex:none}
 .room-pill--none{color:var(--warning);background:rgba(224,185,78,.1);border:1px dashed rgba(224,185,78,.5)}
 .tchip{display:inline-flex;align-items:center;font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.5px;color:var(--tc);background:var(--tcbg);border:1px solid color-mix(in srgb,var(--tc) 32%,transparent);border-radius:4px;padding:2px 6px;white-space:nowrap;flex:none}
 .pchip{display:inline-flex;align-items:center;font-size:10px;font-weight:600;color:var(--pc);background:var(--pcbg);border:1px solid color-mix(in srgb,var(--pc) 30%,transparent);border-radius:10px;padding:2px 8px;white-space:nowrap;flex:none}
-.pack-sig{display:flex;gap:4px;height:14px;align-items:flex-end;padding:0 2px;animation:sigIn .5s cubic-bezier(.16,1,.3,1) both;animation-delay:calc(var(--i)*60ms + 80ms)}
-.pack-sig i{width:4px;border-radius:1px;height:12px;opacity:.9}
-.pack-sig i:first-child{height:7px}.pack-sig i:last-child{height:9px}
-.pack-devs{list-style:none;display:flex;flex-direction:column;gap:2px;margin:0;padding:0}
-.pdev{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;border:1px solid transparent;transition:background .15s}
-.pdev:hover{background:rgba(108,142,224,.06)}
-.pdev-ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--c);background:var(--c-bg,rgba(139,143,163,.12));flex:none}
-.pdev-ic svg{width:16px;height:16px}
-.pdev-txt{flex:1;min-width:0;display:flex;flex-direction:column}
-.pdev-lb{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pdev-id{font-size:10.5px;color:var(--dim)}
+/* Resumen de salud del pack: un tramo por dispositivo, sin inventar redondeos */
+.pack-health{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11.5px}
+.pack-health .seg{display:flex;gap:3px;flex:none}
+.pack-health .seg b{width:15px;height:6px;border-radius:2px;background:var(--border);display:block}
+.pack-health .hl{font-weight:600;color:var(--text)}
+.pack-health .hl small{color:var(--dim);font-weight:400}
+.pack-health .alert{color:var(--st-warn);font-weight:600}
+.pack-health .alert--err{color:var(--st-err)}
+.pack-antenna{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.pack-devs{list-style:none;display:flex;flex-direction:column;margin:0;padding:0}
+.pdev{display:grid;grid-template-columns:28px 1fr auto;gap:2px 10px;align-items:start;width:100%;text-align:left;background:none;border:0;border-top:1px dashed var(--border);padding:9px 6px;color:inherit;font:inherit;cursor:pointer;min-height:44px;border-radius:0}
+.pdev:first-child{border-top:0}
+.pdev:hover,.pdev:focus-visible{background:rgba(108,142,224,.07)}
+.pack-devs li>.pdev{border-top:1px dashed var(--border)}
+.pack-devs>li:first-child>.pdev{border-top:0}
+.pdev-ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--c);background:var(--c-bg,rgba(139,143,163,.12));grid-row:1/3}
+.pdev-ic svg{width:15px;height:15px}
+.pdev-body{min-width:0;display:flex;flex-direction:column;gap:1px;grid-column:2}
+.pdev-lb{font-size:13px;font-weight:550;line-height:1.25;overflow-wrap:anywhere}
+.pdev-meta{font-size:11px;color:var(--dim);line-height:1.35;overflow-wrap:anywhere}
+.pdev-id{font-family:var(--font-mono);font-size:10.5px;color:var(--dim);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.pdev-state{grid-column:3;grid-row:1/3;display:flex;flex-direction:column;align-items:flex-end;gap:3px;text-align:right;padding-top:1px}
+.pdev-chev{color:var(--dim);font-size:11px;transition:transform .15s}
+.pdev[aria-expanded="true"] .pdev-chev{transform:rotate(180deg)}
+/* Estado: forma + texto + color (nunca solo color) */
+.st{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--c,var(--st-miss));white-space:nowrap}
+.st i{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none;display:block}
+.st--ok{--c:var(--st-ok)}
+.st--idle{--c:var(--st-idle)}
+.st--idle i{background:linear-gradient(90deg,var(--c) 50%,transparent 50%);box-shadow:inset 0 0 0 1.5px var(--c)}
+.st--warn{--c:var(--st-warn)}
+.st--warn i{background:none;width:0;height:0;border-left:4.5px solid transparent;border-right:4.5px solid transparent;border-bottom:8px solid var(--c);border-radius:0}
+.st--err{--c:var(--st-err)}
+.st--err i{background:none;box-shadow:inset 0 0 0 1.5px var(--c)}
+.st--miss{--c:var(--st-miss)}
+.st--miss i{background:none;border:1.5px dashed var(--c)}
+.st small{font-weight:400;color:var(--dim)}
+.st--ok i{animation:livePulse 2.4s ease-out infinite}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--c) 42%,transparent)}70%{box-shadow:0 0 0 4px transparent}}
+.pdev-detail{grid-column:1/-1;display:none;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:5px 16px;padding:8px 2px 3px;font-size:11px;color:var(--dim);border-top:1px dotted var(--border);margin-top:7px}
+.pdev[aria-expanded="true"]+.pdev-detail{display:grid}
+.pdev-detail>div{min-width:0;overflow-wrap:anywhere}
+.pdev-detail>div:first-child{grid-column:1/-1}
+.pdev-detail b{color:var(--text);font-weight:500}
+.pdev-detail .pdev-detail-acts{display:flex;align-items:center;gap:6px;justify-content:flex-end;grid-column:1/-1}
+.pdev-detail .copy{background:none;border:1px solid var(--border);color:var(--dim);border-radius:4px;font-size:10px;padding:1px 6px;cursor:pointer;margin-left:6px}
+.pdev-detail .copy:hover{color:var(--text);border-color:#3a3f52}
 .kchip{font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:.6px;color:var(--c);background:var(--c-bg);border:1px solid color-mix(in srgb,var(--c) 30%,transparent);border-radius:4px;padding:2px 6px;white-space:nowrap;flex:none}
-.pdev--empty{padding:14px 8px;text-align:center;color:var(--dim);font-size:12px;border:1px dashed var(--border);border-radius:8px}
-.pack-foot{display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);padding-top:10px;font-size:11px}
+.pdev--empty{display:block;width:auto;padding:14px 8px;text-align:center;color:var(--dim);font-size:12px;border:1px dashed var(--border);border-radius:8px;cursor:default;min-height:0}
+.pdev--empty:hover{background:none}
+.pack-foot{display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);padding-top:10px;font-size:11px;flex-wrap:wrap}
 .pack-foot .mono{color:var(--dim)}
 .pack-acts{margin-left:auto;display:flex;gap:6px}
+@media(max-width:480px){
+  .packs-grid{grid-template-columns:1fr}
+  .pdev{grid-template-columns:26px 1fr}
+  .pdev-state{grid-column:2;grid-row:2;align-items:flex-start;text-align:left;flex-direction:row;gap:8px;padding-top:3px}
+  .pdev-ic{grid-row:1/2}
+  .pdev-body{grid-column:2}
+}
+@media(prefers-reduced-motion:reduce){
+  .pack-card{animation:none}
+  .st--ok i{animation:none}
+  .pdev-chev{transition:none}
+}
 .kind-pills{display:flex;gap:6px;flex-wrap:wrap}
 .kind-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:20px;font-size:12px;font-weight:600;color:var(--dim);background:var(--card);border:1px solid var(--border);cursor:pointer;transition:all .15s}
 .kind-pill:hover{color:var(--text);border-color:#3a3f52}
@@ -309,7 +362,27 @@ function crm(){return{
   async api(url,opts={}){let r=await fetch(url,opts);if(!r.ok){let d=await r.json().catch(()=>({}));let e=new Error(d.error?.message||('Error '+r.status));e.code=d.error?.code||null;e.status=r.status;throw e}return r.json()},
   async loadDashboard(){try{let d=await this.api('/api/v1/rooms');this.rooms=d.items||[];this.stats={t:this.rooms.length,f:this.rooms.filter(function(r){return r.status==='FREE'}).length,o:this.rooms.filter(function(r){return r.status==='OCCUPIED'}).length,ov:this.rooms.filter(function(r){return r.status==='OVERSTAY'}).length,cl:this.rooms.filter(function(r){return r.status==='CLEANING'}).length};this.loadAnomalySummary()}catch(e){}},
   async loadPacks(){try{let d=await this.api('/api/v1/device-packs');this.packs=d.items||[];this.deriveDevices()}catch(e){this.toastErr('Error cargando packs: '+e.message)}},
-   nav(p){this.p=p;this.modal.show=false;if(this._healthTimer){clearInterval(this._healthTimer);this._healthTimer=null}if(this._factoryTimer){clearInterval(this._factoryTimer);this._factoryTimer=null}if(p==='ro'){this.monTab='rooms';this.loadRoomTypes();this.loadDeviceStatus()}if(p==='dv')this.loadDevices();if(p==='pk')this.loadPacks();if(p==='st')this.loadStays();if(p==='qr')this.loadQrs();if(p==='dbts')this.loadDebts();if(p==='w')this.loadWorkers();if(p==='ky'){this.loadWorkers();this.loadWorkerRoles();this.loadRoomTypes();this.loadKeys()}if(p==='nc'){this.loadNfcCards()}if(p==='ac'){this.loadWorkers();this.loadAccessKeysForFilter();this.loadKeyAccesses()}if(p==='fd'){this.loadFactoryDevices();this._factoryTimer=setInterval(()=>this.loadFactoryDevices(true),5000)}if(p==='wr')this.loadWorkerRoles();if(p==='mon')this.loadMonitor();if(p==='us')this.loadCrmUsers();if(p==='cl')this.loadApiClients();if(p==='an'){this.loadAnomalies();this.loadEnabledTypes()}if(p==='db'){this.loadDashboard();this.loadAnomalySummary()}if(p==='he'){this.loadHealth();this._healthTimer=setInterval(function(){this.loadHealth()}.bind(this),15000)}if(p==='cfg')this.loadSettings()},
+  // F184: refresco de estado sin re-renderizar la tarjeta. Solo parchea la
+  // celda de estado de cada dispositivo y el resumen del pack, así no se pierde
+  // el detalle desplegado ni el foco del operador.
+  async refreshPackStatus(){
+    if(this.p!=='pk')return;
+    try{
+      let d=await this.api('/api/v1/device-packs'),packs=d.items||[];
+      packs.forEach(p=>{
+        (p.devices||[]).forEach(dev=>{
+          let host=document.querySelector('[data-pdev-state="'+dev.id+'"]');
+          if(!host)return;
+          let batt=(dev.battery_pct!==null&&dev.battery_pct!==undefined)?this.battHtml(dev.battery_pct,true):'';
+          let html=this.stHtml(dev.component_status||null)+batt+'<span class="pdev-chev" aria-hidden="true">▾</span>';
+          if(host.getAttribute('data-sig')!==html){host.innerHTML=html;host.setAttribute('data-sig',html)}
+        });
+        let h=document.querySelector('[data-pack-health="'+p.id+'"]');
+        if(h){let html=this.packHealthHtml(p);if(h.getAttribute('data-sig')!==html){h.innerHTML=html;h.setAttribute('data-sig',html)}}
+      });
+    }catch(e){}
+  },
+   nav(p){this.p=p;this.modal.show=false;if(this._healthTimer){clearInterval(this._healthTimer);this._healthTimer=null}if(this._factoryTimer){clearInterval(this._factoryTimer);this._factoryTimer=null}if(this._pkTimer){clearInterval(this._pkTimer);this._pkTimer=null}if(p==='ro'){this.monTab='rooms';this.loadRoomTypes();this.loadDeviceStatus()}if(p==='dv')this.loadDevices();if(p==='pk'){this.loadPacks();this._pkTimer=setInterval(()=>{if(document.visibilityState==='visible')this.refreshPackStatus()},15000)}if(p==='st')this.loadStays();if(p==='qr')this.loadQrs();if(p==='dbts')this.loadDebts();if(p==='w')this.loadWorkers();if(p==='ky'){this.loadWorkers();this.loadWorkerRoles();this.loadRoomTypes();this.loadKeys()}if(p==='nc'){this.loadNfcCards()}if(p==='ac'){this.loadWorkers();this.loadAccessKeysForFilter();this.loadKeyAccesses()}if(p==='fd'){this.loadFactoryDevices();this._factoryTimer=setInterval(()=>this.loadFactoryDevices(true),5000)}if(p==='wr')this.loadWorkerRoles();if(p==='mon')this.loadMonitor();if(p==='us')this.loadCrmUsers();if(p==='cl')this.loadApiClients();if(p==='an'){this.loadAnomalies();this.loadEnabledTypes()}if(p==='db'){this.loadDashboard();this.loadAnomalySummary()}if(p==='he'){this.loadHealth();this._healthTimer=setInterval(function(){this.loadHealth()}.bind(this),15000)}if(p==='cfg')this.loadSettings()},
   toastOk(m){this.toast={show:true,msg:m,type:'ok'};setTimeout(()=>this.toast.show=false,3000)},
   toastErr(m){this.toast={show:true,msg:m,type:'err'};setTimeout(()=>this.toast.show=false,4000)},
   async logout(){await fetch('/api/v1/crm/logout',{method:'POST'});window.location.href='/panel/login'},
@@ -855,14 +928,83 @@ function crm(){return{
     }
     return out.length?out.join(''):'<span class="spec-chip spec-chip--bare">Sin ficha técnica</span>';
   },
-  packSigHtml(pack){
-    let devs=pack.devices||[];
-    if(!devs.length)return'';
-    return'<div class="pack-sig" role="img" aria-label="Composición: '+devs.length+' dispositivos">'+devs.map(d=>'<i style="background:'+(this.KIND_COLOR[d.kind]||'#8b8fa3')+'" title="'+this.esc(d.kind)+'"></i>').join('')+'</div>';
+  // ─── F184: estado y detalle del listado de packs ───────────────────────
+  // El estado abierto se guarda fuera del estado reactivo de Alpine para que
+  // `loadPacks()` pueda repintar sin perder el detalle desplegado.
+  // ─── F184: presentación delegada a PackView (lógica pura testeada) ─────
+  // El estado abierto vive fuera del estado reactivo de Alpine para que
+  // `loadPacks()` pueda repintar sin perder el detalle desplegado.
+  packOpen(){ if(!window.__PK_OPEN){window.__PK_OPEN=new Set()} return window.__PK_OPEN },
+  humanAge(sec){ return window.PackView.humanAge(sec) },
+  packStateMeta(cs){ return window.PackView.stateMeta(cs) },
+  packReasonText(cs){ return window.PackView.reasonText(cs) },
+  stHtml(cs,chevron){ return window.PackView.statusHtml(cs,{chevron:!!chevron}) },
+  packModel(d){
+    let m=d.meta||{};
+    return m.model||m.radar_model||(m.radar_profile&&m.radar_profile.id)||'';
+  },
+  packMetaLine(d){
+    let cs=d.component_status,parts=[];
+    if(cs&&cs.headline)parts.push(this.esc(cs.headline));
+    let model=this.packModel(d);
+    if(model)parts.push(this.esc(model));
+    // No repetir el firmware si el dato clave ya lo compone.
+    let fwv=[d.firmware_variant,d.firmware_version].filter(Boolean).join(' ');
+    if(fwv&&(!cs||!cs.headline||cs.headline.indexOf(fwv)===-1))parts.push(this.esc(fwv));
+    // Transporte solo si es anómalo; el chip redundante desaparece.
+    let tr=(d.transport||'').toUpperCase();
+    if(tr==='SIMULATED'||tr==='TUYA'||tr==='UNKNOWN')parts.push(this.transportBadge(tr));
+    // Provisión solo cuando no es normal.
+    let st=d.integration_status&&d.integration_status.status;
+    if(st&&st!=='operational'&&st!=='associated')parts.push(this.provBadge(d.integration_status));
+    return parts.join(' · ');
+  },
+  packDetailHtml(d,cs){
+    let rows=[],meta=d.meta||{};
+    rows.push(['Identificador',('<span class="mono">'+this.esc(d.external_id||'—')+'</span>'+(d.external_id?'<button class="copy" title="Copiar identificador completo" @click.stop="copyPackId(\''+this.esc(String(d.external_id).replace(/'/g,''))+'\', $event)">copiar</button>':''))]);
+    if(cs&&cs.reason)rows.push(['Motivo',this.esc(this.packReasonText(cs))]);
+    if(d.subtype)rows.push(['Variante',this.esc(this.ESP_VARIANT_NAME[d.subtype]||d.subtype)]);
+    if(d.firmware_version)rows.push(['Firmware',this.esc([d.firmware_variant,d.firmware_version].filter(Boolean).join(' '))]);
+    if(meta.installation_pack)rows.push(['Pack grabado',this.esc(meta.installation_pack)]);
+    if(meta.mqtt_profile)rows.push(['Perfil MQTT',this.esc(meta.mqtt_profile)]);
+    if(d.antenna_name)rows.push(['Antena',this.esc(d.antenna_name)]);
+    if(d.battery_pct!==null&&d.battery_pct!==undefined)rows.push(['Batería',this.esc(d.battery_pct+'%')]);
+    if(cs&&cs.presence)rows.push(['Presencia',this.esc(cs.presence)]);
+    if(cs&&cs.telemetry_health)rows.push(['Telemetría',this.esc(cs.telemetry_health)]);
+    if(cs&&cs.connectivity)rows.push(['Conectividad',this.esc(cs.connectivity)]);
+    if(meta.door_state)rows.push(['Puerta',this.esc(String(meta.door_state))]);
+    if(meta.switch_state)rows.push(['Luz',this.esc(String(meta.switch_state))]);
+    if(cs&&cs.bench)rows.push(['Modo','banco · no cuenta en el resumen']);
+    if(cs&&cs.inherited)rows.push(['Estado','heredado del ESP']);
+    let acts='';
+    if(d.kind==='RPI')acts='<button class="icon-btn" title="Localizar (parpadeo LED)" @click.stop="identifyDevice('+d.id+')">'+this.crosshairSvg()+'</button><button class="icon-btn" title="Actualizar firmware" @click.stop="updateFirmware('+d.id+')">&#8679;</button>';
+    acts+='<button class="icon-btn" title="Editar" @click.stop="openDeviceForm('+d.id+')">'+this.pencilSvg()+'</button>';
+    return'<div class="pdev-detail">'+rows.map(function(r){return'<div>'+r[0]+': <b>'+r[1]+'</b></div>'}).join('')+'<div class="pdev-detail-acts">'+acts+'</div></div>';
   },
   packDevRow(d){
     let c=this.KIND_COLOR[d.kind]||'#8b8fa3',bg=this.KIND_BG[d.kind]||'rgba(139,143,163,.12)';
-    return'<li class="pdev"><span class="pdev-ic" style="--c:'+c+';--c-bg:'+bg+'">'+this.glyph(d.kind)+'</span><span class="pdev-txt"><span class="pdev-lb">'+this.esc(d.label||this.KIND_NAME[d.kind]||d.kind)+'</span><span class="pdev-id mono">'+this.esc(d.external_id||'')+'</span></span>'+this.kindChip(d.kind)+this.transportBadge(d.transport)+this.provBadge(d.integration_status)+this.battHtml(d.battery_pct,false)+'</li>';
+    let cs=d.component_status||null,open=this.packOpen().has(Number(d.id));
+    let name=this.esc(d.label||this.KIND_NAME[d.kind]||d.kind);
+    let batt=(d.battery_pct!==null&&d.battery_pct!==undefined)?this.battHtml(d.battery_pct,true):'';
+    return'<li><button type="button" class="pdev" data-pdev="'+d.id+'" aria-expanded="'+(open?'true':'false')+'" @click="togglePackDevice($event,'+d.id+')">'
+      +'<span class="pdev-ic" style="--c:'+c+';--c-bg:'+bg+'">'+this.glyph(d.kind)+'</span>'
+      +'<span class="pdev-body"><span class="pdev-lb">'+name+'</span><span class="pdev-meta">'+this.packMetaLine(d)+'</span><span class="pdev-id">'+this.esc(d.external_id||'')+'</span></span>'
+      +'<span class="pdev-state" data-pdev-state="'+d.id+'" data-sig="">'+this.stHtml(cs,true)+batt+'</span>'
+      +'</button>'+this.packDetailHtml(d,cs)+'</li>';
+  },
+  togglePackDevice(ev,id){
+    let set=this.packOpen(),btn=ev.currentTarget,open=!set.has(Number(id));
+    open?set.add(Number(id)):set.delete(Number(id));
+    btn.setAttribute('aria-expanded',open?'true':'false');
+  },
+  copyPackId(text,ev){
+    if(ev)ev.stopPropagation();
+    let done=function(){if(ev&&ev.currentTarget){let b=ev.currentTarget,t=b.textContent;b.textContent='✓';setTimeout(function(){b.textContent=t},1200)}};
+    try{navigator.clipboard.writeText(text).then(done,function(){});}catch(e){}
+  },
+  packHealthHtml(p){ return window.PackView.healthHtml(p) },
+  packSigHtml(pack){
+    return'<div class="pack-health" data-pack-health="'+pack.id+'">'+this.packHealthHtml(pack)+'</div>';
   },
   devCard(d,idx){
     let c=this.KIND_COLOR[d.kind]||'#8b8fa3',bg=this.KIND_BG[d.kind]||'rgba(139,143,163,.12)';
@@ -916,9 +1058,8 @@ function crm(){return{
       ?'<div class="packs-grid">'+packs.map((p,i)=>{
         let room=p.room_id?'<span class="room-pill">'+this.esc(this.roomCodeById(p.room_id))+'</span>':'<span class="room-pill room-pill--none" title="Asigna este pack desde la vista Habitaciones">Sin asignar</span>';
         let pilot=p.code==='PACK_ZIGBEE'?'<span class="tchip" style="--tc:#8aa4ff;--tcbg:rgba(108,142,224,.16)">ZIGBEE</span>':'';
-        let ant = p.antenna_name
-          ? '<span class="tchip" style="--tc:#4caf93;--tcbg:rgba(76,175,147,.14)" title="Antena asignada">📡 '+this.esc(p.antenna_name)+'</span>'
-          : '<span class="tchip" style="--tc:#8b8fa3;--tcbg:rgba(139,143,163,.12)" title="Sin antena Zigbee asignada">📡 Sin antena</span>';
+        // La antena base va como texto en la cabecera; aquí solo los avisos.
+        let ant = '';
         if (p.antenna_state === 'PARTIAL') {
           ant += '<span class="tchip" style="--tc:#e0a33a;--tcbg:rgba(224,163,58,.14)" title="Hay dispositivos en dos antenas">⚠ PARCIAL'+(p.pending_antenna_name?' → '+this.esc(p.pending_antenna_name):'')+'</span>';
         } else if (p.antenna_state === 'IN_PROGRESS') {
@@ -927,7 +1068,19 @@ function crm(){return{
         let devs=p.devices||[];
         let list=devs.length?'<ul class="pack-devs">'+devs.map(d=>this.packDevRow(d)).join('')+'</ul>':'<div class="pdev pdev--empty">Ningún dispositivo en este pack · <button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Añadir</button></div>';
         let up=window.PanelFormat?window.PanelFormat.dateTime(p.updated_at):(p.updated_at||'—');
-        return'<article class="pack-card" style="--i:'+i+'"><header class="pack-head"><div class="pack-id"><span class="pack-code mono">'+this.esc(p.code)+'</span> <h3 class="pack-name">'+this.esc(p.name)+'</h3>'+pilot+ant+'</div>'+room+'</header>'+this.packSigHtml(p)+list+'<footer class="pack-foot"><span class="mono">'+devs.length+' dispositivo'+(devs.length===1?'':'s')+'</span><span class="dim">'+up+'</span><span class="pack-acts"><button class="btn btn-o btn-xs" @click="openAntennaTransfer('+p.id+')">📡 Antena</button><button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Editar</button><button class="btn btn-d btn-xs" @click="deletePack('+p.id+')">Eliminar</button></span></footer></article>';
+        let antennaLine='<div class="pack-antenna"><span title="Antena Zigbee asignada"><b style="font-weight:500">Antena:</b> '+(p.antenna_name?this.esc(p.antenna_name):'sin asignar')+'</span><span class="dim">· actualizado '+this.esc(up)+'</span>'+ant+'</div>';
+        return'<article class="pack-card" style="--i:'+i+'">'
+          +'<header class="pack-head"><div class="pack-id">'
+            +'<span class="pack-code mono">'+this.esc(p.code)+'</span>'
+            +'<h3 class="pack-name">'+this.esc(p.name)+'</h3>'
+            +(pilot?'<div class="pack-tags">'+pilot+'</div>':'')
+          +'</div>'+room+'</header>'
+          +'<div class="pack-health" data-pack-health="'+p.id+'">'+this.packHealthHtml(p)+'</div>'
+          +antennaLine
+          +list
+          +'<footer class="pack-foot"><span class="mono">'+devs.length+' dispositivo'+(devs.length===1?'':'s')+'</span>'
+            +'<span class="pack-acts"><button class="btn btn-o btn-xs" @click="openAntennaTransfer('+p.id+')">Antena</button><button class="btn btn-o btn-xs" @click="openPackForm('+p.id+')">Editar</button><button class="btn btn-d btn-xs" @click="deletePack('+p.id+')">Eliminar</button></span></footer>'
+          +'</article>';
       }).join('')+'</div>'
       :'<div class="empty"><div class="empty-glyph">'+this.boxSvg()+'</div><h2>No hay packs todavía</h2><p>Crea tu primer pack para agrupar los dispositivos de una habitación.</p><button class="btn btn-p" @click="openPackForm()">+ Nuevo pack</button></div>';
     return'<div class="ph"><h1>Packs de dispositivos</h1><p>Agrupaciones de hardware instalado por habitación</p></div>'

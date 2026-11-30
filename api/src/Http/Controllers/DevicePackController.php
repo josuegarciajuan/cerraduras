@@ -6,8 +6,10 @@ use App\Domain\Devices\ApplyPackService;
 use App\Domain\Devices\Device;
 use App\Domain\Devices\DeviceIntegrationStatusService;
 use App\Domain\Devices\DevicePackRepository;
+use App\Domain\Rooms\RoomPackComponents;
 use App\Http\Request;
 use App\Http\Response;
+use App\Infrastructure\Sensors\RadarComponentStatusProvider;
 use App\Support\Errors\ApiException;
 use App\Support\Json\JsonBody;
 
@@ -16,26 +18,59 @@ final class DevicePackController
     private DevicePackRepository $packRepo;
     private ApplyPackService $applyPackService;
     private DeviceIntegrationStatusService $status;
+    private RoomPackComponents $components;
+    private RadarComponentStatusProvider $radarStatus;
 
     public function __construct(
         DevicePackRepository $packRepo,
         ApplyPackService $applyPackService,
-        ?DeviceIntegrationStatusService $status = null
+        ?DeviceIntegrationStatusService $status = null,
+        ?RoomPackComponents $components = null,
+        ?RadarComponentStatusProvider $radarStatus = null
     ) {
         $this->packRepo         = $packRepo;
         $this->applyPackService = $applyPackService;
         $this->status           = $status ?? new DeviceIntegrationStatusService();
+        $this->components       = $components ?? new RoomPackComponents();
+        $this->radarStatus      = $radarStatus ?? new RadarComponentStatusProvider();
     }
 
     /** @return array<string,mixed> */
     private function serialize(\App\Domain\Devices\DevicePack $pack): array
     {
         $data = $pack->toArray();
+        $now = time();
+
+        // F184: `integration_status` es la semántica Zigbee de siempre; el
+        // estado que pinta el listado es `component_status`, calculado con las
+        // mismas reglas que el listado de habitaciones (F182/F183).
         foreach ($data['devices'] as &$device) {
             $device['transport'] = $device['transport'] ?? Device::TRANSPORT_UNKNOWN;
             $device['integration_status'] = $this->status->forRow($device);
+            if (strtoupper((string) ($device['kind'] ?? '')) === Device::KIND_PRESENCE) {
+                $device['radar_status'] = $this->radarStatus->forDevice($device, $now);
+            }
         }
         unset($device);
+
+        $packCode = isset($data['code']) && is_string($data['code']) && $data['code'] !== ''
+            ? $data['code'] : null;
+        $status = $this->components->statusByDevice($data['devices'] ?? [], [
+            'now' => $now,
+            'pack_code' => $packCode,
+        ]);
+
+        $byId = [];
+        foreach ($status['devices'] as $row) {
+            $byId[(int) $row['id']] = $row;
+        }
+        foreach ($data['devices'] as &$device) {
+            $device['component_status'] = $byId[(int) ($device['id'] ?? 0)] ?? null;
+        }
+        unset($device);
+
+        $data['health_summary'] = $status['summary'] + ['worst_state' => $status['worst_state']];
+
         return $data;
     }
 

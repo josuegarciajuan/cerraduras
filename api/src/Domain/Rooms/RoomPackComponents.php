@@ -114,6 +114,225 @@ final class RoomPackComponents
     }
 
     /**
+     * F184: estado por DISPOSITIVO, en el orden recibido.
+     *
+     * El listado de packs muestra una fila por dispositivo instalado, no los
+     * seis roles de sala: un pack puede tener dos radares o dispositivos sin
+     * rol (`CAMERA`, `SCANNER`…). Reutiliza exactamente las mismas reglas que
+     * `forDevices()` (liveness + integration status + radar vivo) para que
+     * Habitaciones y Packs no puedan contradecirse.
+     *
+     * Dos matices propios del listado:
+     *  - puerta y luz son edge-triggered: sin actividad reciente se marcan
+     *    `idle` («en espera») y NO como averiadas mientras hayan emitido alguna
+     *    vez y el mapeo exista;
+     *  - un dispositivo en modo banco (`meta.staging`) se marca `bench` y no
+     *    cuenta para el resumen del pack.
+     *
+     * @param list<array<string,mixed>> $devices Filas con las claves que acepta
+     *        `forDevices()`, más `radar_status` opcional para `PRESENCE`.
+     * @param array{now?:int,pack_code?:?string,probe_ttl?:int,push_ttl?:int,presence_stale?:int} $options
+     * @return array{devices:list<array<string,mixed>>,summary:array<string,int>,worst_state:string}
+     */
+    public function statusByDevice(array $devices, array $options = []): array
+    {
+        $now = (int) ($options['now'] ?? time());
+        $packCode = $options['pack_code'] ?? null;
+        $probeTtl = (int) ($options['probe_ttl'] ?? 600);
+        $pushTtl  = (int) ($options['push_ttl'] ?? 600);
+        $presenceStale = (int) ($options['presence_stale'] ?? 300);
+
+        $esp = null;
+        foreach ($devices as $device) {
+            if (strtoupper((string) ($device['kind'] ?? '')) === Device::KIND_RPI) {
+                $esp = $this->single($device, $now, $probeTtl, $pushTtl, $presenceStale, $packCode);
+                break;
+            }
+        }
+
+        $items = [];
+        $summary = [
+            self::STATE_OK => 0,
+            self::STATE_WARNING => 0,
+            self::STATE_ERROR => 0,
+            self::STATE_MISSING => 0,
+            'total' => 0,
+            'bench' => 0,
+        ];
+
+        foreach ($devices as $device) {
+            $kind = strtoupper((string) ($device['kind'] ?? ''));
+            $meta = $this->metaOf($device);
+            $bench = !empty($meta['staging']);
+
+            $component = $this->componentForDevice($device, $esp, $now, $probeTtl, $pushTtl, $presenceStale, $packCode);
+            $state = (string) ($component['state'] ?? self::STATE_MISSING);
+            $reason = $component['reason'] ?? null;
+            $edge = in_array($kind, [Device::KIND_PROXIMITY, Device::KIND_SWITCH], true);
+
+            // Edge-triggered: un silencio con mapeo y evidencia previa es
+            // «en espera», no una caída. Nunca se contactó => sigue en aviso.
+            $liveness = (string) ($component['liveness'] ?? 'unknown');
+            $age = $component['age_seconds'] ?? null;
+            if ($edge
+                && $state === self::STATE_WARNING
+                && in_array($reason, ['no_signal', 'stale'], true)
+                && ($component['last_signal_at'] ?? null) !== null
+            ) {
+                $state = self::STATE_OK;
+                $reason = 'idle_no_changes';
+                $liveness = 'idle';
+            } elseif ($edge
+                && $state === self::STATE_OK
+                && is_numeric($age)
+                && (int) $age > $pushTtl
+                && ($component['last_signal_at'] ?? null) !== null
+            ) {
+                // `integration_status` da «operational» a la puerta y a la luz
+                // mientras exista cualquier señal; para la UI, una señal más
+                // antigua que el TTL de push es «sin cambios», no actividad.
+                $reason = 'idle_no_changes';
+                $liveness = 'idle';
+            }
+            if ($bench) {
+                $reason = $reason ?? 'bench';
+                $liveness = $liveness === 'unknown' ? 'bench' : $liveness;
+            }
+
+            $component['id'] = (int) ($device['id'] ?? 0);
+            $component['state'] = $state;
+            $component['reason'] = $reason;
+            $component['liveness'] = $liveness;
+            $component['kind'] = $kind;
+            $component['edge_triggered'] = $edge;
+            $component['bench'] = $bench;
+            $component['inherited'] = $reason === 'inherited_from_esp';
+            $component['headline'] = $this->headlineFor($kind, $component, $meta, $device);
+
+            $items[] = $component;
+
+            if ($bench) {
+                $summary['bench']++;
+                continue;
+            }
+            $summary['total']++;
+            if (!array_key_exists($state, $summary)) {
+                $state = self::STATE_WARNING;
+            }
+            $summary[$state]++;
+        }
+
+        $worst = self::STATE_OK;
+        foreach ([self::STATE_ERROR, self::STATE_WARNING, self::STATE_MISSING] as $candidate) {
+            if (($summary[$candidate] ?? 0) > 0) {
+                $worst = $candidate;
+                break;
+            }
+        }
+
+        return ['devices' => $items, 'summary' => $summary, 'worst_state' => $worst];
+    }
+
+    /**
+     * Misma decisión que `forDevices()` pero para una sola fila.
+     *
+     * @param array<string,mixed> $device
+     * @param array<string,mixed>|null $esp
+     */
+    private function componentForDevice(
+        array $device,
+        ?array $esp,
+        int $now,
+        int $probeTtl,
+        int $pushTtl,
+        int $presenceStale,
+        ?string $packCode
+    ): array {
+        $kind = strtoupper((string) ($device['kind'] ?? ''));
+        if ($kind === Device::KIND_SCANNER || $kind === Device::KIND_LOCK) {
+            return $this->satellite($device, $esp ?? $this->missing('not_installed'), $now, $probeTtl, $pushTtl, $presenceStale);
+        }
+        if ($kind === Device::KIND_SWITCH) {
+            return $this->light($device, $now, $probeTtl, $pushTtl, $presenceStale);
+        }
+        if ($kind === Device::KIND_PRESENCE && is_array($device['radar_status'] ?? null)) {
+            return $this->radarFromStatus($device, $device['radar_status']);
+        }
+        return $this->single($device, $now, $probeTtl, $pushTtl, $presenceStale, $packCode);
+    }
+
+    /**
+     * Dato clave de la segunda línea de la fila. Texto corto, en español y sin
+     * depender de emojis para que sea legible en mono y en lector de pantalla.
+     *
+     * @param array<string,mixed> $component
+     * @param array<string,mixed> $meta
+     * @param array<string,mixed> $device
+     */
+    private function headlineFor(string $kind, array $component, array $meta, array $device = []): string
+    {
+        switch ($kind) {
+            case Device::KIND_RPI:
+                // `detail` ya compone variante + versión de firmware.
+                $detail = isset($component['detail']) && is_string($component['detail'])
+                    ? $component['detail'] : '';
+                return $detail !== '' ? $detail : 'ESP32';
+
+            case Device::KIND_SCANNER:
+                return 'Lector QR';
+
+            case Device::KIND_LOCK:
+                $state = isset($meta['actuator_state']) && is_string($meta['actuator_state'])
+                    ? strtoupper($meta['actuator_state']) : null;
+                return $state === 'OPEN' ? 'Cerrojo abierto'
+                    : ($state === 'CLOSED' ? 'Cerrojo cerrado' : 'Cerradura');
+
+            case Device::KIND_PROXIMITY:
+                $state = isset($meta['door_state']) && is_string($meta['door_state'])
+                    ? strtoupper($meta['door_state']) : null;
+                if ($state === 'OPEN') {
+                    return 'Abierta';
+                }
+                if ($state === 'CLOSED') {
+                    return 'Cerrada';
+                }
+                return 'Sin lecturas de puerta';
+
+            case Device::KIND_SWITCH:
+                $value = isset($component['value']) && is_string($component['value'])
+                    ? strtoupper($component['value']) : null;
+                if ($value === 'ON') {
+                    return 'Encendida';
+                }
+                if ($value === 'OFF') {
+                    return 'Apagada';
+                }
+                return 'Sin confirmar';
+
+            case Device::KIND_CAMERA:
+                $pos = isset($meta['position']) && is_string($meta['position'])
+                    ? strtoupper($meta['position']) : '';
+                if ($pos === '') {
+                    $pos = isset($device['subtype']) && is_string($device['subtype'])
+                        ? strtoupper($device['subtype']) : '';
+                }
+                return $pos === 'EXTERIOR' ? 'Cámara exterior'
+                    : ($pos === 'INTERIOR' ? 'Cámara interior' : 'Cámara');
+
+            case Device::KIND_PRESENCE:
+                return match ((string) ($component['presence'] ?? 'unknown')) {
+                    'present' => 'Presencia detectada',
+                    'absent'  => 'Sin presencia',
+                    default   => 'Sin datos de presencia',
+                };
+        }
+
+        return isset($component['detail']) && $component['detail'] !== ''
+            ? (string) $component['detail']
+            : '';
+    }
+
+    /**
      * F183: el radar se evalúa con su salud viva (`radar_status`), no con
      * `devices.last_seen_at`. `last_seen_at` solo avanza con evidencia
      * material; una república cacheada mantiene el sensor vivo sin tocarlo.
