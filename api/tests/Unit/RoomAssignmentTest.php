@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F185 — Asignación de pack y hueco del plano desde el cajón de la habitación.
+ * F186 — Asignación de pack y hueco del plano desde el cajón de la habitación.
  *
  * Comprobaciones de contrato: rutas, códigos de conflicto, que el camino
  * inseguro del panel haya desaparecido y que la UI deshabilite lo ocupado.

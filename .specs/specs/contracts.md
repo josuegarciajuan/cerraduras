@@ -18645,7 +18645,7 @@ Cada dispositivo añade `component_status` (nunca sustituye a
 - El orden de `devices` y el resto de campos no cambian; el contrato es
   aditivo y compatible con clientes antiguos.
 
-## F185 — Pack y hueco desde el cajón
+## F186 — Pack y hueco desde el cajón
 
 ```
 GET  /api/v1/rooms/{id}/assignables?layout=viavalentia     (rooms:read)

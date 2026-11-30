@@ -38,7 +38,7 @@ final class MapAssignmentService
     }
 
     /**
-     * `$revision === null` se usa desde el cajón de la habitación (F185): no se
+     * `$revision === null` se usa desde el cajón de la habitación (F186): no se
      * compara con la revisión del cliente, pero se bloquea el layout y se
      * revalidan los huecos dentro de la transacción.
      *
@@ -136,7 +136,7 @@ final class MapAssignmentService
                     'kind' => $kind,
                     'room_id' => $roomId,
                     'camera_id' => $cameraId,
-                    // F185: el panel CRM pide que el hueco esté libre (o ya sea
+                    // F186: el panel CRM pide que el hueco esté libre (o ya sea
                     // de esta sala). Se valida dentro de la transacción.
                     'expect_empty' => !empty($change['expect_empty']),
                 ];
@@ -405,7 +405,7 @@ final class MapAssignmentService
             return 1;
         }
 
-        // F185: el hueco debe estar libre (o ser ya de esta misma sala).
+        // F186: el hueco debe estar libre (o ser ya de esta misma sala).
         if (!empty($change['expect_empty'])
             && $current !== false
             && $current['room_id'] !== null

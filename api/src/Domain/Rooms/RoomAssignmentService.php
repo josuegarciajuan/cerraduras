@@ -14,7 +14,7 @@ use App\Support\Errors\UnprocessableException;
 use PDO;
 
 /**
- * RoomAssignmentService — F185.
+ * RoomAssignmentService — F186.
  *
  * Punto único para cambiar el pack y el hueco del plano de una habitación
  * desde el cajón del panel CRM.

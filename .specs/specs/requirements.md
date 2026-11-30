@@ -15848,7 +15848,7 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
 - **RF-744.** Sin migración, sin Tuya, sin MQTT desde la API y sin pollers de
   sistema nuevos.
 
-## Fase F185 — Pack y hueco del plano desde el cajón de la habitación (RF-745…RF-756)
+## Fase F186 — Pack y hueco del plano desde el cajón de la habitación (RF-745…RF-756)
 
 - **RF-745.** El cajón de detalle de una habitación (`/panel → Habitaciones → Ver`)
   ofrece una tarjeta «Pack y posición en el plano» con el pack actual y la

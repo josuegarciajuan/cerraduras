@@ -97,7 +97,7 @@
     o.roomControls = {};
     o.roomControlsList = [];
     o.roomStatus = null;
-    // F185: packs y huecos del plano que puede elegir la sala del cajón.
+    // F186: packs y huecos del plano que puede elegir la sala del cajón.
     o.roomAssignables = null;
     o.roomActionBusy = {};
     o.stayStatusFilter = '';
@@ -2049,7 +2049,7 @@
         var d = await this.api('/api/v1/analytics/rooms/' + id + '?days=' + this.analyticsDays);
         this.roomDetailData = d;
         this.roomStatus = await this.api('/api/v1/rooms/' + id + '/status');
-        // F185: packs y huecos del plano que puede elegir esta sala.
+        // F186: packs y huecos del plano que puede elegir esta sala.
         try {
           this.roomAssignables = await this.api('/api/v1/rooms/' + id + '/assignables');
         } catch (e) { this.roomAssignables = null; }
@@ -2124,7 +2124,7 @@
         + '</div></div>';
     };
 
-    /* ── F185: pack y hueco del plano desde el cajón ─────────────────── */
+    /* ── F186: pack y hueco del plano desde el cajón ─────────────────── */
     o.renderRoomAssignmentCard = function (id) {
       var a = this.roomAssignables;
       var head = '<div class="card" style="margin-bottom:12px"><div class="card-head"><h3>Pack y posición en el plano</h3>'

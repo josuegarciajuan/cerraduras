@@ -691,7 +691,7 @@ function crm(){return{
     let that=this;
     try{
       // El pack y la posición del plano se cambian desde el detalle de la sala
-      // (F185), con validación de «pack/hueco en uso».
+      // (F186), con validación de «pack/hueco en uso».
       let body={code:f.code.trim(),room_type_id:parseInt(f.room_type_id),notes:f.notes&&f.notes.trim()?f.notes.trim():null,floor:f.floor};
       if(id){await this.api('/api/v1/rooms/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
       else{await this.api('/api/v1/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}

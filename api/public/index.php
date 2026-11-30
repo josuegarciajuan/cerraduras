@@ -2202,7 +2202,7 @@ $roomControlController = new RoomControlController(
     $roomRepo
 );
 
-// F185: pack y hueco del plano desde el cajón de la habitación (cambios seguros).
+// F186: pack y hueco del plano desde el cajón de la habitación (cambios seguros).
 $roomAssignmentController = new \App\Http\Controllers\RoomAssignmentController($pdo);
 
 // F143: ocupaciones físicas por habitación (listado y detalle de solo lectura).
@@ -2522,7 +2522,7 @@ $router->post(
     [$roomControlController, 'reset'],
     $authFactory(['rooms:state'])
 );
-// F185: pack y hueco del plano desde el cajón. Los cambios nunca roban un
+// F186: pack y hueco del plano desde el cajón. Los cambios nunca roban un
 // recurso de otra habitación (409 pack_in_use / slot_in_use).
 $router->get(
     '/api/v1/rooms/{id}/assignables',

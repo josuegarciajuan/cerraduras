@@ -33,7 +33,7 @@ final class ApplyPackService
      *   - `replace` (legacy): si el pack está en otra sala se le quita en
      *     silencio y esa sala se resetea. Lo usan los flujos históricos
      *     (`/apply-pack`, registro de dispositivos).
-     *   - `safe` (panel CRM, F185): un pack que ya pertenece a otra sala
+     *   - `safe` (panel CRM, F186): un pack que ya pertenece a otra sala
      *     responde `409 pack_in_use` con la sala que lo ocupa. Nunca se roba.
      *
      * @param int $packId 0 to remove the pack from the room.
@@ -74,7 +74,7 @@ final class ApplyPackService
                 throw new ApiException(404, 'not_found', 'Pack no encontrado');
             }
 
-            // F185: en modo `safe` se comprueba (y bloquea) quién tiene el pack
+            // F186: en modo `safe` se comprueba (y bloquea) quién tiene el pack
             // dentro de la misma transacción, así dos asignaciones simultáneas
             // no pueden dejarlo en dos salas.
             $oldRooms = $this->pdo->prepare(

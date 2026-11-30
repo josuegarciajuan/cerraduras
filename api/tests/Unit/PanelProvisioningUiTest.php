@@ -45,7 +45,7 @@ $checks = [
     ['room form type field', 'id="rmf_type"'],
     ['room create endpoint', "api('/api/v1/rooms'"],
     ['room update endpoint', "api('/api/v1/rooms/'+id"],
-    // F185: el pack no se asigna desde el modal de sala; el cajón de la
+    // F186: el pack no se asigna desde el modal de sala; el cajón de la
     // habitación es la única vía y solo ofrece packs y huecos libres.
     ['sin selector de pack en el modal', 'id="rmf_pack"', false],
     ['sin apply-pack en el panel', "/apply-pack/'+desired", false],
@@ -74,7 +74,7 @@ foreach ($checks as $check) {
     }
 }
 
-// F185: el pack y el hueco se cambian desde el cajón de la habitación.
+// F186: el pack y el hueco se cambian desde el cajón de la habitación.
 $panelJs = (string) file_get_contents(__DIR__ . '/../../public/panel/assets/panel-v2.js');
 $f185 = [
     ['tarjeta de pack y posición en el cajón', 'renderRoomAssignmentCard'],

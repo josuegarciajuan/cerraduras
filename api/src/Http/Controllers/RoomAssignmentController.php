@@ -10,7 +10,7 @@ use App\Support\Errors\BadRequestException;
 use PDO;
 
 /**
- * RoomAssignmentController — F185.
+ * RoomAssignmentController — F186.
  *
  *   GET  /api/v1/rooms/{id}/assignables   packs y huecos (libres/ocupados)
  *   PUT  /api/v1/rooms/{id}/pack          {"pack_id": 12|null}

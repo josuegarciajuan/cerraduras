@@ -29032,7 +29032,7 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
   44 px mínimos; `aria-hidden` en el glifo; `title` con motivo y edad.
 - **Sin migración, sin Tuya, sin MQTT desde la API y sin pollers de sistema.**
 
-## F185 — Pack y hueco del plano desde el cajón de la habitación
+## F186 — Pack y hueco del plano desde el cajón de la habitación
 
 - **Servicio único.** `App\Domain\Rooms\RoomAssignmentService` (creado con
   `RoomAssignmentService::make($pdo)`) concentra `options()`, `assignPack()` y
