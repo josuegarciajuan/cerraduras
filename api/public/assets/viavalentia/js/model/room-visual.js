@@ -95,6 +95,26 @@
     return Array.isArray(value) ? value : [];
   }
 
+  /**
+   * F188: veredicto de ocupación calculado por el servidor
+   * (`RoomOccupancyTruth`). Cuando falta, el cliente conserva el
+   * comportamiento histórico para no romper vistas antiguas.
+   */
+  function occupancyTruth(view) {
+    var t = view && view.occupancy_truth;
+    return t && typeof t === 'object' && t.verdict ? t : null;
+  }
+
+  function truthVerdict(view) {
+    var t = occupancyTruth(view);
+    return t ? String(t.verdict) : null;
+  }
+
+  function truthBlocksOccupancy(view) {
+    var verdict = truthVerdict(view);
+    return verdict !== null && verdict !== 'OCCUPIED_CONFIRMED' && verdict !== 'VACANT_CONFIRMED';
+  }
+
   /** Estado del badge equivalente al del dashboard. */
   function stateNameFor(view) {
     var live = view.live || {};
@@ -104,12 +124,17 @@
     var reserved = view.reservation && view.reservation.active;
 
     if (view.unassigned === true) return 'SIN_ASIGNAR';
-    if (view.device_state === 'NO_DEVICES') return 'SIN_CONFIGURAR';
+    var verdict = truthVerdict(view);
+    if (verdict === 'NO_DEVICES' || view.device_state === 'NO_DEVICES') return 'SIN_CONFIGURAR';
     if (view.status === 'OUT_OF_SERVICE') return 'FUERA_SERVICIO';
     if (view.status === 'CLEANING') return 'LIMPIEZA';
 
     // Acceso concedido reciente (QR/llave) o acceso pendiente.
     if (key === 'pending' || occ === 'ACCESS_PENDING') return 'QR_OK';
+
+    // F188: con evidencia contradictoria o caducada no se afirma ocupación.
+    if (truthBlocksOccupancy(view)) return 'OCUPACION_SIN_CONFIRMAR';
+    if (verdict === 'OCCUPIED_CONFIRMED') return 'OCUPADA';
 
     // Verificaciones y salidas.
     if (occ === 'ENTRY_VERIFY') return 'VERIFICANDO_ENTRADA';
@@ -142,9 +167,14 @@
     if (stateName === 'QR_OK') return 'AT_QR';
     if (stateName === 'QR_DISPONIBLE') return 'NEAR_QR';
     if (stateName === 'QR_ESPERANDO') return 'AT_QR';
-    if (c && occ) {
-      var pos = c.resolveStandardMonigote(occ, doorOpen);
-      if (pos) return pos;
+    // F188: sin evidencia suficiente no se resuelve la ocupación por el estado
+    // bruto del motor; se usa la posición declarada del estado visual.
+    var verdict = truthVerdict(view);
+    if (verdict === null || verdict === 'OCCUPIED_CONFIRMED' || verdict === 'VACANT_CONFIRMED') {
+      if (c && occ) {
+        var pos = c.resolveStandardMonigote(occ, doorOpen);
+        if (pos) return pos;
+      }
     }
     var table = states();
     var def = table && table.STATES ? table.STATES[stateName] : null;
@@ -177,6 +207,23 @@
     var accessAt = ts(access.occurred_at);
     var accessOk = access.result === 'OK' && access.kind !== 'DENIED';
     var recentAccess = accessOk && accessAt !== null && now - accessAt < ACCESS_FLASH_MS;
+
+    // F188: el servidor decide si la evidencia basta. Sin evidencia no se
+    // pinta a nadie dentro «seguro»; como mucho, umbral con «?».
+    var verdict = truthVerdict(view);
+    if (verdict !== null) {
+      if (verdict === 'OCCUPIED_CONFIRMED') return doorOpen ? 'THRESHOLD' : 'INSIDE';
+      if (verdict === 'VACANT_CONFIRMED') {
+        if (pendingKey || occ === 'ACCESS_PENDING' || recentAccess) {
+          return doorOpen ? 'THRESHOLD' : 'AT_DOOR';
+        }
+        if (!doorOpen || live.door_stale === true) return 'NONE';
+        return 'THRESHOLD';
+      }
+      var freshDoor = doorOpen && live.door_stale !== true;
+      var active = presencePresent || pendingKey || recentAccess || stateName === 'QR_OK';
+      return active && freshDoor ? 'THRESHOLD' : 'NONE';
+    }
 
     var occupied = occ === 'OCCUPIED' || (view.stay && view.stay.guest_inside === true);
     var inTransition = occ === 'DOOR_OPEN' || occ === 'ENTRY_VERIFY'
@@ -236,6 +283,12 @@
   /** Presencia «enganchada»: la decide el sistema (motor de ocupación). */
   function presenceFor(view) {
     var occ = (view.occupancy || {}).state;
+    var verdict = truthVerdict(view);
+    if (verdict !== null) {
+      if (verdict === 'OCCUPIED_CONFIRMED') return 'LATCHED';
+      if (verdict === 'VACANT_CONFIRMED' || verdict === 'NO_DEVICES') return 'NONE';
+      return 'UNCERTAIN';
+    }
     if (occ === 'OCCUPIED' || occ === 'EXIT_VERIFY') return 'LATCHED';
     if (occ === 'OCCUPANCY_UNCERTAIN') return 'UNCERTAIN';
     return 'NONE';
@@ -417,6 +470,7 @@
         edges: presenceFor(view) !== 'NONE',
         state: (view.occupancy || {}).state || null,
       },
+      occupancyTruth: occupancyTruth(view),
       stay: stay,
       qrToken: (view.qr || {}).status === 'SCANNABLE',
       qrStatus: (view.qr || {}).status || 'NONE',

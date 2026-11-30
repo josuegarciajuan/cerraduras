@@ -50,7 +50,7 @@ function baseView(extra) {
 }
 
 // ── Tabla compartida ─────────────────────────────────────────────────
-check(Object.keys(States.STATES).length === 22, 'la tabla compartida tiene los 22 estados');
+check(Object.keys(States.STATES).length === 23, 'la tabla compartida tiene los 23 estados (F188 añade ocupación sin confirmar)');
 check(Object.keys(States.MONIGOTE_POS).length === 7, 'la tabla compartida tiene las 7 posiciones');
 const validPos = Object.keys(States.MONIGOTE_POS);
 const badPos = Object.entries(States.STATES).filter(([, def]) => !validPos.includes(def.moni));
@@ -262,6 +262,49 @@ check(unassignedHealth.health.hasDown === false && unassignedHealth.health.hasBa
 check(unassignedHealth.health.down.length === 0 && unassignedHealth.health.batteryLow.length === 0, 'hueco sin habitación sin lista de caídos');
 const anomalies = VV.derive(baseView({ anomalies_open: 1, anomalies: [{ type: 'A7', severity: 'HIGH', detected_at: '2026-11-23T11:50:00Z' }] }), NOW);
 check(anomalies.anomalies[0].name === 'Puerta abierta sin presencia', 'anomalía con nombre legible');
+
+// ── F188: veredicto de ocupación ─────────────────────────────────────
+const unverifiable = VV.derive(baseView({
+  occupancy_truth: { verdict: 'UNVERIFIABLE', reason: 'presence_stale' },
+  occupancy: { state: 'OCCUPIED', deadline_at: null },
+  live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: true, presence_stale: true },
+}), NOW);
+check(unverifiable.stateName === 'OCUPACION_SIN_CONFIRMAR', 'PRESENT caducado → ocupación sin confirmar');
+check(unverifiable.figure.kind === 'NONE', 'PRESENT caducado no pinta monigote dentro');
+check(unverifiable.monigote.pos === 'OUTSIDE', 'el monigote no se resuelve por el estado bruto OCCUPIED');
+check(unverifiable.presence.kind === 'UNCERTAIN', 'la presencia se muestra incierta');
+check(unverifiable.occupancyTruth.verdict === 'UNVERIFIABLE', 'el veredicto viaja al cliente');
+
+const contradiction = VV.derive(baseView({
+  occupancy_truth: { verdict: 'CONTRADICTION', reason: 'open_stay_but_vacant_confirmed' },
+  stay: { status: 'OVERSTAY', guest_inside: true, kind: 'STAY', entry_confirmed_at: '2026-11-26T12:48:35Z' },
+  occupancy: { state: 'VACANT_CONFIRMED', deadline_at: null },
+}), NOW);
+check(contradiction.figure.kind === 'NONE', 'estancia abierta + vacío confirmado no pinta dentro');
+check(contradiction.stateName === 'OCUPACION_SIN_CONFIRMAR', 'contradicción visible como sin confirmar');
+
+const confirmed = VV.derive(baseView({
+  occupancy_truth: { verdict: 'OCCUPIED_CONFIRMED', reason: 'fresh_presence' },
+  occupancy: { state: 'OCCUPIED', deadline_at: null },
+  live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(confirmed.figure.kind === 'INSIDE', 'presencia fresca sí pinta dentro');
+check(confirmed.stateName === 'OCUPADA', 'presencia fresca queda como ocupada');
+check(confirmed.figure.pos === 'INSIDE', 'posición INSIDE confirmada');
+
+const vacantWithStay = VV.derive(baseView({
+  occupancy_truth: { verdict: 'VACANT_CONFIRMED', reason: 'occupancy_vacant_confirmed' },
+  stay: { status: 'OVERSTAY', guest_inside: true, kind: 'STAY' },
+  occupancy: { state: 'VACANT_CONFIRMED', deadline_at: null },
+}), NOW);
+check(vacantWithStay.figure.kind === 'NONE', 'vacío confirmado ignora una estancia abierta');
+
+const stuck = VV.derive(baseView({
+  occupancy_truth: { verdict: 'SENSOR_STUCK', reason: 'door_open_too_long' },
+  occupancy: { state: 'DOOR_OPEN', deadline_at: null },
+  live: { door_state: 'OPEN', presence_state: 'ABSENT', door_stale: true, presence_stale: true },
+}), NOW);
+check(stuck.figure.kind === 'NONE', 'puerta atascada sin datos no pinta monigote');
 
 // ── Robustez ─────────────────────────────────────────────────────────
 check(VV.derive({}, NOW).code === undefined || VV.derive({}, NOW) !== null, 'vista vacía no rompe');

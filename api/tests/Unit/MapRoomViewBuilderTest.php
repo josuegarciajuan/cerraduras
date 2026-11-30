@@ -70,6 +70,13 @@ $view['live']['door_state'] = 'OPEN';
 check(MapRoomViewBuilder::hash($view) !== $h1, 'un cambio de estado sí cambia el hash');
 check(MapRoomViewBuilder::hash($view) === MapRoomViewBuilder::hash($view), 'el hash es determinista');
 
+// F188: el veredicto de ocupación forma parte del estado publicado.
+$view['occupancy_truth'] = ['verdict' => 'UNVERIFIABLE', 'reason' => 'presence_stale'];
+$withTruth = MapRoomViewBuilder::hash($view);
+$view['occupancy_truth'] = ['verdict' => 'OCCUPIED_CONFIRMED', 'reason' => 'fresh_presence'];
+check($withTruth !== MapRoomViewBuilder::hash($view), 'un cambio de veredicto cambia el hash');
+unset($view['occupancy_truth']);
+
 // El hash no se incluye a sí mismo.
 $withHash = $view;
 $withHash['hash'] = 'otro';
@@ -155,6 +162,13 @@ $service = (string) file_get_contents($root . '/src/Domain/HotelMap/MapStateServ
 check(str_contains($service, 'function fingerprint'), 'el servicio expone fingerprint()');
 check(str_contains($service, 'function state'), 'el servicio expone state()');
 check(str_contains($service, 'CRC32'), 'el fingerprint usa un agregado barato');
+
+// ── F188: veracidad de ocupación ─────────────────────────────────────
+$builder = (string) file_get_contents($root . '/src/Domain/HotelMap/MapRoomViewBuilder.php');
+check(str_contains($builder, 'RoomOccupancyTruth::evaluate'), 'el builder usa el veredicto único');
+check(str_contains($builder, "'occupancy_truth'"), 'el contrato publica occupancy_truth');
+check(str_contains($builder, 'RoomOccupancyTruth::isOccupied'), 'el contador de ocupados usa la verdad');
+check(class_exists(\App\Domain\HotelMap\RoomOccupancyTruth::class), 'el dominio declara RoomOccupancyTruth');
 
 // ── Sin Tuya ni pollers ───────────────────────────────────────────────
 foreach (['MapRoomViewBuilder.php', 'MapStateService.php', 'MapStreamGate.php'] as $file) {

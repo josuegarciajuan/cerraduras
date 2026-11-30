@@ -29060,3 +29060,27 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
   cámaras pueden cambiar). El modal antiguo pierde el selector de pack y ya no
   llama a `apply-pack`.
 - **Sin migración, sin Tuya y sin pollers.**
+
+## Fase F188 — Veracidad de ocupación en huecos asignados
+
+- **Veredicto único.** `App\Domain\HotelMap\RoomOccupancyTruth` recibe la
+  evidencia ya cargada (presencia, puerta, ocupación, estancia y salud) y
+  devuelve `VACANT_CONFIRMED`, `OCCUPIED_CONFIRMED`, `UNVERIFIABLE`,
+  `CONTRADICTION`, `SENSOR_STUCK`, `NO_ENTRY` o `NO_DEVICES` con un motivo.
+- **Plano.** `MapRoomViewBuilder` publica `occupancy_truth` de forma aditiva y
+  usa `isOccupied()` para el contador. `room-visual.js` solo pinta `INSIDE` con
+  `OCCUPIED_CONFIRMED`; una contradicción o una señal caducada muestran
+  `OCUPACION_SIN_CONFIRMAR` y, como mucho, el umbral con `?`.
+- **Salida.** `exit-scan.php` barre `OCCUPIED` y `OVERSTAY`;
+  `StayStateMachine::exitDetected()` acepta ambas y registra
+  `exit_detected_at` de forma condicional.
+- **Auditoría.** `bin/map-occupancy-audit.php` reutiliza
+  `MapStateService::state()` (sin duplicar consultas), acepta `--layout`,
+  `--room`, `--json` y `--apply`. Solo cierra estancias abiertas con entrada
+  confirmada y veredicto `CONTRADICTION`; las `NO_ENTRY` y `SENSOR_STUCK` se
+  listan para revisión.
+- **Seguridad.** `--apply` es explícito, escribe snapshot en `api/run/` y una
+  fila `audit_log` (`scope=hotel_map`,
+  `action=occupancy_orphan_stay_closed`). Nunca cambia la ocupación a vacío ni
+  apaga la luz.
+- **Sin migración, sin Tuya y sin pollers.**

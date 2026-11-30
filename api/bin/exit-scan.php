@@ -95,9 +95,13 @@ while ($running) {
         // nadie tenga el panel abierto.
         (new RoomOccupationService($pdo))->expirePending(200);
 
-        // Fetch all OCCUPIED stays
+        // F188: las OVERSTAY también pueden tener a alguien dentro y deben
+        // poder cerrarse por la regla de salida cuando la evidencia confirma
+        // el vacío. Antes solo se seleccionaban las OCCUPIED y las OVERSTAY
+        // quedaban abiertas indefinidamente.
         $stmt = $pdo->query(
-            "SELECT s.id, s.room_id FROM stays s WHERE s.status = 'OCCUPIED'"
+            "SELECT s.id, s.room_id FROM stays s
+              WHERE s.status IN ('OCCUPIED', 'OVERSTAY')"
         );
         $occupiedRows = $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
 

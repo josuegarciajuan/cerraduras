@@ -12799,3 +12799,16 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F186-05.** Eliminar la asignación de pack del modal de sala antiguo.
 - **TSK-F186-06.** Tests `RoomAssignmentTest` y BLOCK 118 del runner (pack y
   hueco de otra sala → 409, libre → 200, liberar → 200).
+
+## TSK-F188 — Veracidad de ocupación en huecos asignados
+
+- **TSK-F188-01.** `RoomOccupancyTruth` puro con veredictos y motivos.
+- **TSK-F188-02.** `MapRoomViewBuilder` publica `occupancy_truth` y usa la
+  verdad para el contador.
+- **TSK-F188-03.** `room-visual.js` y `dashboard-states.js` añaden
+  `OCUPACION_SIN_CONFIRMAR`; no se pinta `INSIDE` sin evidencia.
+- **TSK-F188-04.** `exit-scan` y `StayStateMachine` cubren `OVERSTAY`.
+- **TSK-F188-05.** CLI `bin/map-occupancy-audit.php` (dry-run, `--json`,
+  `--apply`, snapshot y auditoría).
+- **TSK-F188-06.** Tests `RoomOccupancyTruthTest`, `MapRoomViewBuilderTest`,
+  `StayStateMachineTest`, `room-visual.test.js` y BLOCK 120 del runner.

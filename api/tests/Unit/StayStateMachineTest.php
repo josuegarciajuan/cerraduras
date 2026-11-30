@@ -132,6 +132,15 @@ $updateCountBefore = count($repo->updates);
 $sm->overstayDetected($stay);
 checkTrue(count($repo->updates) === $updateCountBefore, 'overstayDetected(): idempotent on OVERSTAY');
 
+// Case 3c (F188): OVERSTAY -> EXITED via exitDetected().
+$idOver = $repo->insertReserved(998, 60, []);
+$over = $repo->findById($idOver);
+$sm->firstEntry($over);
+$sm->overstayDetected($over);
+$sm->exitDetected($over);
+checkTrue($over->status === Stay::STATUS_EXITED, 'exitDetected(): OVERSTAY -> EXITED (F188)');
+checkTrue($over->exitDetectedAt !== null, 'exitDetected(): OVERSTAY registra exit_detected_at');
+
 // Case 4: OVERSTAY -> CLOSED.
 $sm->close($stay);
 checkTrue($stay->status === Stay::STATUS_CLOSED, 'close(): OVERSTAY -> CLOSED');

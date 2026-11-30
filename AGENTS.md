@@ -305,6 +305,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F185 Availability en todas las antenas y payload JSON** | **`ZigbeeMqttMessageMapperTest`** | **Implementado: `availability.enabled` en dev/dev2/prod (`active.timeout=30`, `passive.timeout=1500`); el mapper acepta `{"state":"online"}` y el texto plano, descarta el resto como `invalid_availability`; `devices.online_state`/`online_probed_at` reflejan la conectividad real; sin migración, sin Tuya y sin pollers. Hotel sin coordinador desde 2026-11-29 13:31 (Dongle-M mudo)** |
 | **F186 Pack y hueco del plano desde el cajón** | **`RoomAssignmentTest` + BLOCK 118** | **Implementado: tarjeta «Pack y posición en el plano» en el cajón de la habitación, `GET /rooms/{id}/assignables` y `PUT /rooms/{id}/{pack,slot}`; packs y huecos ocupados deshabilitados y rechazados por el servidor (`409 pack_in_use`/`slot_in_use`) dentro de la transacción con bloqueo de fila; `ApplyPackService` con modo `safe` (el `replace` histórico se conserva), `MapAssignmentService` con `expect_empty`, `PATCH /rooms/{id}` ya no roba packs; el modal antiguo deja de asignar packs; sin migración, sin Tuya y sin pollers** |
 | **F187 Intercambio real del ESP entre packs** | **`DevicePackSwapTest` + BLOCK 119** | **Implementado: `DevicePackSwapService` (`swap`/`move`, solo `RPI`), transacción con `FOR UPDATE`, un ESP por pack (`409 pack_has_multiple_esp`), etiqueta reescrita solo desde el código del pack (`retagLabel`) y auditoría `device_pack_swap`; `POST /api/v1/devices/pack-swap` y `/pack-move` con dry-run por defecto, CLI `bin/device-pack-swap.php` y `PATCH /devices` ya no deja dos ESP en un pack; el listado de packs y la tarjeta de dispositivos publican `pack_code`/`declared_pack`/`pack_mismatch` y muestran «GRABADO …» aunque el ESP esté caído; sin migración, sin Tuya y sin pollers** |
+| **F188 Veracidad de ocupación en huecos asignados** | **`RoomOccupancyTruthTest`/`MapRoomViewBuilderTest`/`StayStateMachineTest`/`room-visual.test.js` + BLOCK 120** | **Implementado: veredicto único `RoomOccupancyTruth`, `occupancy_truth` aditivo en `/map/state`, el plano no pinta dentro sin evidencia, `exit-scan` y `exitDetected()` cubren `OVERSTAY`, CLI `bin/map-occupancy-audit.php` (dry-run/`--apply` con snapshot y auditoría); sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F187 — Intercambio real del ESP entre packs
@@ -3077,3 +3078,29 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `php api/tests/Unit/RadarComponentStatusProviderTest.php`
   (32) y `RoomPackComponentsTest` (67).
 - **Sin consulta activa, sin MQTT desde la API, sin migración y sin pollers.**
+
+### F188 — Veracidad de ocupación en huecos asignados
+
+- **Motivo**: el plano pintaba un monigote dentro por una estancia `OVERSTAY`
+  abierta desde días antes (PROTO2) o por una ocupación `OCCUPIED` con la
+  presencia caducada (HOTEL5). `exit-scan` solo barría estancias `OCCUPIED`,
+  así que las `OVERSTAY` no se cerraban nunca.
+- **Veredicto único**: `RoomOccupancyTruth` devuelve `VACANT_CONFIRMED`,
+  `OCCUPIED_CONFIRMED`, `UNVERIFIABLE`, `CONTRADICTION`, `SENSOR_STUCK`,
+  `NO_ENTRY` o `NO_DEVICES`. Una presencia caducada no se convierte en vacío:
+  la sala sigue protegida, pero el plano no afirma que haya alguien dentro.
+- **Plano**: `MapRoomViewBuilder` publica `occupancy_truth`; `room-visual.js`
+  solo pinta `INSIDE` con `OCCUPIED_CONFIRMED` y muestra
+  `OCUPACION_SIN_CONFIRMAR` en el resto. `dashboard-states.js` añade ese estado.
+- **Salida**: `exit-scan.php` incluye `OVERSTAY` y
+  `StayStateMachine::exitDetected()` acepta `OCCUPIED` y `OVERSTAY`.
+- **Auditoría**: `php bin/map-occupancy-audit.php --layout=viavalentia
+  [--json] [--apply] [--room=CODE]`. Dry-run por defecto; `--apply` solo cierra
+  estancias huérfanas con entrada confirmada y veredicto `CONTRADICTION`, deja
+  snapshot en `api/run/` y escribe `audit_log`
+  (`action=occupancy_orphan_stay_closed`). Las `NO_ENTRY` y `SENSOR_STUCK` se
+  revisan a mano.
+- **Datos iniciales**: PROTO2 (414) cierra su estancia 10032; HOTEL4 (412)
+  queda en revisión por puerta abierta desde hace días; HOTEL5 (417) pasa a
+  “ocupación sin confirmar” hasta que el radar vuelva a publicar.
+- **Sin migración, sin Tuya y sin pollers.**

@@ -49,7 +49,10 @@
     VERIFICANDO_ENTRADA:{ icon:'❓', desc:'Puerta cerrada. ¿Entró el huésped?', bg:'rgba(255,215,64,0.10)', moni:'WAITING', door:'closed', bulb:false, phase:'Verificando entrada — cuenta atrás' },
     PUERTA_ABIERTA:      { icon:'🚪', desc:'Puerta abierta. ¿Sale el huésped?', bg:'rgba(255,215,64,0.12)',  moni:'WAITING', door:'open',   bulb:true,  phase:'Puerta abierta — posible salida' },
     EXCESO_TIEMPO:       { icon:'⏰', desc:'Tiempo excedido. Posible deuda.',   bg:'rgba(255,82,82,0.18)',   moni:'INSIDE',  door:'closed', bulb:true,  phase:'Exceso de tiempo — deuda' },
-    SENSORES_DESCONECTADOS:{ icon:'📡', desc:'Sensores sin respuesta.',         bg:'rgba(120,120,120,0.12)', moni:'OUTSIDE', door:'closed', bulb:false, phase:'Sensores desconectados' }
+    SENSORES_DESCONECTADOS:{ icon:'📡', desc:'Sensores sin respuesta.',         bg:'rgba(120,120,120,0.12)', moni:'OUTSIDE', door:'closed', bulb:false, phase:'Sensores desconectados' },
+    // F188: la evidencia no permite afirmar ni negar ocupación. Nunca pinta
+    // al huésped dentro; mantiene la protección de luz del motor.
+    OCUPACION_SIN_CONFIRMAR:{ icon:'❔', desc:'Ocupación sin confirmar: sin datos recientes.', bg:'rgba(255,209,102,0.10)', moni:'OUTSIDE', door:'closed', bulb:false, phase:'Ocupación sin confirmar' }
   };
 
   return { MONIGOTE_POS: MONIGOTE_POS, STATES: STATES };
