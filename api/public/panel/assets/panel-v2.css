@@ -98,6 +98,10 @@ a{color:var(--accent)}
 .card-head p{font-size:11px;color:var(--dim);margin-top:2px}
 .card-body{padding:16px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;margin-bottom:16px}
+.v2-assign-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.v2-assign-grid .field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.v2-assign-grid select{width:100%;min-width:0;text-overflow:ellipsis}
+.v2-assign-grid select option:disabled{color:#98a2b3}
 .kpi{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);position:relative;overflow:hidden}
 .kpi::after{content:"";position:absolute;inset:auto 0 0 0;height:3px;background:var(--kc,var(--accent));opacity:.85}
 .kpi-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);font-weight:650;display:flex;align-items:center;gap:6px}

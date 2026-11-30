@@ -38,10 +38,14 @@ final class MapAssignmentService
     }
 
     /**
-     * @param list<array{floor?:int,slot_key?:string,kind?:string,room_id?:int|null,camera_id?:int|null,hotel_camera_id?:int|null}> $changes
+     * `$revision === null` se usa desde el cajón de la habitación (F185): no se
+     * compara con la revisión del cliente, pero se bloquea el layout y se
+     * revalidan los huecos dentro de la transacción.
+     *
+     * @param list<array{floor?:int,slot_key?:string,kind?:string,room_id?:int|null,camera_id?:int|null,hotel_camera_id?:int|null,expect_empty?:bool}> $changes
      * @return array{revision:int,applied:int,'orphaned':list<array<string,mixed>>}
      */
-    public function apply(string $layoutCode, int $revision, array $changes, ?string $actor = null, string $origin = 'map'): array
+    public function apply(string $layoutCode, ?int $revision, array $changes, ?string $actor = null, string $origin = 'map'): array
     {
         if ($changes === []) {
             throw new UnprocessableException('empty_changes', 'No hay cambios que aplicar');
@@ -58,7 +62,7 @@ final class MapAssignmentService
                 throw new NotFoundException('layout_not_found', ['layout' => $layoutCode]);
             }
             $layoutId = (int) $layout['id'];
-            if ((int) $layout['revision'] !== $revision) {
+            if ($revision !== null && (int) $layout['revision'] !== $revision) {
                 $this->pdo->rollBack();
                 throw new ConflictException(
                     'revision_conflict',
@@ -132,6 +136,9 @@ final class MapAssignmentService
                     'kind' => $kind,
                     'room_id' => $roomId,
                     'camera_id' => $cameraId,
+                    // F185: el panel CRM pide que el hueco esté libre (o ya sea
+                    // de esta sala). Se valida dentro de la transacción.
+                    'expect_empty' => !empty($change['expect_empty']),
                 ];
             }
 
@@ -398,6 +405,20 @@ final class MapAssignmentService
             return 1;
         }
 
+        // F185: el hueco debe estar libre (o ser ya de esta misma sala).
+        if (!empty($change['expect_empty'])
+            && $current !== false
+            && $current['room_id'] !== null
+            && (int) $current['room_id'] !== (int) $change['room_id']
+        ) {
+            $this->fail('slot_in_use', 'Esa posición del plano ya está ocupada por otra habitación', [
+                'slot_key' => (string) $change['slot_key'],
+                'floor' => (int) $change['floor'],
+                'room_id' => (int) $current['room_id'],
+                'room_code' => $this->roomCode((int) $current['room_id']),
+            ]);
+        }
+
         // La referencia no puede estar en otra posición.
         $stmt = $this->pdo->prepare(
             "SELECT id, floor, slot_key FROM map_slot_assignments
@@ -472,6 +493,14 @@ final class MapAssignmentService
             }
         }
         return $out;
+    }
+
+    private function roomCode(int $roomId): ?string
+    {
+        $stmt = $this->pdo->prepare('SELECT code FROM rooms WHERE id = :id');
+        $stmt->execute([':id' => $roomId]);
+        $code = $stmt->fetchColumn();
+        return $code === false ? null : (string) $code;
     }
 
     private function roomExists(int $roomId): bool

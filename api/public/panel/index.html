@@ -591,12 +591,11 @@ function crm(){return{
     let r=id?this.rooms.find(function(x){return x.id===id}):null;
     this.roomForm={code:r?r.code:'',room_type_id:r?r.room_type_id:(this.roomTypes[0]?this.roomTypes[0].id:null),notes:r?(r.notes||''):'',pack_id:r?r.pack_id:null,floor:r?(r.floor||0):0};
     let typeOpts=this.roomTypes.map(function(t){return'<option value="'+t.id+'"'+(that.roomForm.room_type_id===t.id?' selected':'')+'>'+that.esc(t.name)+' ('+that.esc(t.code)+')</option>'}).join('');
-    let packOpts='<option value="">Sin pack</option>'+this.packs.map(function(p){return'<option value="'+p.id+'"'+(that.roomForm.pack_id===p.id?' selected':'')+'>'+that.esc(p.code)+' · '+that.esc(p.name)+'</option>'}).join('');
     this.modal.content='<h2 id="modal-title">'+(r?'Editar':'Nueva')+' sala</h2>'
       +'<div class="field"><label for="rmf_code">Código</label><input id="rmf_code" value="'+this.esc(this.roomForm.code||'')+'" placeholder="almacenZigbee" autocomplete="off" required><p class="field-hint">Identificador único de la sala. Para el piloto Zigbee usa exactamente <code>almacenZigbee</code>.</p></div>'
       +'<div class="field"><label for="rmf_type">Tipo de sala</label><select id="rmf_type" required>'+typeOpts+'</select><p class="field-hint">El tipo <b>Almacén de bebidas</b> activa el motor de almacén.</p></div>'
       +'<div class="field"><label for="rmf_floor">Planta</label><input id="rmf_floor" type="number" min="0" max="99" step="1" value="'+Number(this.roomForm.floor||0)+'"><p class="field-hint">Planta del hotel. Usa <b>0</b> para salas sin planta (pruebas, almacén, oficina).</p></div>'
-      +'<div class="field"><label for="rmf_pack">Pack</label><select id="rmf_pack">'+packOpts+'</select><p class="field-hint">La asignación se guarda con <code>apply-pack</code>. Un pack solo puede pertenecer a una sala.</p></div>'
+      +'<p class="field-hint">El <b>pack</b> y la <b>posición en el plano</b> se asignan desde el detalle de la sala, donde solo se ofrecen los libres.</p>'
       +'<div class="field"><label for="rmf_notes">Notas</label><textarea id="rmf_notes" placeholder="Piloto Zigbee, no sustituye al almacén actual">'+this.esc(this.roomForm.notes||'')+'</textarea></div>'
       +'<div class="actions"><button class="btn btn-o" @click="modal.show=false">Cancelar</button><button class="btn btn-p" @click="saveRoom('+(r?r.id:0)+')">Guardar sala</button></div>';
     this.modal.show=true;
@@ -605,13 +604,11 @@ function crm(){return{
   async saveRoom(id){
     let codeEl=document.getElementById('rmf_code');
     let typeEl=document.getElementById('rmf_type');
-    let packEl=document.getElementById('rmf_pack');
     let notesEl=document.getElementById('rmf_notes');
     let floorEl=document.getElementById('rmf_floor');
     let f={
       code:codeEl?codeEl.value:(this.roomForm.code||''),
       room_type_id:typeEl?typeEl.value:this.roomForm.room_type_id,
-      pack_id:packEl?packEl.value:this.roomForm.pack_id,
       notes:notesEl?notesEl.value:(this.roomForm.notes||''),
       floor:floorEl?parseInt(floorEl.value||'0',10):Number(this.roomForm.floor||0)
     };
@@ -620,18 +617,11 @@ function crm(){return{
     if(!f.room_type_id){this.toastErr('Selecciona un tipo de sala');return}
     let that=this;
     try{
-      let current=id?this.rooms.find(function(r){return r.id===id}):null;
+      // El pack y la posición del plano se cambian desde el detalle de la sala
+      // (F185), con validación de «pack/hueco en uso».
       let body={code:f.code.trim(),room_type_id:parseInt(f.room_type_id),notes:f.notes&&f.notes.trim()?f.notes.trim():null,floor:f.floor};
-      let room;
-      if(id){room=await this.api('/api/v1/rooms/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-      else{room=await this.api('/api/v1/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
-      let desired=f.pack_id?parseInt(f.pack_id):null;
-      let currentPack=current?current.pack_id:null;
-      if(desired){
-        if(desired!==currentPack){await this.api('/api/v1/rooms/'+room.id+'/apply-pack/'+desired,{method:'POST'})}
-      }else if(currentPack){
-        await this.api('/api/v1/rooms/'+room.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({pack_id:null})});
-      }
+      if(id){await this.api('/api/v1/rooms/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+      else{await this.api('/api/v1/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
       this.modal.show=false;
       await this.loadDashboard();await this.loadPacks();
       if(this.loadRoomsAnalyticsV2)await this.loadRoomsAnalyticsV2();

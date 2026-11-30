@@ -97,6 +97,8 @@
     o.roomControls = {};
     o.roomControlsList = [];
     o.roomStatus = null;
+    // F185: packs y huecos del plano que puede elegir la sala del cajón.
+    o.roomAssignables = null;
     o.roomActionBusy = {};
     o.stayStatusFilter = '';
     o.occupations = null;
@@ -2047,6 +2049,10 @@
         var d = await this.api('/api/v1/analytics/rooms/' + id + '?days=' + this.analyticsDays);
         this.roomDetailData = d;
         this.roomStatus = await this.api('/api/v1/rooms/' + id + '/status');
+        // F185: packs y huecos del plano que puede elegir esta sala.
+        try {
+          this.roomAssignables = await this.api('/api/v1/rooms/' + id + '/assignables');
+        } catch (e) { this.roomAssignables = null; }
         // F141: cámaras del hotel asignadas + últimos eventos con clips.
         try {
           this.roomHotelCameras = await this.api('/api/v1/rooms/' + id + '/hotel-cameras');
@@ -2059,7 +2065,7 @@
         this.drawer.subtitle = (d.room.room_type || '—') + ' · ' + F.statusMeta(d.room.status)[0];
         this.drawer.content = this.renderRoomDrawer(d);
         this.drawer.footer = '<button class="btn btn-o" @click="drawer.show=false">Cerrar</button>'
-          + '<button class="btn btn-p" @click="openRoomForm(' + id + ')">Editar / pack</button>';
+          + '<button class="btn btn-p" @click="openRoomForm(' + id + ')">Editar sala</button>';
       } catch (e) {
         this.drawer.content = '<div class="empty"><h2>No se pudo cargar</h2><p>' + F.escape(e.message) + '</p></div>';
       }
@@ -2116,6 +2122,161 @@
         + '</div>'
         + '<div class="small muted" style="margin-top:8px">QR: ' + F.escape(qr.state || 'sin QR') + (qr.jti ? ' · ' + F.escape(String(qr.jti).slice(0, 12)) + '…' : '') + ' · Cerradura: ' + (lock.installed ? 'disponible' : 'no instalada') + (lock.cooldown_active ? ' · anti-reentrada activa' : '') + '</div>'
         + '</div></div>';
+    };
+
+    /* ── F185: pack y hueco del plano desde el cajón ─────────────────── */
+    o.renderRoomAssignmentCard = function (id) {
+      var a = this.roomAssignables;
+      var head = '<div class="card" style="margin-bottom:12px"><div class="card-head"><h3>Pack y posición en el plano</h3>'
+        + '<p>Un pack y un hueco solo pueden pertenecer a una habitación</p></div><div class="card-body">';
+      if (!a || !a.room || Number(a.room.id) !== Number(id)) {
+        return head + '<span class="muted">Cargando packs y posiciones…</span></div></div>';
+      }
+      var currentPack = a.room.pack || null;
+      var packOpts = '<option value="">Sin pack</option>' + (a.packs || []).map(function (p) {
+        var label = F.escape(p.code) + ' · ' + F.escape(p.name);
+        if (!p.free && p.used_by_room) {
+          label += ' · en uso por ' + F.escape(p.used_by_room.code);
+        }
+        return '<option value="' + p.id + '"' + (p.current ? ' selected' : '')
+          + (p.free ? '' : ' disabled') + '>' + label + '</option>';
+      }).join('');
+
+      var slotOpts = '<option value="">Sin posición en el plano</option>';
+      var byFloor = {};
+      (a.slots || []).forEach(function (s) {
+        if (!byFloor[s.floor]) byFloor[s.floor] = [];
+        byFloor[s.floor].push(s);
+      });
+      Object.keys(byFloor).sort(function (x, y) { return Number(x) - Number(y); }).forEach(function (floor) {
+        slotOpts += '<optgroup label="Planta ' + F.escape(String(floor)) + '">';
+        byFloor[floor].forEach(function (s) {
+          var label = F.escape(s.label || (s.floor + '/' + s.slot_key));
+          if (!s.free && s.used_by_room) label += ' · ocupado por ' + F.escape(s.used_by_room.code);
+          slotOpts += '<option value="' + s.floor + '|' + F.escape(s.slot_key) + '"'
+            + (s.current ? ' selected' : '') + (s.free ? '' : ' disabled') + '>' + label + '</option>';
+        });
+        slotOpts += '</optgroup>';
+      });
+
+      var currentSlotText = a.slot
+        ? '<b>' + F.escape(a.slot.label || (a.slot.floor + '/' + a.slot.slot_key)) + '</b>'
+        : '<span class="muted">sin hueco</span>';
+      var currentPackText = currentPack
+        ? '<b>' + F.escape(currentPack.code) + '</b> · ' + F.escape(currentPack.name)
+        : '<span class="muted">sin pack</span>';
+
+      var noLayout = !a.layout
+        ? '<p class="field-hint">No hay plano configurado en esta instalación; la posición no se puede asignar.</p>'
+        : '';
+
+      return head
+        + '<div class="v2-assign-grid">'
+        + '<div class="field"><label for="rmp_pack">Pack asignado — ' + currentPackText + '</label>'
+        + '<select id="rmp_pack"' + ((a.packs || []).length ? '' : ' disabled') + '>' + packOpts + '</select>'
+        + '<p class="field-hint">Las opciones ocupadas por otra sala aparecen deshabilitadas.</p></div>'
+        + '<div class="field"><label for="rmp_slot">Posición — ' + currentSlotText + '</label>'
+        + '<select id="rmp_slot"' + (noLayout ? ' disabled' : '') + '>' + slotOpts + '</select>'
+        + '<p class="field-hint">' + (a.layout ? 'Las cámaras pertenecen al hueco: mover la sala no las mueve.' : '') + '</p></div>'
+        + '</div>'
+        + '<div class="row-actions" style="margin-top:10px">'
+        + '<button class="btn btn-p btn-sm" @click="saveRoomPack(' + id + ')" ' + (this.roomBusy(id, 'pack') ? 'disabled' : '') + '>Guardar pack</button>'
+        + '<button class="btn btn-o btn-sm" @click="saveRoomSlot(' + id + ')" ' + (this.roomBusy(id, 'slot') || noLayout ? 'disabled' : '') + '>Guardar posición</button>'
+        + (currentPack ? '<button class="btn btn-d btn-sm" @click="clearRoomPack(' + id + ')" ' + (this.roomBusy(id, 'pack') ? 'disabled' : '') + '>Quitar pack</button>' : '')
+        + '</div>'
+        + '</div></div>';
+    };
+
+    o.reloadRoomAssignables = async function (id) {
+      try { this.roomAssignables = await this.api('/api/v1/rooms/' + id + '/assignables'); }
+      catch (e) { this.roomAssignables = null; }
+      if (this.roomDetailData) this.drawer.content = this.renderRoomDrawer(this.roomDetailData);
+    };
+
+    o.assignableError = function (e) {
+      if (e && e.code === 'pack_in_use') return 'Ese pack ya es de otra habitación. Elige otro o quítalo antes allí.';
+      if (e && e.code === 'slot_in_use') return 'Esa posición del plano ya está ocupada por otra habitación. Elige otra.';
+      if (e && e.code === 'revision_conflict') return 'El plano cambió mientras lo mirabas. Recarga y vuelve a intentarlo.';
+      return (e && e.message) || 'No se pudo completar el cambio';
+    };
+
+    o.applyRoomAssignment = async function (id, url, body, key, okMessage) {
+      if (this.roomBusy(id, key)) return false;
+      this.setRoomBusy(id, key, true);
+      try {
+        var r = await this.api('/api/v1/rooms/' + id + url, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+        });
+        this.roomAssignables = r;
+        this.toastOk(okMessage);
+        this.setRoomBusy(id, key, false);
+        await this.openRoomDrawer(id);
+        return true;
+      } catch (e) {
+        this.setRoomBusy(id, key, false);
+        this.toastErr(this.assignableError(e));
+        await this.reloadRoomAssignables(id);
+        return false;
+      }
+    };
+
+    o.saveRoomPack = async function (id) {
+      var el = document.getElementById('rmp_pack');
+      if (!el) return;
+      var value = el.value === '' ? null : parseInt(el.value, 10);
+      var a = this.roomAssignables || {};
+      var currentPackId = a.room && a.room.pack_id != null ? Number(a.room.pack_id) : null;
+      if (value === currentPackId) { this.toastOk('El pack ya es ese'); return; }
+      if (value !== null) {
+        var chosen = (a.packs || []).filter(function (p) { return Number(p.id) === value; })[0];
+        if (chosen && !chosen.free) {
+          this.toastErr('Ese pack ya es de ' + (chosen.used_by_room ? chosen.used_by_room.code : 'otra habitación'));
+          return;
+        }
+      }
+      await this.applyRoomAssignment(id, '/pack', { pack_id: value }, 'pack',
+        value === null ? 'Pack quitado' : 'Pack asignado');
+    };
+
+    o.clearRoomPack = async function (id) {
+      var a = this.roomAssignables || {};
+      var code = (a.room && a.room.code) || ('#' + id);
+      var message = '¿Quitar el pack de la sala ' + code + '?\n\n'
+        + 'La habitación se queda sin dispositivos y, si estaba reservada u ocupada, se libera.';
+      if (!window.confirm(message)) return;
+      await this.applyRoomAssignment(id, '/pack', { pack_id: null }, 'pack', 'Pack quitado');
+    };
+
+    o.saveRoomSlot = async function (id) {
+      var el = document.getElementById('rmp_slot');
+      if (!el) return;
+      var a = this.roomAssignables || {};
+      var current = a.slot || null;
+      var raw = el.value || '';
+      var floor = null;
+      var slotKey = null;
+      if (raw !== '') {
+        var parts = raw.split('|');
+        floor = parseInt(parts[0], 10);
+        slotKey = parts.slice(1).join('|');
+      }
+      var isSame = current
+        ? (raw !== '' && Number(current.floor) === floor && String(current.slot_key) === slotKey)
+        : raw === '';
+      if (isSame) { this.toastOk('La posición ya es esa'); return; }
+
+      if (raw === '' && current) {
+        if (!window.confirm('¿Dejar la sala sin posición en el plano? El hueco ' + (current.label || '') + ' quedará libre.')) return;
+      } else if (raw !== '') {
+        var entry = (a.slots || []).filter(function (s) { return Number(s.floor) === floor && String(s.slot_key) === slotKey; })[0];
+        if (entry && !entry.free) {
+          this.toastErr('Esa posición ya es de ' + (entry.used_by_room ? entry.used_by_room.code : 'otra habitación'));
+          return;
+        }
+        if (!window.confirm('¿Mover la sala ' + ((a.room && a.room.code) || id) + ' a la posición ' + (entry ? (entry.label || raw) : raw) + '?')) return;
+      }
+      await this.applyRoomAssignment(id, '/slot', { floor: floor, slot_key: slotKey }, 'slot',
+        raw === '' ? 'Sala sin posición' : 'Posición actualizada');
     };
 
     o.renderRoomWarehouse = function (id) {
@@ -2198,6 +2359,7 @@
           + '<td class="small">' + F.escape(x.transport || '—') + '</td><td class="small">' + F.escape(x.firmware_version || '—') + '</td></tr>';
       });
       return this.renderRoomRemoteCard(r.id)
+        + this.renderRoomAssignmentCard(r.id)
         + '<div class="kpi-grid">'
         + this.v2Kpi('Estado', F.statusMeta(r.status)[0], r.pack_name || 'Sin pack', F.statusMeta(r.status)[1], '🚪')
         + this.v2Kpi('Sesiones', (d.sessions || []).length, 'en el periodo', '#2563eb', '👤')

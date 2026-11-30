@@ -4,6 +4,7 @@ namespace App\Domain\Devices;
 
 use App\Domain\Rooms\RoomRepository;
 use App\Support\Errors\ApiException;
+use App\Support\Errors\ConflictException;
 use PDO;
 
 final class ApplyPackService
@@ -27,6 +28,13 @@ final class ApplyPackService
 
     /**
      * Assigns or removes a pack on a room.
+     *
+     * Modes:
+     *   - `replace` (legacy): si el pack está en otra sala se le quita en
+     *     silencio y esa sala se resetea. Lo usan los flujos históricos
+     *     (`/apply-pack`, registro de dispositivos).
+     *   - `safe` (panel CRM, F185): un pack que ya pertenece a otra sala
+     *     responde `409 pack_in_use` con la sala que lo ocupa. Nunca se roba.
      *
      * @param int $packId 0 to remove the pack from the room.
      */
@@ -66,15 +74,30 @@ final class ApplyPackService
                 throw new ApiException(404, 'not_found', 'Pack no encontrado');
             }
 
-            // When replacing, clear the pack from any other room that currently holds it
-            if ($mode === 'replace') {
-                // RF-21: capture old rooms before unassigning, to reset their status
-                $oldRooms = $this->pdo->prepare(
-                    'SELECT id, status FROM rooms WHERE pack_id = :pid AND id != :rid'
-                );
-                $oldRooms->execute([':pid' => $packId, ':rid' => $roomId]);
-                $oldRoomIds = $oldRooms->fetchAll(PDO::FETCH_ASSOC);
+            // F185: en modo `safe` se comprueba (y bloquea) quién tiene el pack
+            // dentro de la misma transacción, así dos asignaciones simultáneas
+            // no pueden dejarlo en dos salas.
+            $oldRooms = $this->pdo->prepare(
+                'SELECT id, code, status FROM rooms WHERE pack_id = :pid AND id != :rid FOR UPDATE'
+            );
+            $oldRooms->execute([':pid' => $packId, ':rid' => $roomId]);
+            $oldRoomIds = $oldRooms->fetchAll(PDO::FETCH_ASSOC);
 
+            if ($mode === 'safe' && $oldRoomIds !== []) {
+                $this->pdo->rollBack();
+                $holders = array_map(
+                    static fn(array $r): array => ['room_id' => (int) $r['id'], 'room_code' => (string) $r['code']],
+                    $oldRoomIds
+                );
+                throw new ConflictException(
+                    'pack_in_use',
+                    'Ese pack ya está asignado a otra habitación',
+                    ['pack_id' => $packId, 'rooms' => $holders, 'room_code' => $holders[0]['room_code']]
+                );
+            }
+
+            // When replacing, clear the pack from any other room that currently holds it
+            if ($mode === 'replace' && $oldRoomIds !== []) {
                 $stmt = $this->pdo->prepare('UPDATE rooms SET pack_id = NULL WHERE pack_id = :pid AND id != :rid');
                 $stmt->bindValue(':pid', $packId, PDO::PARAM_INT);
                 $stmt->bindValue(':rid', $roomId, PDO::PARAM_INT);
