@@ -78,6 +78,8 @@ chk('deja auditoría', str_contains($serviceSrc, 'INSERT INTO audit_log') && str
 chk('repetir lo ya aplicado queda conciliado', str_contains($serviceSrc, 'device_pack_swap_reconciled') || str_contains($serviceSrc, "_reconciled"));
 chk('actualiza pack_id y etiqueta con la misma sentencia', preg_match('/UPDATE devices SET pack_id = :pid, label = :label/', $serviceSrc) === 1);
 chk('registra antes/después en el payload', str_contains($serviceSrc, "'from_pack_code'") && str_contains($serviceSrc, "'to_pack_code'"));
+chk('la auditoría acepta las filas actualizadas (id) además de los planes (device_id)',
+    str_contains($serviceSrc, "? \$r['id']"));
 chk('no escribe fuera de la operación (preview sin apply)', str_contains($serviceSrc, 'if ($apply && $updates !== [])'));
 chk('puede auditar la disposición actual sin escribir', str_contains($serviceSrc, 'function confirm(') && str_contains($serviceSrc, 'device_pack_swap_confirmed'));
 

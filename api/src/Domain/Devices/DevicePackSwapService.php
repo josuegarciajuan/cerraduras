@@ -398,8 +398,10 @@ final class DevicePackSwapService
             'changed' => $changed,
             'devices' => array_map(static function (array $r): array {
                 return [
-                    'device_id' => (int) $r['device_id'],
-                    'external_id' => (string) $r['external_id'],
+                    // Las filas actualizadas usan `id`; los planes usan
+                    // `device_id`. Ambos deben auditarse igual.
+                    'device_id' => (int) ($r['device_id'] ?? $r['id'] ?? 0),
+                    'external_id' => (string) ($r['external_id'] ?? ''),
                     'from_pack_id' => $r['from_pack_id'] ?? null,
                     'from_pack_code' => $r['from_pack_code'] ?? null,
                     'to_pack_id' => $r['to_pack_id'] ?? null,
