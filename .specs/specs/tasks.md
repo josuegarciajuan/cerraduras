@@ -12766,3 +12766,21 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F183-04.** Tooltip y `aria-label` con presencia y conectividad.
 - **TSK-F183-05.** `RadarComponentStatusProviderTest` + ampliación de
   `RoomPackComponentsTest`.
+
+## TSK-F184 — Listado de packs legible y con estado real
+
+- **TSK-F184-01.** `RoomPackComponents::statusByDevice()` con estado, liveness,
+  dato clave, herencia desde el ESP, modo banco y resumen.
+- **TSK-F184-02.** `DevicePackRepository` entrega `online_state` y
+  `online_probed_at`; `DevicePackController` añade `component_status` y
+  `health_summary` de forma aditiva.
+- **TSK-F184-03.** `pack-view.js` con la presentación pura (estados, motivos,
+  edades, colores y resumen) y su test Node.
+- **TSK-F184-04.** Fila de dos líneas, detalle expandible, copia del
+  identificador y cabecera con barra de salud.
+- **TSK-F184-05.** Refresco de estado por parcheo de celdas, pausado con la
+  pestaña oculta, sin re-renderizar la tarjeta.
+- **TSK-F184-06.** Tokens `--st-*` en el tema claro y soporte de
+  `prefers-reduced-motion`.
+- **TSK-F184-07.** Tests `PackComponentStatusTest`, `PackListUiTest`,
+  `pack-view.test.js` y BLOCK 117 del runner.

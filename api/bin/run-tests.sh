@@ -12951,6 +12951,106 @@ else
 fi
 
 # =============================================================================
+# BLOCK 117 — F184: listado de packs con estado por componente
+# Trazabilidad: RF-700…RF-712, TSK-F184-01…07
+# =============================================================================
+block "BLOCK 117 — F184: listado de packs"
+
+F184_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/PackComponentStatusTest.php 2>&1)
+if printf '%s' "$F184_UNIT" | grep -q ', 0 failed'; then
+    pass "F184: estado por dispositivo (PackComponentStatusTest)"
+else
+    fail "F184: falla PackComponentStatusTest" "$(printf '%s' "$F184_UNIT" | tail -4)"
+fi
+
+F184_JS=$(cd "$PROJECT_DIR" && node tests/Unit/pack-view.test.js 2>&1)
+if printf '%s' "$F184_JS" | grep -q '0 failed'; then
+    pass "F184: presentación de estados (pack-view.test.js)"
+else
+    fail "F184: falla pack-view.test.js" "$(printf '%s' "$F184_JS" | tail -4)"
+fi
+
+F184_UI=$(cd "$PROJECT_DIR" && php tests/Unit/PackListUiTest.php 2>&1)
+if printf '%s' "$F184_UI" | grep -q ', 0 failed'; then
+    pass "F184: UI del listado de packs (PackListUiTest)"
+else
+    fail "F184: falla PackListUiTest" "$(printf '%s' "$F184_UI" | tail -4)"
+fi
+
+if grep -q '/panel/assets/pack-view.js' "$PROJECT_DIR/public/panel/index.html" \
+   && grep -q 'PackView.healthHtml' "$PROJECT_DIR/public/panel/index.html"; then
+    pass "F184: el panel delega la presentación en PackView"
+else
+    fail "F184: el panel no carga la lógica de presentación"
+fi
+
+if grep -q 'aria-expanded' "$PROJECT_DIR/public/panel/index.html" \
+   && grep -q 'togglePackDevice' "$PROJECT_DIR/public/panel/index.html"; then
+    pass "F184: las filas son expandibles y accesibles"
+else
+    fail "F184: falta el detalle expandible accesible"
+fi
+
+if grep -q 'minmax(380px,1fr)' "$PROJECT_DIR/public/panel/index.html" \
+   && ! grep -q '.pdev-lb{[^}]*text-overflow:ellipsis' "$PROJECT_DIR/public/panel/index.html"; then
+    pass "F184: tarjeta más ancha y nombre sin truncar"
+else
+    fail "F184: sigue truncando el nombre del componente"
+fi
+
+if grep -q 'prefers-reduced-motion' "$PROJECT_DIR/public/panel/index.html" \
+   && grep -q -- '--st-idle' "$PROJECT_DIR/public/panel/assets/panel-v2.css"; then
+    pass "F184: movimiento reducido y tokens del tema claro"
+else
+    fail "F184: faltan tokens de estado o el respeto a prefers-reduced-motion"
+fi
+
+F184_PACKS=$(curl -s --max-time 10 -H "X-API-Key: $(get_key ADMIN-CLI)" "${API_BASE}/api/v1/device-packs" 2>/dev/null || true)
+if printf '%s' "$F184_PACKS" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)
+items = d.get("items") or []
+assert items, "sin packs"
+estados = {"ok", "warning", "error", "missing"}
+liveness = {"online", "offline", "idle", "unknown", "bench", "retired"}
+for p in items:
+    hs = p.get("health_summary")
+    assert isinstance(hs, dict), "pack sin health_summary: " + str(p.get("code"))
+    for k in ("ok", "warning", "error", "missing", "total", "bench"):
+        assert isinstance(hs.get(k), int), "resumen sin " + k
+    assert hs.get("worst_state") in estados, "worst_state inválido"
+    for dev in (p.get("devices") or []):
+        cs = dev.get("component_status")
+        assert isinstance(cs, dict), "dispositivo sin component_status: " + str(dev.get("id"))
+        assert cs.get("state") in estados, "state inválido"
+        assert cs.get("liveness") in liveness, "liveness inválido: " + str(cs.get("liveness"))
+        assert int(cs.get("id") or 0) == int(dev.get("id")), "component_status de otro dispositivo"
+        assert isinstance(cs.get("headline"), str), "sin dato clave"
+    # El total contable coincide con los dispositivos no-banco.
+    contables = [d for d in (p.get("devices") or []) if not (d.get("component_status") or {}).get("bench")]
+    assert hs.get("total") == len(contables), "total del resumen incoherente en " + str(p.get("code"))
+' 2>/dev/null; then
+    pass "F184: /device-packs expone component_status y health_summary coherentes"
+else
+    fail "F184: contrato de estado por componente incompleto" "$(printf '%s' "$F184_PACKS" | head -c 300)"
+fi
+
+if printf '%s' "$F184_PACKS" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)
+for p in (d.get("items") or []):
+    for dev in (p.get("devices") or []):
+        cs = dev.get("component_status") or {}
+        # Una puerta o una luz en silencio nunca se declara caída.
+        if cs.get("edge_triggered") and cs.get("state") == "error" and cs.get("reason") in ("stale", "no_signal"):
+            raise SystemExit(1)
+' 2>/dev/null; then
+    pass "F184: puerta y luz en silencio no se declaran caídas"
+else
+    fail "F184: un sensor edge-triggered aparece caído por silencio"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""

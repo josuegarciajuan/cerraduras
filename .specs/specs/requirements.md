@@ -15817,3 +15817,33 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   antigüedad de la última recepción.
 - **RF-732.** Sin consultas activas al radar, sin MQTT desde la API, sin
   migración y sin pollers nuevos.
+
+## Fase F184 — Listado de packs legible y con estado real (RF-733…RF-744)
+
+- **RF-733.** El nombre de cada componente se muestra completo; solo el
+  identificador técnico puede abreviarse, y siempre con el valor completo
+  disponible para copiar.
+- **RF-734.** Cada pack muestra un resumen de salud «n/m en línea» con una barra
+  segmentada: un tramo por dispositivo contable, con el color de su estado.
+- **RF-735.** Cada componente muestra su estado con forma, texto y antigüedad
+  («En línea · hace 12 s»). El color nunca es la única señal.
+- **RF-736.** Los estados son `En línea`, `En espera`, `Degradado`, `Sin datos`,
+  `Retirado` y `En banco`.
+- **RF-737.** `En espera` aplica solo a componentes edge-triggered (puerta y luz)
+  con mapeo correcto y alguna señal previa; un silencio nunca los declara caídos.
+- **RF-738.** Una puerta o una luz que nunca ha emitido sigue en aviso
+  (`no_signal`), y un mapeo ausente se explica como `missing_mapping`.
+- **RF-739.** El estado de cada componente lo calcula el servidor con las mismas
+  reglas que «Componentes» del listado de habitaciones (F182/F183); el cliente no
+  las reinterpreta.
+- **RF-740.** El radar se evalúa con su salud viva (F183) y no con
+  `devices.last_seen_at`.
+- **RF-741.** Un dispositivo en modo banco (`meta.staging`) se rotula «En banco»
+  y no cuenta en el total del pack.
+- **RF-742.** Cada fila se expande para mostrar identificador completo, motivo,
+  variante, firmware, pack grabado, perfil MQTT, antena, batería, presencia,
+  telemetría, conectividad y acciones.
+- **RF-743.** El estado se refresca mientras la pestaña está visible, sin
+  re-renderizar la tarjeta y sin perder el detalle desplegado ni el foco.
+- **RF-744.** Sin migración, sin Tuya, sin MQTT desde la API y sin pollers de
+  sistema nuevos.
