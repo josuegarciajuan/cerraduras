@@ -137,6 +137,25 @@ checkPack($byId[5]['liveness'] === 'idle', 'puerta en silencio se muestra «en e
 checkPack($byId[5]['edge_triggered'] === true, 'puerta se marca edge-triggered');
 checkPack($byId[5]['headline'] === 'Cerrada', 'el dato clave de la puerta es su estado');
 
+// Puerta «operational» con señal muy antigua: sin cambios, no actividad.
+[$byId] = statuses([
+    dev('PROXIMITY', [
+        'id' => 51,
+        'last_seen_at' => isoAt($now - 205112),
+        'integration_status' => operationalNow(),
+        'meta' => ['door_state' => 'CLOSED'],
+    ]),
+]);
+checkPack($byId[51]['state'] === 'ok', 'puerta operativa con señal antigua sigue sana');
+checkPack($byId[51]['liveness'] === 'idle', 'una señal más vieja que el TTL de push es «en espera»');
+checkPack($byId[51]['reason'] === 'idle_no_changes', 'la espera explica que no hay cambios');
+
+// Cámara del pack: dato clave legible.
+[$byId] = statuses([
+    dev('CAMERA', ['id' => 52, 'transport' => 'LOCAL', 'meta' => ['position' => 'INTERIOR']]),
+]);
+checkPack($byId[52]['headline'] === 'Cámara interior', 'la cámara muestra su posición como dato clave');
+
 // Puerta configurada que nunca ha emitido sigue en aviso.
 [$byId] = statuses([
     dev('PROXIMITY', [
