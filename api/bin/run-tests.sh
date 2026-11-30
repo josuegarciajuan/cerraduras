@@ -13320,16 +13320,17 @@ else
                 fail "F187: no hay auditoría del intercambio" "filas=$F187_AUD"
             fi
 
-            # ── 4. repetir es idempotente ───────────────────────────────
-            F187_R=$(f187_call POST /api/v1/devices/pack-swap "{\"a\":\"$F187_EA\",\"b\":\"$F187_EB\",\"apply\":true}")
+            # ── 4. mover al pack en el que ya está no hace nada ─────────
+            # (intercambiar dos veces es una involución: vuelve al origen, así
+            # que la idempotencia se prueba con `move`, que fija destino.)
+            F187_R=$(f187_call POST /api/v1/devices/pack-move "{\"chip\":\"$F187_EA\",\"pack_code\":\"$F187_PB_CODE\",\"apply\":true}")
             F187_ROW=$($MYSQL -N -B -e "SELECT pack_id FROM devices WHERE id=$F187_DA" 2>/dev/null | head -1)
-            if printf '%s' "$F187_R" | head -c 3 | grep -q '^200' \
-               && printf '%s' "$F187_R" | grep -q '"changed":false' \
-               && printf '%s' "$F187_R" | grep -q '"already_swapped":true' \
+            if printf '%s' "$F187_R" | head -c 3 | grep -q '^409' \
+               && printf '%s' "$F187_R" | grep -q 'same_pack' \
                && [ "$F187_ROW" = "$F187_PB" ]; then
-                pass "F187: repetir el intercambio no vuelve a mover nada"
+                pass "F187: mover al mismo pack no cambia nada (409 same_pack)"
             else
-                fail "F187: repetir la operación no es idempotente" "$(printf '%s' "$F187_R" | head -c 300)"
+                fail "F187: mover al mismo pack no se controla" "$(printf '%s' "$F187_R" | head -c 300) pack=$F187_ROW"
             fi
 
             # ── 5. dos ESP en el mismo pack → 409 ───────────────────────

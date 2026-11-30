@@ -338,8 +338,11 @@ hasta el momento (regresión completa). Debe ejecutarse:
   intercambiados en la base (`8035d19fc114` en HOTEL1 y `4423d19fc114` en
   HOTEL2). Cada placa conserva el pack grabado de fábrica, así que el aviso
   «pack grabado distinto» es correcto hasta reflashear.
+- **Ojo**: intercambiar dos veces los mismos ESP los devuelve a su pack
+  anterior (una involución). El CLI lo avisa; para fijar un destino se usa
+  `--chip/--pack` (`move`), que sí es idempotente (`409 same_pack`).
 - **Verificación**: `php tests/Unit/DevicePackSwapTest.php` y BLOCK 119 del
-  runner (dry-run, apply, idempotencia, conflictos, auditoría y listados).
+  runner (dry-run, apply, move idempotente, conflictos, auditoría y listados).
   Sin migración, sin Tuya y sin pollers.
 
 ### F100 — Actualización remota de firmware (OTA)

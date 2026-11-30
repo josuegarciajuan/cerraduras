@@ -88,6 +88,10 @@ try {
             fwrite(STDERR, "[device-pack-swap] el intercambio necesita --a y --b\n");
             exit(2);
         }
+        if ($confirm && $apply) {
+            fwrite(STDERR, "[device-pack-swap] --confirm no modifica datos; no lo combines con --apply\n");
+            exit(2);
+        }
         $result = $confirm
             ? $service->confirm($chipA, $chipB)
             : $service->swap($chipA, $chipB, $apply);
@@ -119,6 +123,12 @@ try {
 
 $line($confirm ? 'Disposición actual (auditada, sin cambios):' : ($apply ? 'Aplicado:' : 'Simulación (sin cambios; añade --apply):'));
 $printPlan($result['plan']);
+
+if (!$confirm && $chipA !== null) {
+    // Un intercambio es una involución: aplicarlo otra vez devuelve los ESP a
+    // su pack anterior. Se avisa para que nadie lo repita «por si acaso».
+    $line('Aviso: intercambiar los mismos dos ESP otra vez los devuelve a su pack anterior.');
+}
 
 if ($result['changed']) {
     $line($apply ? 'Estado actualizado y auditado.' : 'Se actualizarían ' . count($result['plan']) . ' dispositivos.');
