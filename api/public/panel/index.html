@@ -945,7 +945,11 @@ function crm(){return{
   },
   packMetaLine(d){
     let cs=d.component_status,parts=[];
-    if(cs&&cs.headline)parts.push(this.esc(cs.headline));
+    // F187: si hay marca de pack grabado se pinta como chip aparte, así que se
+    // quita del dato clave para no repetir «pack grabado X» dos veces.
+    let head=cs&&cs.headline?cs.headline:'';
+    if(head&&cs.pack_mismatch)head=head.replace(/\s*·\s*pack grabado .*$/i,'');
+    if(head)parts.push(this.esc(head));
     let model=this.packModel(d);
     if(model)parts.push(this.esc(model));
     // No repetir el firmware si el dato clave ya lo compone.
