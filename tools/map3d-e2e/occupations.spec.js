@@ -186,13 +186,13 @@ test('el selector de periodo acota y «Todas» no manda fechas', async () => {
 test('los filtros de estado, origen y vídeo viajan en la query', async () => {
   await page.selectOption('#vv-occ-range', '30d');
   await page.selectOption('#vv-occ-status', 'COMPLETED');
-  await expect(page.locator('.vv-occ')).toHaveCount(2);
+  await expect(page.locator('.vv-occ')).toHaveCount(1);
   let q = new URLSearchParams(calls[calls.length - 1]);
   expect(q.get('status')).toBe('COMPLETED');
 
   await page.check('#vv-occ-video');
-  await expect(page.locator('.vv-occ')).toHaveCount(2);
-  await expect(page.locator('.vv-occ__video')).toHaveCount(2);
+  await expect(page.locator('.vv-occ')).toHaveCount(1);
+  await expect(page.locator('.vv-occ__video')).toHaveCount(1);
   q = new URLSearchParams(calls[calls.length - 1]);
   expect(q.get('with_video')).toBe('1');
 
@@ -200,6 +200,7 @@ test('los filtros de estado, origen y vídeo viajan en la query', async () => {
   await page.uncheck('#vv-occ-video');
   await page.selectOption('#vv-occ-origin', 'SENSORS');
   await expect(page.locator('.vv-occ')).toHaveCount(1);
+  await expect(page.locator('.vv-occ__status')).toHaveText('Ocupada');
   q = new URLSearchParams(calls[calls.length - 1]);
   expect(q.get('origin')).toBe('SENSORS');
   expect(q.has('with_video')).toBe(false);
