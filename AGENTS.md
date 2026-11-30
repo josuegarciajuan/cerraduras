@@ -299,6 +299,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F181 Dos radares equivalentes por sala STANDARD** | **`RoomRadarFusionTest` + BLOCK 116** | **Implementado (código): `RoomRadarResolver` como fuente única, `RoomRadarFusion` (cualquier `PRESENT` ocupa, dos `ABSENT` fiables vacían, un radar caído deja la sala en `UNKNOWN`), estado por radar en `iot_sessions.presence_devices_json` (migración `0171`), evidencia DP1/DP9 por dispositivo, segundo radar en el alta (máx. 2) y Radar Studio con `device_id` y selector; prueba física pendiente** |
 | **F181.1 Radar Studio dual seguro** | **`RadarCalibrationGuardTest`/`RadarStudioMultiContractTest` + `radar-multi-ui.test.js` + BLOCK 116** | **Implementado: consola dual con dos tarjetas, franja de fusión separada de la señal individual, identidad persistente del objetivo, `RadarRoomCalibrationGuard` (una calibración activa por habitación, 409 `radar_room_calibration_active`), `device_id` obligatorio en escrituras de sala dual, descarte de respuestas tardías, aviso de datos en pausa y factoría única `RadarAssessmentProvider::make()`; sin migración, sin Tuya y sin pollers** |
 | **F181b Radar sin pack (solo antena)** | **`PresenceProvisioningTest`** | **Implementado: `radar-provision.php --no-pack --antenna=<code> --label=<n>` deja `devices.pack_id=NULL`, hereda perfil y mapa de la antena (`dev2` incluido) y fuerza el modo banco; usado para `radar-doble-1/2` en `oficina-2`** |
+| **F182 Componentes del pack en el listado** | **`RoomPackComponentsTest`/`RoomControlTest`/`PanelV2UiTest`** | **Implementado: columna «Componentes» (ESP · QR · cerradura · puerta · luz · radar) en `/panel → Habitaciones`, `components`/`components_summary` aditivos en `/api/v1/rooms/controls`, carga por lote sin N+1, QR/cerradura heredan el ESP, puerta/luz no se degradan por silencio, radar con frescura y dos radares por peor estado; sin Tuya, sin MQTT y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F100 — Actualización remota de firmware (OTA)
@@ -2949,3 +2950,23 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   la ingesta). `--activate` solo lo retira a mano.
 - **Verificación**: `PresenceProvisioningTest` (33) y dry-run real contra
   `oficina-2`. Sin Tuya y sin pollers.
+
+### F182 — Componentes del pack en el listado de habitaciones
+
+- **Resolutor**: `RoomPackComponents` (puro) devuelve `esp`, `qr`, `lock`,
+  `door_sensor`, `light_sensor` y `presence_radar` con `state`
+  (`ok|warning|error|missing`), `reason`, `last_signal_at`, `age_seconds` y
+  `detail`. Reutiliza `DeviceLivenessService` y `RadarFreshness`.
+- **Integración**: `RoomControlStatusService::devicesByPack()` carga los
+  dispositivos de todos los packs del listado en una consulta y
+  `controls()` añade `components` + `components_summary` (aditivo).
+- **Reglas**: QR y cerradura heredan el ESP (`inherited_from_esp`, warning, no
+  error); puerta y luz son edge-triggered y no se degradan por silencio; el
+  radar usa la frescura de 30 s; con dos radares gana el peor; un
+  `installation_pack` distinto se avisa sin ocultar el caído.
+- **UI**: columna «Componentes» entre Luz y Anomalías; chips `cs-ok|cs-warn|
+  cs-err|cs-miss` con `title`/`aria-label`. Sin poller nuevo: se refresca con
+  `/rooms/controls`.
+- **Verificación**: `php api/tests/Unit/RoomPackComponentsTest.php` (50),
+  `RoomControlTest`, `PanelV2UiTest` y la regresión.
+- **Sin migración, sin Tuya, sin MQTT y sin pollers.**

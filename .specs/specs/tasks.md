@@ -12745,3 +12745,14 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F181.1-10.** Tests: `RadarCalibrationGuardTest`,
   `RadarStudioMultiContractTest`, `radar-multi-ui.test.js` y BLOCK 116 ampliado.
 - **TSK-F181.1-11.** Documentación (`AGENTS.md`, `docs/ops-radar-modelos.md`).
+
+## TSK-F182 — Componentes del pack en el listado
+
+- **TSK-F182-01.** `RoomPackComponents` puro con las reglas de los seis
+  componentes.
+- **TSK-F182-02.** `devicesByPack()` por lote en `RoomControlStatusService`.
+- **TSK-F182-03.** `components`/`components_summary` aditivos en `controls()`.
+- **TSK-F182-04.** Columna «Componentes» y helpers en `panel-v2.js`.
+- **TSK-F182-05.** Estilos `comp-strip`/`comp-chip` en `panel-v2.css`.
+- **TSK-F182-06.** `RoomPackComponentsTest` + ampliación de `RoomControlTest`
+  y `PanelV2UiTest`.

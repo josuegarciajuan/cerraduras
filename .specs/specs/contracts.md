@@ -18544,3 +18544,26 @@ corte, una habitación que ya estaba ocupada no reportaba la nueva entrada.
 
 **Compatibilidad.** Sin `device_id`, las lecturas siguen usando el primer radar.
 Las escrituras de una sala con un solo radar mantienen el contrato anterior.
+
+## F182 — Componentes del pack (aditivo a `GET /api/v1/rooms/controls`)
+
+Cada ítem añade:
+
+```
+"components": {
+  "esp":            { "installed", "state", "reason", "device_id", "label",
+                      "last_signal_at", "age_seconds", "liveness", "detail" },
+  "qr":             { ... },
+  "lock":           { ... },
+  "door_sensor":    { ... },
+  "light_sensor":   { ... "value" },
+  "presence_radar": { ... "count", "radars": [ ... ] }
+},
+"components_summary": { "ok", "warning", "error", "missing" }
+```
+
+- `state`: `ok | warning | error | missing`.
+- `reason`: `offline`, `esp_error`, `inherited_from_esp`, `stale`,
+  `no_signal`, `missing_mapping`, `no_state_confirmation`, `quarantine`,
+  `installation_pack_mismatch`, `retired`, `not_installed`.
+- Sin cambios de forma en los campos anteriores y sin rutas nuevas.

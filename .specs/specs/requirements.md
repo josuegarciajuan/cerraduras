@@ -15766,3 +15766,30 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   aunque su pipeline esté caído o sin datos.
 - **RF-712.** Se prohíbe cualquier integración Tuya, cualquier poller de nube o
   cualquier consulta externa nueva.
+
+## Fase F182 — Componentes del pack en el listado de habitaciones (RF-713…RF-722)
+
+- **RF-713.** El listado `/panel → Habitaciones` muestra una columna
+  «Componentes» con seis indicadores fijos: ESP, lector QR, cerradura, sensor
+  de puerta, sensor de luz y radar de presencia.
+- **RF-714.** Cada indicador expresa el estado con color **y** texto accesible
+  (`aria-label` y `title`): correcto, atención, caído o no instalado.
+- **RF-715.** El destino muestra, cuando existe, la última señal (con su
+  antigüedad), el modelo o firmware, el motivo y los valores funcionales (por
+  ejemplo, luz `ON`/`OFF`).
+- **RF-716.** Lector QR y cerradura son parte del ESP32: si el chip está vivo
+  pero el satélite no tiene señal, el estado es «atención» con motivo
+  `inherited_from_esp`, nunca «caído».
+- **RF-717.** El sensor de puerta y el de luz solo son batería/dispositivos
+  edge-triggered: su silencio no se degrada. Sí se señala la falta de mapeo
+  Zigbee, la cuarentena y la orden de luz sin confirmar.
+- **RF-718.** Un radar con señal antigua aparece en «atención»; con dos
+  radares se muestra el peor estado y el detalle conserva ambos.
+- **RF-719.** Un `installation_pack` distinto del pack asignado se señala como
+  «atención» (`installation_pack_mismatch`) sin ocultar un ESP caído.
+- **RF-720.** La información se alimenta de `GET /api/v1/rooms/controls` de
+  forma aditiva; el listado no añade consultas por sala ni sondeos a
+  dispositivos.
+- **RF-721.** Sin Tuya, sin MQTT y sin pollers nuevos; todo se calcula con
+  datos ya persistidos.
+- **RF-722.** En móvil la tira se reordena en varias filas sin romper la tabla.

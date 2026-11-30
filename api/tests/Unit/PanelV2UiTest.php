@@ -133,6 +133,27 @@ if (is_file($migration) && str_contains((string) file_get_contents($migration), 
     failV2('migración 0144 ausente o incompleta');
 }
 
+// F182 — columna de componentes del pack en el listado de habitaciones.
+$panelJs = (string) @file_get_contents($panel . '/assets/panel-v2.js');
+if (str_contains($panelJs, "'Componentes'")
+    && str_contains($panelJs, 'renderRoomComponents')
+    && str_contains($panelJs, 'componentTitle')
+    && str_contains($panelJs, 'components_summary')) {
+    passV2('F182: columna Componentes en el listado de habitaciones');
+} else {
+    failV2('F182: falta la columna Componentes');
+}
+if (str_contains($panelJs, "['esp', 'ESP'") && str_contains($panelJs, "['presence_radar', 'Radar'")) {
+    passV2('F182: los seis componentes están declarados');
+} else {
+    failV2('F182: faltan componentes en la tira');
+}
+if (preg_match('/comp-strip[\s\S]{0,200}aria-label/', $panelJs) === 1) {
+    passV2('F182: la tira de componentes es accesible');
+} else {
+    failV2('F182: la tira de componentes no declara aria-label');
+}
+
 // node --check for the three new JS files (node is used elsewhere in the project).
 $node = trim((string) shell_exec('command -v node 2>/dev/null'));
 if ($node !== '') {
