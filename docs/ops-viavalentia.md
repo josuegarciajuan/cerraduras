@@ -521,3 +521,36 @@ php bin/f149-http-checks.php --phase=1
 cd /root/cerraduras/tools/map3d-e2e
 npx playwright test static.spec.js live-fixtures.spec.js demo-320.spec.js room-effects.spec.js replay.spec.js
 ```
+
+---
+
+# F149.9 — Vaciar los huecos del plano (sin borrar habitaciones)
+
+`bin/map-clear-room-slots.php` libera **todas** las posiciones de habitación
+(`kind=ROOM`) del layout: las salas dejan de estar colocadas y los huecos
+quedan vacíos. **No se borra ninguna sala** ni se tocan las cámaras ni los
+vínculos cámara → hueco.
+
+```bash
+cd /root/cerraduras/api
+php bin/map-clear-room-slots.php                     # dry-run: lista los huecos
+php bin/map-clear-room-slots.php --apply             # libera los 60 huecos
+php bin/map-clear-room-slots.php --apply --floors=2  # solo una planta
+php bin/map-clear-room-slots.php --rollback=run/map-clear-room-slots-XXX.json
+```
+
+- Usa `MapAssignmentService`, así que **sube la revisión del layout** y deja
+  auditoría en `map_assignment_history`; el plano abierto recarga la posición.
+- Antes de escribir guarda `api/run/map-clear-room-slots-<ts>.json` con las
+  asignaciones anteriores; `--rollback` las devuelve a su hueco.
+- Las salas siguen existiendo y aparecen en la **bandeja del editor**
+  (`GET /api/v1/map/layouts/viavalentia/inventory`); se pueden volver a colocar
+  arrastrando o con «Asignar».
+- Los huecos vacíos muestran el rótulo numérico y la ficha vacía con las
+  acciones desactivadas (F149.2/F149.4).
+
+Verificación:
+
+```bash
+php tests/Unit/MapClearRoomSlotsTest.php   # 16 checks: dry-run, apply, rollback
+```

@@ -2718,6 +2718,21 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Sin cambios de contrato**: la API y la página no se tocan; solo el
   configurador del gate y su documentación.
 
+### F149.9 — Vaciar los huecos del plano sin borrar habitaciones
+
+- **Motivo**: el plano mostraba todas las posiciones ocupadas y se pidió dejar
+  los huecos vacíos sin eliminar ninguna sala.
+- **CLI**: `bin/map-clear-room-slots.php` (`--dry-run` por defecto, `--apply`,
+  `--floors=`, `--layout=`, `--rollback=<lote>`). Libera solo `kind=ROOM` con
+  `MapAssignmentService` (sube `revision`, audita en
+  `map_assignment_history`); las cámaras y `hotel_camera_slots` no se tocan.
+- **Respaldo**: `api/run/map-clear-room-slots-<ts>.json` con las asignaciones
+  anteriores; `--rollback` las restaura en su hueco.
+- **Efecto**: las salas siguen existiendo y quedan en la bandeja del editor; los
+  huecos muestran su rótulo y la ficha vacía con acciones desactivadas.
+- **Verificación**: `php api/tests/Unit/MapClearRoomSlotsTest.php` (16). Sin
+  migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
 ### F153 — Verdad del cambio de antena y coherencia de dispositivos (RF-606…RF-618)
 
 - **Motivo**: el 2026-11-24 el sensor de puerta de HOTEL1 se marcó `VERIFIED`
