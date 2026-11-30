@@ -67,7 +67,8 @@ final class DevicePackRepository
         $stmt = $this->pdo->prepare(
             'SELECT d.id, d.pack_id, d.kind, d.subtype, d.external_id, d.label, d.transport, d.antenna_id,
                     (SELECT external_name FROM zigbee_antennas da WHERE da.id = d.antenna_id) AS antenna_name,
-                    d.last_seen_at, d.meta_json, d.battery_pct, d.firmware_variant, d.firmware_version
+                    d.last_seen_at, d.online_state, d.online_probed_at, d.meta_json, d.battery_pct,
+                    d.firmware_variant, d.firmware_version
                FROM devices d WHERE d.pack_id = :pid ORDER BY d.kind'
         );
         $stmt->bindValue(':pid', $packId, PDO::PARAM_INT);
