@@ -173,12 +173,24 @@ final class RoomPackComponents
             // Edge-triggered: un silencio con mapeo y evidencia previa es
             // «en espera», no una caída. Nunca se contactó => sigue en aviso.
             $liveness = (string) ($component['liveness'] ?? 'unknown');
+            $age = $component['age_seconds'] ?? null;
             if ($edge
                 && $state === self::STATE_WARNING
                 && in_array($reason, ['no_signal', 'stale'], true)
                 && ($component['last_signal_at'] ?? null) !== null
             ) {
                 $state = self::STATE_OK;
+                $reason = 'idle_no_changes';
+                $liveness = 'idle';
+            } elseif ($edge
+                && $state === self::STATE_OK
+                && is_numeric($age)
+                && (int) $age > $pushTtl
+                && ($component['last_signal_at'] ?? null) !== null
+            ) {
+                // `integration_status` da «operational» a la puerta y a la luz
+                // mientras exista cualquier señal; para la UI, una señal más
+                // antigua que el TTL de push es «sin cambios», no actividad.
                 $reason = 'idle_no_changes';
                 $liveness = 'idle';
             }
@@ -295,6 +307,12 @@ final class RoomPackComponents
                     return 'Apagada';
                 }
                 return 'Sin confirmar';
+
+            case Device::KIND_CAMERA:
+                $pos = isset($meta['position']) && is_string($meta['position'])
+                    ? strtoupper($meta['position']) : '';
+                return $pos === 'EXTERIOR' ? 'Cámara exterior'
+                    : ($pos === 'INTERIOR' ? 'Cámara interior' : 'Cámara');
 
             case Device::KIND_PRESENCE:
                 return match ((string) ($component['presence'] ?? 'unknown')) {
