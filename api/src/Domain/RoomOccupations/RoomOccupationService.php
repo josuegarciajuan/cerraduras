@@ -299,15 +299,23 @@ final class RoomOccupationService
         });
     }
 
-    /** @return array{occupation_id:?int,event_id:?int} */
-    public function recordVacancyVerifyCancelled(int $roomId, string $cycleKey, string $occurredAt): array
-    {
+    /**
+     * @param array<string,mixed> $context Motivo y estados de la cancelación
+     *        (`reason`, `previous_state`, `current_state`, `presence`, `radar_health`).
+     * @return array{occupation_id:?int,event_id:?int}
+     */
+    public function recordVacancyVerifyCancelled(
+        int $roomId,
+        string $cycleKey,
+        string $occurredAt,
+        array $context = []
+    ): array {
         if (!self::enabled() || $roomId <= 0 || $cycleKey === '') {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'vacancy:cancel:' . $roomId . ':' . $cycleKey;
 
-        return $this->transaction(function () use ($roomId, $key, $occurredAt, $cycleKey): array {
+        return $this->transaction(function () use ($roomId, $key, $occurredAt, $cycleKey, $context): array {
             $existing = $this->eventBySourceKey($key);
             if ($existing !== null) {
                 return ['occupation_id' => (int) $existing['occupation_id'], 'event_id' => (int) $existing['id']];
@@ -334,7 +342,7 @@ final class RoomOccupationService
                 'confidence' => OccupationEventType::CONFIDENCE_CONFIRMED,
                 'source_key' => $key,
                 'occurred_at' => $at,
-                'meta_json' => ['cycle_key' => $cycleKey],
+                'meta_json' => array_merge(['cycle_key' => $cycleKey], $context),
             ]);
             return ['occupation_id' => (int) $occupation['id'], 'event_id' => $eventId];
         });

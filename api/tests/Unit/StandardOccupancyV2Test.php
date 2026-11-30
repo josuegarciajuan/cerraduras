@@ -126,9 +126,10 @@ check('OCCUPIED cancela el OFF', $r['light'] !== P::LIGHT_OFF);
 $r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'last_activity_ms' => CLOSE_MS + 1_000]);
 check('actividad dentro del margen del que sale no cuenta', $r['state'] === P::STATE_VACANT_CONFIRMED);
 
+// F190: radar stale en la calma espera a que madure la ausencia por silencio.
 $r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'radar_health' => P::HEALTH_STALE]);
-check('radar sin datos en la calma → UNCERTAIN (no vacía)', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);
-check('luz protegida en incertidumbre', $r['light'] === P::LIGHT_ON);
+check('radar sin datos en la calma espera la ausencia por silencio', $r['state'] === P::STATE_EXIT_VERIFY);
+check('luz protegida mientras se espera', $r['light'] === P::LIGHT_ON);
 
 $r = resolve(['state' => P::STATE_EXIT_VERIFY, 'vacancy_deadline_ms' => NOW - 1, 'exit_phase' => 'quiet', 'door_state' => IotSession::DOOR_OPEN]);
 check('puerta abierta al vencer → UNCERTAIN', $r['state'] === P::STATE_OCCUPANCY_UNCERTAIN);

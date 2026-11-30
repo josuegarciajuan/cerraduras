@@ -13528,6 +13528,70 @@ $MYSQL -N -B -e "DELETE FROM devices WHERE external_id='$F188_DEV'" >/dev/null 2
 $MYSQL -N -B -e "DELETE FROM device_packs WHERE code='$F188_PACK'" >/dev/null 2>&1 || true
 
 # =============================================================================
+# BLOCK F190 — Veracidad de episodios de ocupación
+# Trazabilidad: F190 (salida por silencio + auditor de ocupaciones)
+# =============================================================================
+block "BLOCK F190 — Episodios de ocupación"
+
+for UNIT in StandardOccupancyExitSilenceTest.php OccupationEpisodeAuditorTest.php; do
+    OUT=$(cd "$PROJECT_DIR" && php "tests/Unit/$UNIT" 2>&1)
+    if [ $? -eq 0 ] && printf '%s' "$OUT" | grep -q '0 failed'; then
+        pass "F190: $UNIT"
+    else
+        fail "F190: $UNIT falla" "$(printf '%s' "$OUT" | tail -3)"
+    fi
+done
+
+if grep -q "REASON_EXIT_SILENCE_WAIT" "$PROJECT_DIR/src/Domain/Presence/StandardOccupancyPolicy.php" \
+   && grep -q "radar_silence_absence_ms" "$PROJECT_DIR/src/Domain/Presence/IotSessionService.php"; then
+    pass "F190: la verificación de salida espera la ausencia por silencio"
+else
+    fail "F190: la política no espera la ventana de silencio"
+fi
+
+if grep -q "recordVacancyVerifyCancelled(\$roomId, \$cycleKey, \$at, \$context)" \
+        "$PROJECT_DIR/src/Domain/Presence/IotSessionService.php"; then
+    pass "F190: la cancelación de salida guarda su motivo"
+else
+    fail "F190: la cancelación de salida no guarda motivo"
+fi
+
+if [ -f "$PROJECT_DIR/bin/occupation-audit.php" ] \
+   && php "$PROJECT_DIR/bin/occupation-audit.php" --help >/dev/null 2>&1; then
+    pass "F190: comando de auditoría disponible"
+else
+    fail "F190: falta bin/occupation-audit.php"
+fi
+
+F190_ORPHANS=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupation_events e LEFT JOIN room_occupations o ON o.id=e.occupation_id WHERE o.id IS NULL" 2>/dev/null | head -1)
+if [ "${F190_ORPHANS:-1}" = "0" ]; then
+    pass "F190: sin eventos de ocupación huérfanos"
+else
+    fail "F190: hay eventos de ocupación huérfanos" "${F190_ORPHANS:-?}"
+fi
+
+F190_EMPTY=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupations o WHERE NOT EXISTS (SELECT 1 FROM room_occupation_events e WHERE e.occupation_id=o.id)" 2>/dev/null | head -1)
+if [ "${F190_EMPTY:-1}" = "0" ]; then
+    pass "F190: ninguna ocupación sin eventos"
+else
+    fail "F190: hay ocupaciones sin eventos" "${F190_EMPTY:-?}"
+fi
+
+F190_DOUBLE=$($MYSQL -sN -e "SELECT COUNT(*) FROM (SELECT room_id FROM room_occupations WHERE active_marker=1 GROUP BY room_id HAVING COUNT(*)>1) t" 2>/dev/null | head -1)
+if [ "${F190_DOUBLE:-1}" = "0" ]; then
+    pass "F190: una sola ocupación activa por sala"
+else
+    fail "F190: una sala tiene varias ocupaciones activas" "${F190_DOUBLE:-?}"
+fi
+
+F190_OVERLAP=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupations a JOIN room_occupations b ON a.room_id=b.room_id AND a.id<b.id WHERE a.closed_at IS NOT NULL AND b.opened_at < a.closed_at AND a.opened_at < COALESCE(b.closed_at,'9999-12-31')" 2>/dev/null | head -1)
+if [ "${F190_OVERLAP:-1}" = "0" ]; then
+    pass "F190: episodios sin solapamientos"
+else
+    fail "F190: hay episodios solapados" "${F190_OVERLAP:-?}"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""
