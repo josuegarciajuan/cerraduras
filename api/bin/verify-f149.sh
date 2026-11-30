@@ -1365,7 +1365,7 @@ phase26() {
 
   # Lógica pura: periodo explícito, filtros y etiquetas legibles.
   grep_pass "el periodo por defecto es 30 días" "DEFAULT_RANGE = '30d'" "$VV_JS/model/occupation-list.js"
-  grep_pass "«Todas» no envía fechas" "if (id === 'all') return \{\}" "$VV_JS/model/occupation-list.js"
+  grep_pass "«Todas» no envía fechas" "if \(id === 'all'\) return \{\}" "$VV_JS/model/occupation-list.js"
   grep_pass "la query omite los filtros vacíos" "if \(f.status\) query.status" "$VV_JS/model/occupation-list.js"
   grep_pass "las filas usan la etiqueta del servidor" "status_label" "$VV_JS/model/occupation-list.js"
 
