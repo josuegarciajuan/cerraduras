@@ -2720,7 +2720,8 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   (`LatheGeometry`), cintura marcada, cadera, busto generoso, falda acampanada,
   melena con volumen y coleta. Los zapatos llevan empeine, puntera y **tacón**
   fino, y la escala sube a `FIGURE_SCALE` 1,7. La sombra de contacto se
-  mantiene.
+  mantiene. **F149.10 sustituye esta figura por una silueta negra simple y
+  encajada en la habitación.**
 - **Estados**: `figure.kind` pasa a `NONE | AT_DOOR | THRESHOLD | INSIDE`.
   `THRESHOLD` coloca al monigote ligeramente dentro del umbral y añade un
   **interrogante** flotante (sprite dibujado en canvas, sin recursos externos).
@@ -2771,6 +2772,26 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   huecos muestran su rótulo y la ficha vacía con acciones desactivadas.
 - **Verificación**: `php api/tests/Unit/MapClearRoomSlotsTest.php` (16). Sin
   migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
+### F149.10 — Monigote negro encajado en la habitación
+
+- **Motivo**: la figura de F149.8 tenía `FIGURE_SCALE` 1,7 y sobresalía del
+  prisma de la habitación (`1.14` de alto y `0.85` de ancho). La falda era más
+  ancha que la sala y la figura usaba seis materiales de piel, pelo y ropa.
+- **Silueta**: `FIGURE_COLOR = 0x0b0b0f` y un único `MeshStandardMaterial` para
+  cabeza, cuello, moño, coleta, torso, brazos, piernas y pies. La forma femenina
+  se consigue con el perfil de reloj de arena (`LatheGeometry`) y el moño, sin
+  colores ni prendas diferenciadas.
+- **Escala**: `FIGURE_SCALE = 0.58`. La figura mide unos `0.88` de alto y `0.12`
+  de ancho; el interrogante del umbral queda en `1.64 × 0.58 ≈ 1.08`, bajo el
+  techo de `1.14`.
+- **Sin cambios de comportamiento**: se conservan `AT_DOOR`, `THRESHOLD`,
+  `INSIDE`, `NONE`, la animación, la sombra de contacto y el `?` del umbral.
+- **Verificación**: `api/tests/Unit/monigote-geometry.test.js` (26),
+  `room-visual.test.js` (91) y `tools/map3d-e2e/monigote-fit.spec.js`
+  (comparación de `Box3` de `person-201` y `room-shell-201` en `INSIDE` y
+  `THRESHOLD`). Fase 25 de `api/bin/verify-f149.sh`.
+- **Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.**
 
 ### F153 — Verdad del cambio de antena y coherencia de dispositivos (RF-606…RF-618)
 

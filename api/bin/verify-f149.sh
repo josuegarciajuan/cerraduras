@@ -19,7 +19,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=24
+TOTAL_PHASES=25
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1281,9 +1281,10 @@ phase23() {
   grep_pass "la apertura de puerta dispara la ventana" 'if \(doorOpenNow && !lastDoorOpen\)' "$VV_JS/scene/room-lantern.js"
   grep_pass "al vencer la ventana las aristas se apagan" 'now >= edgesUntil' "$VV_JS/scene/room-lantern.js"
 
-  # Monigote femenino más grande y con prendas oscuras.
+  # Monigote F149.10: silueta negra, un solo material.
   grep_pass "el monigote declara su escala" 'FIGURE_SCALE' "$VV_JS/scene/monigote.js"
-  grep_pass "el monigote usa prendas oscuras" '0x3a2b4d' "$VV_JS/scene/monigote.js"
+  grep_pass "el monigote usa un único material negro" 'FIGURE_COLOR = 0x0b0b0f' "$VV_JS/scene/monigote.js"
+  grep_fail "el monigote no usa colores de ropa" '0x3a2b4d|0x8f1339|0xd79a72|0x120e15' "$VV_JS/scene/monigote.js"
   grep_pass "la sombra de contacto refuerza la figura" '0.34 \* opacity' "$VV_JS/scene/monigote.js"
 
   unit_node room-visual.test.js
@@ -1306,11 +1307,11 @@ phase24() {
   grep_pass "la puerta abierta decide antes que la ocupación" "doorOpen && activity" "$VV_JS/model/room-visual.js"
   grep_pass "la figura del umbral conserva su posición" "figure === 'THRESHOLD' \\? 'THRESHOLD'" "$VV_JS/model/room-visual.js"
 
-  # Escena: posición ligeramente dentro, interrogante y tacones.
+  # Escena: posición ligeramente dentro, interrogante y silueta.
   grep_pass "la escena conoce la posición de umbral" "OFFSETS.THRESHOLD" "$VV_JS/scene/monigote.js"
   grep_pass "el interrogante se dibuja sin recursos externos" "function questionTexture" "$VV_JS/scene/monigote.js"
   grep_pass "el interrogante solo aparece en el umbral" "nextKind === 'THRESHOLD'" "$VV_JS/scene/monigote.js"
-  grep_pass "los zapatos llevan tacón" "heel" "$VV_JS/scene/monigote.js"
+  grep_fail "la figura ya no lleva tacones" "heel" "$VV_JS/scene/monigote.js"
   grep_pass "la silueta usa un perfil de reloj de arena" "LatheGeometry" "$VV_JS/scene/monigote.js"
 
   # Cronología visual.
@@ -1329,6 +1330,36 @@ phase24() {
   done
 }
 
+phase25() {
+  title "FASE 25 — Monigote negro encajado en la habitación (F149.10)"
+
+  # Silueta única negra y escala acotada al volumen de la sala.
+  grep_pass "el color de la figura es negro" 'FIGURE_COLOR = 0x0b0b0f' "$VV_JS/scene/monigote.js"
+  grep_pass "la escala cabe en la habitación" 'FIGURE_SCALE = 0.58' "$VV_JS/scene/monigote.js"
+  grep_pass "los meshes del cuerpo están marcados" 'userData.figureBody = true' "$VV_JS/scene/monigote.js"
+  grep_pass "el interrogante queda bajo el techo" 'question.position.set\(0, 1.64, 0\)' "$VV_JS/scene/monigote.js"
+  grep_fail "sin colores de piel, ropa o zapatos" '0xd79a72|0x1e1510|0x3a2b4d|0x8f1339|0x120e15|0x4a375f' "$VV_JS/scene/monigote.js"
+  grep_fail "sin tacones" 'heel' "$VV_JS/scene/monigote.js"
+
+  unit_node monigote-geometry.test.js
+  unit_node room-visual.test.js
+
+  if run_playwright monigote-fit.spec.js /tmp/f14910-fit.log; then
+    pass "la figura queda dentro de la habitación (Playwright)"
+  else
+    fail "Playwright monigote-fit.spec.js"
+    tail -24 /tmp/f14910-fit.log | sed 's/^/        /' | tee -a "$LOG"
+  fi
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F149.10' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F149.10"
+    fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1337,7 +1368,7 @@ run_phase() {
     6) phase6 ;; 7) phase7 ;; 8) phase8 ;; 9) phase9 ;; 10) phase10 ;;
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
-    20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;; 24) phase24 ;;
+    20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;; 24) phase24 ;; 25) phase25 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1378,6 +1409,7 @@ case "${1:-}" in
   printf '  22 Listado numérico y vuelta a la vista normal (F149.6)\n'
   printf '  23 Nube, aristas y monigote visible (F149.7)\n'
   printf '  24 Monigote femenino y secuencia del umbral (F149.8)\n'
+  printf '  25 Monigote negro encajado en la habitación (F149.10)\n'
     exit 0
     ;;
   *)

@@ -403,6 +403,8 @@ general y aprende a representar el momento en el que la puerta está abierta:
   sobre la cabeza y solo en `THRESHOLD`.
 - Anatomía: perfil de reloj de arena, cintura marcada, cadera, busto, falda
   acampanada, melena con coleta y tacones. `FIGURE_SCALE` 1,7.
+  **F149.10 sustituye esta figura por una silueta negra simple y encajada en
+  la habitación.**
 - `monigote.pos` conserva los valores del croquis (`OUTSIDE`, `AT_QR`,
   `WAITING`, `INSIDE`), así que `/dashboard` y el resto de consumidores no
   cambian.
@@ -554,3 +556,40 @@ Verificación:
 ```bash
 php tests/Unit/MapClearRoomSlotsTest.php   # 16 checks: dry-run, apply, rollback
 ```
+
+---
+
+# F149.10 — Monigote negro y encaje dentro de la habitación
+
+La figura de F149.8 sobresalía del volumen de la sala: `FIGURE_SCALE` era
+`1.7`, la altura resultante superaba los `1.14` del prisma y la falda era más
+ancha que los `0.85` de la puerta. Además usaba seis materiales de piel, pelo y
+ropa.
+
+- **Silueta única negra**: `FIGURE_COLOR = 0x0b0b0f` y un solo
+  `MeshStandardMaterial`. Todos los meshes del cuerpo comparten el material:
+  cabeza, cuello, moño, coleta, torso, brazos, piernas y pies.
+- **Forma femenina simple**: el torso usa un `LatheGeometry` con cintura
+  marcada, cadera y bajo acampanado; el moño y la coleta dan el rasgo femenino
+  sin colores ni prendas diferenciadas.
+- **Escala**: `FIGURE_SCALE = 0.58`. La figura mide aproximadamente `0.88` de
+  alto y `0.12` de ancho, dentro de los `1.14 × 0.85` de la habitación. El
+  interrogante del umbral queda a `1.64 × 0.58 ≈ 1.08`, por debajo del techo.
+- **Sin cambios de comportamiento**: se conservan `AT_DOOR`, `THRESHOLD`,
+  `INSIDE`, `NONE`, la animación, la sombra de contacto y el `?` del umbral.
+- **Prueba de encaje**: `tools/map3d-e2e/monigote-fit.spec.js` compara los
+  `Box3` de `person-201` y `room-shell-201` y exige que la figura quede dentro
+  en `INSIDE` y `THRESHOLD`, además de comprobar que todos los meshes usan el
+  mismo color.
+
+Verificación:
+
+```bash
+node api/tests/Unit/monigote-geometry.test.js
+node api/tests/Unit/room-visual.test.js
+bash api/bin/verify-f149.sh --only=23
+bash api/bin/verify-f149.sh --only=24
+bash api/bin/verify-f149.sh --only=25
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
