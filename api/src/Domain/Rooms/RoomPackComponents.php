@@ -113,7 +113,13 @@ final class RoomPackComponents
         return ['components' => $components, 'summary' => $summary];
     }
 
-    /** @param list<array<string,mixed>> $radars */
+    /**
+     * F183: el radar se evalúa con su salud viva (`radar_status`), no con
+     * `devices.last_seen_at`. `last_seen_at` solo avanza con evidencia
+     * material; una república cacheada mantiene el sensor vivo sin tocarlo.
+     *
+     * @param list<array<string,mixed>> $radars
+     */
     private function radars(array $radars, int $now, int $probeTtl, int $pushTtl, int $presenceStale): array
     {
         if ($radars === []) {
@@ -122,14 +128,19 @@ final class RoomPackComponents
         $items = [];
         $worst = null;
         foreach ($radars as $radar) {
-            $component = $this->single($radar, $now, $probeTtl, $pushTtl, $presenceStale, null);
+            $component = is_array($radar['radar_status'] ?? null)
+                ? $this->radarFromStatus($radar, $radar['radar_status'])
+                : $this->single($radar, $now, $probeTtl, $pushTtl, $presenceStale, null);
             $items[] = [
                 'device_id'      => (int) ($radar['id'] ?? 0),
                 'label'          => isset($radar['label']) ? (string) $radar['label'] : null,
                 'model'          => $this->modelOf($radar),
-                'state'          => $component['state'],
-                'reason'         => $component['reason'],
-                'last_signal_at' => $component['last_signal_at'],
+                'state'            => $component['state'],
+                'reason'           => $component['reason'],
+                'presence'         => $component['presence'] ?? null,
+                'connectivity'     => $component['connectivity'] ?? null,
+                'telemetry_health' => $component['telemetry_health'] ?? null,
+                'last_signal_at'   => $component['last_signal_at'],
                 'age_seconds'    => $component['age_seconds'],
             ];
             if ($worst === null || $this->severity($component['state']) > $this->severity($worst['state'])) {
@@ -140,7 +151,104 @@ final class RoomPackComponents
         $worst['count'] = count($radars);
         $worst['radars'] = $items;
         if (count($radars) > 1) {
+            // Una sala puede tener dos radares: la presencia se fusiona como en
+            // RoomRadarFusion (cualquier PRESENT ocupa, todos ABSENT vacían).
+            $worst['presence'] = $this->fusePresence($items);
+            $worst['connectivity'] = $this->fuseConnectivity($items);
+            $worst['telemetry_health'] = $this->worstTelemetry($items);
             $worst['detail'] = trim(($worst['detail'] ?? '') . ' · ' . count($radars) . ' radares');
+        }
+        return $worst;
+    }
+
+    /**
+     * Convierte el estado vivo del radar (F183) en el mismo bloque de
+     * componente que el resto de la tira.
+     *
+     * @param array<string,mixed> $device
+     * @param array<string,mixed> $status
+     * @return array<string,mixed>
+     */
+    private function radarFromStatus(array $device, array $status): array
+    {
+        $meta = $this->metaOf($device);
+        $state = (string) ($status['state'] ?? self::STATE_WARNING);
+        if (!in_array($state, [self::STATE_OK, self::STATE_WARNING, self::STATE_ERROR], true)) {
+            $state = self::STATE_WARNING;
+        }
+        $receivedAt = isset($status['last_received_at']) && is_string($status['last_received_at'])
+            ? $status['last_received_at']
+            : null;
+        $age = $status['age_seconds'] ?? null;
+
+        return [
+            'installed'        => true,
+            'state'            => $state,
+            'reason'           => $status['reason'] ?? null,
+            'device_id'        => (int) ($device['id'] ?? 0),
+            'label'            => isset($device['label']) ? (string) $device['label'] : null,
+            'last_signal_at'   => $receivedAt,
+            'age_seconds'      => is_numeric($age) ? (int) $age : null,
+            'liveness'         => $state === self::STATE_OK ? 'online' : 'unknown',
+            'presence'         => (string) ($status['presence'] ?? 'unknown'),
+            'connectivity'     => (string) ($status['connectivity'] ?? 'unknown'),
+            'telemetry_health' => (string) ($status['telemetry_health'] ?? 'unavailable'),
+            'source'           => (string) ($status['source'] ?? 'none'),
+            'detail'           => $this->detailOf($device, $meta),
+        ];
+    }
+
+    /**
+     * @param list<array<string,mixed>> $items
+     */
+    private function fusePresence(array $items): string
+    {
+        $values = [];
+        foreach ($items as $item) {
+            $values[] = (string) ($item['presence'] ?? 'unknown');
+        }
+        if (in_array('present', $values, true)) {
+            return 'present';
+        }
+        if ($values !== [] && count(array_unique($values)) === 1 && $values[0] === 'absent') {
+            return 'absent';
+        }
+        return 'unknown';
+    }
+
+    /**
+     * @param list<array<string,mixed>> $items
+     */
+    private function fuseConnectivity(array $items): string
+    {
+        $values = [];
+        foreach ($items as $item) {
+            $values[] = (string) ($item['connectivity'] ?? 'unknown');
+        }
+        if (in_array('offline', $values, true)) {
+            return 'offline';
+        }
+        if ($values !== [] && count(array_unique($values)) === 1 && $values[0] === 'online') {
+            return 'online';
+        }
+        return 'unknown';
+    }
+
+    /**
+     * @param list<array<string,mixed>> $items
+     */
+    private function worstTelemetry(array $items): string
+    {
+        $rank = ['ok' => 0, 'stale' => 1, 'unavailable' => 2];
+        $worst = 'ok';
+        foreach ($items as $item) {
+            $value = (string) ($item['telemetry_health'] ?? 'unavailable');
+            if (!isset($rank[$value])) {
+                $value = 'unavailable';
+            }
+            if ($rank[$value] > $rank[$worst]) {
+                $worst = $value;
+            }
         }
         return $worst;
     }

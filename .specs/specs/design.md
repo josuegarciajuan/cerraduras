@@ -28984,3 +28984,23 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
 - UI: columna entre «Luz» y «Anomalías», chips de 22 px con clase
   `cs-ok|cs-warn|cs-err|cs-miss`, `title`/`aria-label` con estado, motivo,
   detalle y antigüedad. No hay poller nuevo: se refresca con `/rooms/controls`.
+
+## F183 — Salud real del radar en el listado
+
+- `RadarComponentStatusProvider` (Infrastructure/Sensors) traduce un dispositivo
+  `PRESENCE` a `state`, `reason`, `connectivity`, `telemetry_health`, `presence`,
+  `source`, `last_received_at`, `age_seconds` y `pipeline_state`.
+- Telemetría: `RadarStateStore::assess()`; la frescura la decide
+  `last_received_at_ms`, no `last_seen_at`. `ok` → verde; `stale` → ámbar.
+- Conectividad: `online_state` + `online_probed_at` con TTL 600 s. Solo
+  `offline` fresca produce rojo (`availability_offline`).
+- Pipeline: `ZigbeePipelineStatusService::forDevice()` (F134) elige el perfil de
+  `meta.mqtt_profile`; solo explica la falta de tramas.
+- `RoomControlStatusService::devicesByPack()` calcula `radar_status` en el mismo
+  lote (`WHERE pack_id IN (...)`), sin consultas por sala.
+- `RoomPackComponents::radarFromStatus()` conserva la forma del componente y
+  añade presencia/conectividad. Con dos radares agrega por peor estado y fusiona
+  presencia (`present` si alguno, `absent` si todos) y conectividad.
+- UI: motivos nuevos (`telemetry_stale`, `no_radar_snapshot`,
+  `pipeline_unavailable`, `online_without_telemetry`, `availability_offline`) y
+  textos de presencia en tooltip y `aria-label`.

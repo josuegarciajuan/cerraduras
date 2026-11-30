@@ -15793,3 +15793,27 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
 - **RF-721.** Sin Tuya, sin MQTT y sin pollers nuevos; todo se calcula con
   datos ya persistidos.
 - **RF-722.** En móvil la tira se reordena en varias filas sin romper la tabla.
+
+## Fase F183 — Salud real del radar en el listado (RF-723…RF-732)
+
+- **RF-723.** El indicador del radar en «Componentes» representa la salud del
+  dispositivo y de su telemetría, no la antigüedad de `devices.last_seen_at`.
+- **RF-724.** La fuente de actividad es `RadarStateStore::assess()`, que usa
+  `last_received_at_ms`: una república cacheada mantiene vivo el sensor aunque
+  no cambie la presencia ni se escriba `presence_events`.
+- **RF-725.** Una habitación vacía con tramas recientes muestra el radar en
+  verde y la presencia «sin presencia». `ABSENT` nunca se interpreta como fallo.
+- **RF-726.** Una señal antigua se muestra en ámbar con motivo `telemetry_stale`;
+  una señal antigua por sí sola nunca produce rojo.
+- **RF-727.** El rojo exige `availability=offline` fresca de Zigbee2MQTT
+  (`online_state=0` y `online_probed_at` dentro del TTL).
+- **RF-728.** Si `availability` está online pero no hay tramas, el motivo es
+  `online_without_telemetry`.
+- **RF-729.** Si la ingesta Zigbee del perfil no está sana y no hay tramas, el
+  motivo es `pipeline_unavailable`. Un radar con tramas vivas sigue en verde.
+- **RF-730.** La presencia se publica separada: `present`, `absent` o `unknown`.
+  Con dos radares, cualquier `present` ocupa y solo dos `absent` fiables vacían.
+- **RF-731.** El tooltip y `aria-label` muestran salud, presencia, conectividad y
+  antigüedad de la última recepción.
+- **RF-732.** Sin consultas activas al radar, sin MQTT desde la API, sin
+  migración y sin pollers nuevos.

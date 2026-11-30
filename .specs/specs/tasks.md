@@ -12756,3 +12756,13 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F182-05.** Estilos `comp-strip`/`comp-chip` en `panel-v2.css`.
 - **TSK-F182-06.** `RoomPackComponentsTest` + ampliación de `RoomControlTest`
   y `PanelV2UiTest`.
+
+## TSK-F183 — Salud real del radar
+
+- **TSK-F183-01.** `RadarComponentStatusProvider` con telemetría, availability y
+  pipeline.
+- **TSK-F183-02.** `radar_status` por lote en `RoomControlStatusService`.
+- **TSK-F183-03.** `RoomPackComponents` usa la salud viva y fusiona dos radares.
+- **TSK-F183-04.** Tooltip y `aria-label` con presencia y conectividad.
+- **TSK-F183-05.** `RadarComponentStatusProviderTest` + ampliación de
+  `RoomPackComponentsTest`.

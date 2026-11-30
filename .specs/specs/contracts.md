@@ -18567,3 +18567,30 @@ Cada ítem añade:
   `no_signal`, `missing_mapping`, `no_state_confirmation`, `quarantine`,
   `installation_pack_mismatch`, `retired`, `not_installed`.
 - Sin cambios de forma en los campos anteriores y sin rutas nuevas.
+
+## F183 — Salud real del radar (aditivo a `components.presence_radar`)
+
+Campos añadidos (los anteriores conservan su forma):
+
+```
+"presence_radar": {
+  "state": "ok|warning|error|missing",
+  "reason": null|"telemetry_stale"|"no_radar_snapshot"|"pipeline_unavailable"|
+            "online_without_telemetry"|"availability_offline"|"not_installed",
+  "connectivity": "online|offline|unknown",
+  "telemetry_health": "ok|stale|unavailable",
+  "presence": "present|absent|unknown",
+  "source": "radar_frame|zigbee_availability|none",
+  "last_received_at": "ISO-8601|null",
+  "age_seconds": 0,
+  "pipeline_state": "ok|stopped|disconnected|stale|unknown|disabled|null",
+  "count": 1,
+  "radars": [ { "device_id", "label", "model", "state", "reason",
+                "presence", "connectivity", "last_signal_at", "age_seconds" } ]
+}
+```
+
+- `state=ok` exige telemetría `ok` (o, en dos radares, todos operativos).
+- `state=error` solo con `availability_offline` fresca.
+- La presencia no altera el color: una sala vacía con radar sano es `ok/absent`.
+- Sin rutas nuevas ni migración.

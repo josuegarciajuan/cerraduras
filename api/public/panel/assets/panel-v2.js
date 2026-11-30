@@ -591,7 +591,25 @@
       not_probed: 'sin sonda',
       installation_pack_mismatch: 'pack grabado distinto',
       retired: 'dispositivo retirado',
-      not_installed: 'no instalado'
+      not_installed: 'no instalado',
+      /* F183 — radar: salud viva separada de la presencia. */
+      telemetry_stale: 'telemetría antigua',
+      no_radar_snapshot: 'aún sin tramas',
+      pipeline_unavailable: 'ingesta Zigbee sin actividad',
+      online_without_telemetry: 'conectado, pero sin tramas',
+      availability_offline: 'availability offline',
+      connectivity_unknown: 'conectividad sin verificar'
+    };
+    /* F183 — la presencia nunca decide el color del radar. */
+    var COMPONENT_PRESENCE = {
+      present: 'Presencia detectada',
+      absent: 'Sin presencia',
+      unknown: 'Presencia sin datos'
+    };
+    var COMPONENT_CONNECTIVITY = {
+      online: 'conectado',
+      offline: 'desconectado',
+      unknown: 'conexión sin verificar'
     };
 
     o.roomComponents = function (id) {
@@ -610,16 +628,29 @@
       if (s < 86400) return 'hace ' + Math.round(s / 3600) + ' h';
       return 'hace ' + Math.round(s / 86400) + ' d';
     };
+    o.componentPresence = function (presence) {
+      return COMPONENT_PRESENCE[presence] || null;
+    };
     o.componentTitle = function (name, c) {
       var meta = this.componentMeta(c && c.state);
       var parts = [name + ': ' + meta[0]];
       if (c && c.detail) parts.push(c.detail);
+      if (c && c.presence) {
+        var presence = this.componentPresence(c.presence);
+        if (presence) parts.push(presence);
+      }
+      if (c && c.connectivity && c.connectivity !== 'online') {
+        parts.push(COMPONENT_CONNECTIVITY[c.connectivity] || c.connectivity);
+      }
       if (c && c.reason) parts.push(COMPONENT_REASON[c.reason] || c.reason);
       var age = this.componentAge(c);
-      if (age) parts.push('última señal ' + age);
+      if (age) parts.push((c && c.presence ? 'última recepción ' : 'última señal ') + age);
       if (c && c.radars && c.radars.length > 1) {
         parts.push(c.radars.map(function (r) {
-          return (r.label || ('#' + r.device_id)) + ' · ' + this.componentMeta(r.state)[0];
+          var bit = (r.label || ('#' + r.device_id)) + ' · ' + this.componentMeta(r.state)[0];
+          var presence = this.componentPresence(r.presence);
+          if (presence) bit += ' · ' + presence;
+          return bit;
         }.bind(this)).join(' / '));
       }
       return parts.join(' · ');
@@ -632,6 +663,8 @@
         var meta = this.componentMeta(c.state);
         var title = this.componentTitle(spec[1], c);
         var label = spec[1] + ': ' + meta[0];
+        var presence = this.componentPresence(c.presence);
+        if (presence) label += ', ' + presence;
         return '<span class="comp-chip ' + meta[1] + (c.installed === false ? ' is-off' : '') + '"'
           + ' title="' + F.escape(title) + '" aria-label="' + F.escape(label) + '" tabindex="0">'
           + '<span class="cc-ic" aria-hidden="true">' + spec[2] + '</span>'
