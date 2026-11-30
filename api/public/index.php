@@ -1173,7 +1173,8 @@ $roomStateService = new RoomStateService($roomRepo);
 $deviceRepo = new DeviceRepository($pdo);
 $deviceService = new DeviceService($deviceRepo, $roomRepo);
 $switchService = new SwitchService($deviceRepo, $roomRepo);
-$deviceController = new DeviceController($deviceService, $deviceStatusFactory());
+$devicePackSwapService = new \App\Domain\Devices\DevicePackSwapService($pdo);
+$deviceController = new DeviceController($deviceService, $deviceStatusFactory(), $devicePackSwapService);
 $qrRejectionController = new QrRejectionController($pdo);
 $commandQueueRepo = new \App\Domain\Devices\CommandQueueRepository($pdo);
 
@@ -2595,6 +2596,18 @@ $router->delete(
 $router->post(
     '/api/v1/devices/register',
     [$deviceController, 'register'],
+    $authFactory(['rooms:write'])
+);
+
+// ── F187: mover e intercambiar el ESP entre packs (operación auditada) ─────
+$router->post(
+    '/api/v1/devices/pack-swap',
+    [$deviceController, 'packSwap'],
+    $authFactory(['rooms:write'])
+);
+$router->post(
+    '/api/v1/devices/pack-move',
+    [$deviceController, 'packMove'],
     $authFactory(['rooms:write'])
 );
 

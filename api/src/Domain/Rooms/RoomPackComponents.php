@@ -564,15 +564,21 @@ final class RoomPackComponents
             'detail'         => $this->detailOf($device, $meta),
         ];
 
-        // F144: the pack declared in the firmware is informational, but a
-        // mismatch is worth surfacing in the tooltip. It never hides a real
-        // offline state.
+        // F144/F187: el pack grabado en el firmware es informativo, pero la
+        // diferencia se publica como campo propio para que el listado pueda
+        // pintarla aunque el ESP esté caído (antes solo iba en el tooltip).
+        $declared = isset($meta['installation_pack']) && is_string($meta['installation_pack'])
+            && $meta['installation_pack'] !== '' ? $meta['installation_pack'] : null;
+        $component['declared_pack'] = $declared;
+        $component['pack_code'] = is_string($packCode) && $packCode !== '' ? $packCode : null;
+        $component['pack_mismatch'] = false;
+
         if ((string) ($device['kind'] ?? '') === Device::KIND_RPI
             && is_string($packCode) && $packCode !== ''
-            && isset($meta['installation_pack']) && is_string($meta['installation_pack'])
-            && $meta['installation_pack'] !== ''
-            && strcasecmp($meta['installation_pack'], $packCode) !== 0
+            && $declared !== null
+            && strcasecmp($declared, $packCode) !== 0
         ) {
+            $component['pack_mismatch'] = true;
             if ($component['state'] === self::STATE_OK) {
                 $component['state'] = self::STATE_WARNING;
                 $component['reason'] = 'installation_pack_mismatch';
@@ -581,7 +587,7 @@ final class RoomPackComponents
             }
             $component['detail'] = trim(
                 ($component['detail'] !== '' ? $component['detail'] . ' · ' : '')
-                . 'pack grabado ' . $meta['installation_pack']
+                . 'pack grabado ' . $declared
             );
         }
 

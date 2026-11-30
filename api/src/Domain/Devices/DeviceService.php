@@ -189,7 +189,28 @@ final class DeviceService
             $sanitized['meta_json'] = $m === null ? null : json_encode($m, JSON_UNESCAPED_UNICODE);
         }
         if (array_key_exists('pack_id', $fields)) {
-            $sanitized['pack_id'] = $fields['pack_id'] === null ? null : (int) $fields['pack_id'];
+            $destPack = $fields['pack_id'] === null ? null : (int) $fields['pack_id'];
+            // F187: un pack admite un único ESP. Cualquier PATCH (incluido el
+            // modal de packs) falla si el destino ya tiene otro RPI, en lugar de
+            // dejar dos placas en el mismo pack.
+            if ($current->kind === Device::KIND_RPI
+                && $destPack !== null
+                && $destPack !== $current->packId
+            ) {
+                $occupant = $this->devices->findOneByPackAndKind($destPack, Device::KIND_RPI);
+                if ($occupant !== null && $occupant->id !== $current->id) {
+                    throw new ConflictException(
+                        'pack_has_multiple_esp',
+                        'El pack destino ya tiene otro ESP',
+                        [
+                            'pack_id' => $destPack,
+                            'device_id' => $occupant->id,
+                            'external_id' => $occupant->externalId,
+                        ]
+                    );
+                }
+            }
+            $sanitized['pack_id'] = $destPack;
         }
         if (array_key_exists('label', $fields)) {
             $sanitized['label'] = $fields['label'] === null ? null : (string) $fields['label'];
