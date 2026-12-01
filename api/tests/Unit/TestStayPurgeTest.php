@@ -70,6 +70,11 @@ check(
 );
 
 check(
+    'la marca del fixture demo (DEMO_F120) es de prueba (F194)',
+    TestStaySignature::matches(['vb6_codhab_raw' => 'DEMO_F120', 'vb6_codalq' => null])
+);
+
+check(
     'codtic=1 sin codcli NO es de prueba',
     !TestStaySignature::matches(['vb6_codtic' => 1, 'vb6_codcli' => null])
 );
@@ -81,6 +86,7 @@ check(
 
 check('el SQL contiene la firma sin referencias', str_contains(TestStaySignature::SQL, 'vb6_departamento IS NULL'));
 check('el SQL contiene la firma del INSERT directo', str_contains(TestStaySignature::SQL, 'vb6_codtic = 1'));
+check('el SQL contiene la firma del fixture demo', str_contains(TestStaySignature::SQL, "DEMO_F120"));
 
 $chunks = TestStaySignature::chunkIds(range(1, 1201), 500);
 check('troceado por 500 ids', count($chunks) === 3, 'chunks=' . count($chunks));
@@ -91,9 +97,37 @@ check('tamaño inválido se corrige a 1', count(TestStaySignature::chunkIds([1, 
 $prefixes = TestStaySignature::idempotencyPrefixes();
 check('prefijos de idempotencia incluyen test-qr-r2', in_array('test-qr-r2', $prefixes, true));
 check('prefijos de idempotencia incluyen f59-real', in_array('f59-real', $prefixes, true));
+check('prefijos de idempotencia incluyen sim-qr', in_array('sim-qr', $prefixes, true));
+check('prefijos de idempotencia incluyen e2e-f54', in_array('e2e-f54', $prefixes, true));
+check('prefijos de idempotencia incluyen f127-code', in_array('f127-code', $prefixes, true));
+check('prefijos de idempotencia incluyen test-close', in_array('test-close', $prefixes, true));
+check(
+    'la clave de la estancia 10344 (sim-qr-168-1796119065) se reconoce',
+    TestStaySignature::matchesIdempotencyKey('sim-qr-168-1796119065')
+);
+check('una clave ajena no se reconoce', !TestStaySignature::matchesIdempotencyKey('f126-unlock-1'));
+check(
+    'la estancia 10344 (sin referencias VB6 en DEMO) coincide con la firma',
+    TestStaySignature::matches([
+        'vb6_codalq' => null, 'vb6_codtic' => null, 'vb6_codcli' => null,
+        'vb6_codhab_raw' => null, 'vb6_temporada' => null, 'vb6_empresa' => null,
+        'vb6_departamento' => null,
+    ])
+);
 
 $bin = dirname(__DIR__, 2) . '/bin/purge-test-stays.php';
 check('existe bin/purge-test-stays.php', is_file($bin));
+$purgerSrc = is_file($bin) ? (string) file_get_contents($bin) : '';
+check('el purgador acepta --demo-and-test-rooms', str_contains($purgerSrc, '--demo-and-test-rooms'));
+check('el purgador selecciona DEMO-% con la firma', str_contains($purgerSrc, "r.code LIKE 'DEMO-%'"));
+check(
+    'la ayuda del purgador se genera desde los prefijos',
+    str_contains($purgerSrc, 'TestStaySignature::idempotencyPrefixes()')
+);
+check(
+    'el purgador borra las claves aunque no exista la estancia',
+    str_contains($purgerSrc, 'DELETE FROM idempotency_keys')
+);
 
 $runner = dirname(__DIR__, 2) . '/bin/run-tests.sh';
 $runnerSrc = is_file($runner) ? (string) file_get_contents($runner) : '';
@@ -107,26 +141,58 @@ check(
     !preg_match('/-d \'\{"room_id":1,"duracion_minutos":60\}\'/', $runnerSrc)
 );
 check(
-    'el runner tiene la guardia de estancias en salas reales',
-    str_contains($runnerSrc, '_assert_no_real_room_stays')
+    'el runner tiene la guardia global de estancias (F194)',
+    str_contains($runnerSrc, '_assert_no_real_room_stays') && str_contains($runnerSrc, "_real_room_stay_list")
+);
+check(
+    'la guardia F194 ignora solo las salas TST-',
+    preg_match("/r.code NOT LIKE 'TST-%'/", $runnerSrc) === 1
 );
 check(
     'el runner purga la sala sintética al terminar',
     str_contains($runnerSrc, 'purge_synthetic_room "$SYNTH_ROOM_ID"')
 );
+check(
+    'F126 usa una sala TST-* propia',
+    str_contains($runnerSrc, 'F126_CODE="TST-F126-$$"')
+);
+check(
+    'F188 usa una sala TST-* propia',
+    str_contains($runnerSrc, 'F188_ROOM="TST-F188-T$F188_TS"')
+);
+check(
+    'el runner limpia las claves de idempotencia de prueba',
+    str_contains($runnerSrc, '_cleanup_test_idempotency')
+);
+
+// Cada prefijo documentado debe existir en el código que lo genera.
+$allSrc = $runnerSrc . $purgerSrc;
+$sim = dirname(__DIR__, 2) . '/bin/sim-scenario.php';
+$simSrc = is_file($sim) ? (string) file_get_contents($sim) : '';
+$allSrc .= $simSrc;
+foreach ($prefixes as $prefix) {
+    check("el prefijo documentado '{$prefix}' existe en el código", str_contains($allSrc, $prefix));
+}
 
 // ---------------------------------------------------------------------------
 // Simuladores y utilidades: no pueden crear estancias en salas reales.
 // ---------------------------------------------------------------------------
-$sim = dirname(__DIR__, 2) . '/bin/sim-scenario.php';
-$simSrc = is_file($sim) ? (string) file_get_contents($sim) : '';
-check('sim-scenario solo auto-elige salas sintéticas', str_contains($simSrc, "code LIKE 'TST-%'"));
-check('sim-scenario exige --allow-real para salas reales', str_contains($simSrc, '--allow-real'));
-check('sim-scenario aborta con SKIP en sala real', str_contains($simSrc, 'no es sintética'));
+check('sim-scenario aplica TestRoomPolicy', str_contains($simSrc, 'TestRoomPolicy::assertSafeRoom'));
+check('sim-scenario no auto-elige sala', !str_contains($simSrc, 'ORDER BY id ASC'));
+check('sim-scenario no admite --allow-real', !str_contains($simSrc, '$allowReal'));
+check('sim-scenario aborta con SKIP en sala no sintética', str_contains($simSrc, 'no es sintética'));
+check(
+    'sim-scenario sin --room-id sale sin tocar la BD',
+    str_contains($simSrc, 'falta --room-id')
+);
 
 $dev = dirname(__DIR__, 2) . '/bin/dev-create-stay.php';
 $devSrc = is_file($dev) ? (string) file_get_contents($dev) : '';
-check('dev-create-stay rechaza salas reales', str_contains($devSrc, '--allow-real') && str_contains($devSrc, 'refusing'));
+check(
+    'dev-create-stay aplica TestRoomPolicy',
+    str_contains($devSrc, 'TestRoomPolicy::assertSafeRoom') && str_contains($devSrc, 'refusing')
+);
+check('dev-create-stay no admite --allow-real', !str_contains($devSrc, '$allowReal'));
 
 check(
     'el runner pasa --room-id a sim-scenario',

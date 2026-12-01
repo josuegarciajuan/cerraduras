@@ -70,23 +70,38 @@ echo "RoomPackReset Unit Tests\n";
 echo str_repeat("=", 60) . "\n\n";
 
 // ── Cleanup: reset any test room we'll use ───────────────────────────────────
-$pdo->exec("DELETE FROM qr_credentials WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'TEST-PR-%')");
-$pdo->exec("DELETE FROM stays WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'TEST-PR-%')");
-$pdo->exec("UPDATE rooms SET pack_id = NULL, status = 'FREE', cooldown_until = NULL WHERE code LIKE 'TEST-PR-%'");
+$pdo->exec("DELETE FROM qr_credentials WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'TST-PR-%')");
+$pdo->exec("DELETE FROM stays WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'TST-PR-%')");
+$pdo->exec("UPDATE rooms SET pack_id = NULL, status = 'FREE', cooldown_until = NULL WHERE code LIKE 'TST-PR-%'");
 
 // Ensure we have a test room
-$stmt = $pdo->prepare("SELECT id, status FROM rooms WHERE code = 'TEST-PR-1' LIMIT 1");
+$stmt = $pdo->prepare("SELECT id, status FROM rooms WHERE code = 'TST-PR-1' LIMIT 1");
 $stmt->execute();
 $testRoom = $stmt->fetch();
 if (!$testRoom) {
-    // Create a test room
-    $pdo->prepare("INSERT INTO rooms (code, room_type_id, status) VALUES ('TEST-PR-1', 1, 'FREE')")->execute();
+    // Create a test room (F194: TST-* y con un room_type real existente).
+    $typeId = (int) ($pdo->query('SELECT id FROM room_types ORDER BY id ASC LIMIT 1')->fetchColumn() ?: 0);
+    if ($typeId <= 0) {
+        echo "  ⚠️  No hay room_types — tests saltados\n";
+        echo "  ℹ️  SKIP OK\n\n";
+        exit(0);
+    }
+    $pdo->prepare("INSERT INTO rooms (code, room_type_id, status) VALUES ('TST-PR-1', :t, 'FREE')")
+        ->execute([':t' => $typeId]);
     $testRoomId = (int) $pdo->lastInsertId();
 } else {
     $testRoomId = (int) $testRoom['id'];
     // Reset it
     $pdo->prepare("UPDATE rooms SET status = 'FREE', pack_id = NULL, cooldown_until = NULL WHERE id = :id")
         ->execute([':id' => $testRoomId]);
+}
+
+// F194: la sala de prueba es sintética (TST-*) y nunca una habitación real.
+$testRoomCode = (string) $pdo->query("SELECT code FROM rooms WHERE id = {$testRoomId}")->fetchColumn();
+if (str_starts_with($testRoomCode, 'TST-')) {
+    pass('sala de prueba sintética TST-PR (F194)');
+} else {
+    fail("la sala de prueba no es sintética (got {$testRoomCode})");
 }
 
 // ── Test 1: RESERVED → FREE ─────────────────────────────────────────────────
@@ -201,6 +216,8 @@ if ($status === 'OUT_OF_SERVICE') {
 $pdo->prepare("UPDATE rooms SET status = 'FREE', pack_id = NULL, cooldown_until = NULL WHERE id = :id")
     ->execute([':id' => $testRoomId]);
 $pdo->prepare("DELETE FROM stays WHERE room_id = :rid")->execute([':rid' => $testRoomId]);
+$pdo->exec("DELETE FROM qr_credentials WHERE room_id IN (SELECT id FROM rooms WHERE code LIKE 'TST-PR-%')");
+$pdo->exec("DELETE FROM rooms WHERE code LIKE 'TST-PR-%'");
 
 // ── Result ───────────────────────────────────────────────────────────────────
 echo "\n";

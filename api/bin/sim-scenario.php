@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 /**
- * sim-scenario.php — F15 (TSK-161)
+ * sim-scenario.php — F15 (TSK-161) · F194
  *
  * Executes a complete simulated stay flow:
- *   1. Find a free room (or use --room-id N)
+ *   1. Use --room-id N (obligatorio; solo salas TST-*)
  *   2. Emit QR for that room (POST /api/v1/qr)
  *   3. Validate QR → stay passes to OCCUPIED (POST /api/v1/qr/validate)
  *   4. POST /sim/rooms/{id}/door OPEN
@@ -17,11 +17,16 @@ declare(strict_types=1);
  *   9. Report final state
  *
  * Usage:
- *   php bin/sim-scenario.php [--room-id N] [--api-base http://127.0.0.1:8080]
+ *   php bin/sim-scenario.php --room-id N [--api-base http://127.0.0.1:8080]
+ *
+ * F194: este script crea una estancia. Solo se permite la sala sintética
+ * `TST-*` que el runner crea y borra. Sin `--room-id` no hace nada (SKIP) y
+ * una sala real o DEMO se rechaza con exit 2 sin escribir.
  *
  * Exit codes:
- *   0 — scenario completed successfully
+ *   0 — scenario completed successfully (o SKIP sin --room-id)
  *   1 — scenario failed
+ *   2 — sala no permitida por TestRoomPolicy
  */
 
 $scriptDir  = __DIR__;
@@ -29,6 +34,7 @@ $projectDir = dirname($scriptDir);
 
 require $projectDir . '/src/Support/Autoload.php';
 
+use App\Domain\Stays\TestRoomPolicy;
 use App\Infrastructure\Db\PdoFactory;
 use App\Support\Config;
 
@@ -41,10 +47,26 @@ $roomId  = null;
 foreach ($argv as $i => $arg) {
     if ($arg === '--room-id' && isset($argv[$i + 1])) {
         $roomId = (int) $argv[$i + 1];
+    } elseif (str_starts_with($arg, '--room-id=')) {
+        $roomId = (int) substr($arg, 10);
     }
     if ($arg === '--api-base' && isset($argv[$i + 1])) {
         $apiBase = rtrim($argv[$i + 1], '/');
+    } elseif (str_starts_with($arg, '--api-base=')) {
+        $apiBase = rtrim(substr($arg, 11), '/');
     }
+    if ($arg === '--allow-real') {
+        fwrite(STDERR, "[sim-scenario] --allow-real ya no existe (F194): solo salas TST-*.\n");
+        exit(2);
+    }
+}
+
+// F194: sin sala explícita no se hace nada. No se abren claves ni BD.
+if ($roomId === null) {
+    echo "[sim-scenario] SKIP: falta --room-id.\n";
+    echo "[sim-scenario]       Solo el runner puede invocarlo con una sala TST-*:\n";
+    echo "[sim-scenario]       php bin/sim-scenario.php --room-id=<id de una TST-*>\n";
+    exit(0);
 }
 
 // --- Setup ---
@@ -113,62 +135,35 @@ function apiRequest(
 
 echo "[sim-scenario] Starting simulated stay flow...\n";
 
-// --- Step 1: Find a free room ---
-// F192: este script crea una estancia real. Antes elegía la primera sala libre
-// (`ORDER BY id ASC`), que en producción es la 101: cada ejecución dejaba una
-// estancia fantasma. Ahora solo auto-elige salas sintéticas/demo y una sala
-// real exige `--allow-real` explícito.
-$allowReal = in_array('--allow-real', $argv, true);
-$isSyntheticCode = static function (string $code): bool {
-    return (bool) preg_match('/^(TST|F38|F96|F126|F127|F128|DEMO)-/', $code);
-};
-
-if ($roomId === null) {
-    try {
-        $pdo   = PdoFactory::make();
-        $stmt  = $pdo->query(
-            "SELECT id, code FROM rooms
-              WHERE status = 'FREE'
-                AND (code LIKE 'TST-%' OR code LIKE 'F38-%' OR code LIKE 'F96-%'
-                     OR code LIKE 'F126-%' OR code LIKE 'F127-%' OR code LIKE 'DEMO-%')
-              ORDER BY id ASC LIMIT 1"
-        );
-        $row   = $stmt->fetch();
-        if ($row === false) {
-            echo "[sim-scenario] SKIP: no hay salas sintéticas libres (crea una TST-* o usa --room-id)\n";
-            exit(0);
-        }
-        $roomId   = (int) $row['id'];
-        $roomCode = (string) $row['code'];
-        echo "[sim-scenario] Step 1: Using room id={$roomId} code={$roomCode}\n";
-    } catch (\Throwable $e) {
-        echo "[sim-scenario] FAIL: DB error: " . $e->getMessage() . "\n";
-        exit(1);
-    }
-} else {
-    $roomCode = '';
-    try {
-        $pdo  = PdoFactory::make();
-        $stmt = $pdo->prepare('SELECT code FROM rooms WHERE id = :id LIMIT 1');
-        $stmt->execute([':id' => $roomId]);
-        $roomCode = (string) ($stmt->fetchColumn() ?: '');
-    } catch (\Throwable $e) {
-        echo "[sim-scenario] FAIL: DB error: " . $e->getMessage() . "\n";
-        exit(1);
-    }
-    if ($roomCode === '') {
-        echo "[sim-scenario] FAIL: la sala {$roomId} no existe\n";
-        exit(1);
-    }
-    echo "[sim-scenario] Step 1: Using room id={$roomId} code={$roomCode} (specified)\n";
+// --- Step 1: Resolve the room (F194) ---
+// Solo la sala sintética TST-* que crea el runner. El SKIP sin --room-id ya se
+// resolvió antes de cargar claves o abrir la BD.
+try {
+    $pdo  = PdoFactory::make();
+    $stmt = $pdo->prepare('SELECT code FROM rooms WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $roomId]);
+    $roomCode = (string) ($stmt->fetchColumn() ?: '');
+} catch (\Throwable $e) {
+    echo "[sim-scenario] FAIL: DB error: " . $e->getMessage() . "\n";
+    exit(1);
 }
 
-if (!$allowReal && !$isSyntheticCode($roomCode)) {
-    echo "[sim-scenario] SKIP: la sala {$roomCode} no es sintética (TST-*/F38-*/F96-*/DEMO-*).\n";
-    echo "[sim-scenario]       Una automatización no debe crear estancias en salas reales.\n";
-    echo "[sim-scenario]       Si es intencionado: --allow-real\n";
-    exit(0);
+if ($roomCode === '') {
+    echo "[sim-scenario] FAIL: la sala {$roomId} no existe\n";
+    exit(1);
 }
+
+try {
+    TestRoomPolicy::assertSafeRoom($roomCode);
+} catch (\InvalidArgumentException $e) {
+    echo "[sim-scenario] SKIP: la sala {$roomCode} no es sintética (TST-*).\n";
+    echo "[sim-scenario]       Motivo: " . $e->getMessage() . "\n";
+    echo "[sim-scenario]       Una automatización no debe crear estancias en salas reales ni DEMO.\n";
+    echo "[sim-scenario]       Usa la sala TST-* que crea y borra el runner.\n";
+    exit(2);
+}
+
+echo "[sim-scenario] Step 1: Using room id={$roomId} code={$roomCode} (specified)\n";
 
 // --- Step 2: Emit QR ---
 $idemQr = 'sim-qr-' . $roomId . '-' . time();

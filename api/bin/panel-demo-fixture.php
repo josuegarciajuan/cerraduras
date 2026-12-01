@@ -13,6 +13,8 @@ declare(strict_types=1);
  *   - Solo toca salas marcadas con notes = 'DEMO_F120' y código DEMO-*.
  *   - No asigna packs, dispositivos ni automatizaciones físicas.
  *   - No crea ficheros de vídeo: las grabaciones demo son metadatos DISCARDED.
+ *   - F194 (Opción A): no crea estancias, QR ni deudas. El fixture se apoya en
+ *     eventos de acceso y anomalías de la sala; el histórico queda limpio.
  *   - Idempotente: --create omite lo que ya existe; --purge borra solo lo marcado.
  *   - Cero llamadas a Tuya.
  */
@@ -72,65 +74,24 @@ function createStandardDemo(PDO $pdo, int $roomId, string $mark): array
 {
     $created = [];
 
-    // Estancia demo abierta, con QR y deuda pendiente.
-    $stmt = $pdo->prepare(
-        "SELECT id FROM stays WHERE room_id = :r AND vb6_codhab_raw = :m AND status IN ('RESERVED','OCCUPIED','OVERSTAY') LIMIT 1"
-    );
+    // F194 (Opción A): el fixture ya NO crea estancias, QR ni deudas. El panel
+    // demo se apoya en la anomalía y el evento de acceso de la sala; las
+    // estancias de demostración se eliminaron del fixture para no contaminar
+    // el histórico con estancias fantasma.
+
+    $stmt = $pdo->prepare('SELECT id FROM access_events WHERE room_id = :r AND stay_id IS NULL AND reason = :m LIMIT 1');
     $stmt->execute([':r' => $roomId, ':m' => $mark]);
-    $stayId = $stmt->fetchColumn();
-    if ($stayId === false) {
-        $stmt = $pdo->prepare(
-            "INSERT INTO stays (room_id, status, duracion_minutos, reserved_at, first_entry_at, vb6_codhab_raw)
-             VALUES (:r, 'OCCUPIED', 60, :at1, :at2, :m)"
-        );
-        $stmt->execute([':r' => $roomId, ':at1' => demoStamp(), ':at2' => demoStamp(), ':m' => $mark]);
-        $stayId = (int) $pdo->lastInsertId();
-        $created[] = "stay#{$stayId}";
-    }
-    $stayId = (int) $stayId;
-
-    $stmt = $pdo->prepare('SELECT id FROM qr_credentials WHERE stay_id = :s LIMIT 1');
-    $stmt->execute([':s' => $stayId]);
-    if ($stmt->fetchColumn() === false) {
-        $jti = sprintf('demo-%04d-%s', $stayId, bin2hex(random_bytes(6)));
-        $stmt = $pdo->prepare(
-            "INSERT INTO qr_credentials (stay_id, room_id, jti, token_hash, issued_at, expires_at, first_used_at, valid_until)
-             VALUES (:s, :r, :j, :h, :issued, :exp, :used, :valid)"
-        );
-        $stmt->execute([
-            ':s' => $stayId, ':r' => $roomId, ':j' => $jti,
-            ':h' => hash('sha256', $jti), ':issued' => demoStamp(),
-            ':exp' => gmdate('Y-m-d H:i:s', time() + 3600) . '.000',
-            ':used' => demoStamp(),
-            ':valid' => gmdate('Y-m-d H:i:s', time() + 1800) . '.000',
-        ]);
-        $created[] = 'qr';
-    }
-
-    $stmt = $pdo->prepare('SELECT id FROM access_events WHERE stay_id = :s AND reason = :m LIMIT 1');
-    $stmt->execute([':s' => $stayId, ':m' => $mark]);
     if ($stmt->fetchColumn() === false) {
         $stmt = $pdo->prepare(
             "INSERT INTO access_events (room_id, stay_id, kind, result, reason, provider, correlation_id, occurred_at)
-             VALUES (:r, :s, 'QR_VALIDATE', 'OK', :m, 'SIMULATED', :c, :at)"
+             VALUES (:r, NULL, 'QR_VALIDATE', 'OK', :m, 'SIMULATED', :c, :at)"
         );
         $stmt->execute([
-            ':r' => $roomId, ':s' => $stayId, ':m' => $mark,
+            ':r' => $roomId, ':m' => $mark,
             ':c' => 'DEMO120' . bin2hex(random_bytes(9)),
             ':at' => demoStamp(),
         ]);
         $created[] = 'access';
-    }
-
-    $stmt = $pdo->prepare('SELECT id FROM debts WHERE stay_id = :s LIMIT 1');
-    $stmt->execute([':s' => $stayId]);
-    if ($stmt->fetchColumn() === false) {
-        $stmt = $pdo->prepare(
-            "INSERT INTO debts (stay_id, room_id, exceso_minutos, amount_eur_snapshot, status, attempts, vb6_ack_ref)
-             VALUES (:s, :r, 25, 6, 'PENDING_SYNC', 0, :m)"
-        );
-        $stmt->execute([':s' => $stayId, ':r' => $roomId, ':m' => $mark]);
-        $created[] = 'debt';
     }
 
     $stmt = $pdo->prepare('SELECT id FROM anomalies WHERE room_id = :r AND context_data LIKE :m LIMIT 1');
@@ -138,10 +99,10 @@ function createStandardDemo(PDO $pdo, int $roomId, string $mark): array
     if ($stmt->fetchColumn() === false) {
         $stmt = $pdo->prepare(
             "INSERT INTO anomalies (room_id, stay_id, anomaly_type, severity, status, context_data, detected_at)
-             VALUES (:r, :s, 'A2', 'HIGH', 'OPEN', :ctx, :at)"
+             VALUES (:r, NULL, 'A2', 'HIGH', 'OPEN', :ctx, :at)"
         );
         $stmt->execute([
-            ':r' => $roomId, ':s' => $stayId,
+            ':r' => $roomId,
             ':ctx' => json_encode(['demo_fixture' => $mark, 'note' => 'Presencia sin estancia (demo)'], JSON_UNESCAPED_UNICODE),
             ':at' => demoStamp(),
         ]);

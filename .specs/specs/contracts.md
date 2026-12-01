@@ -18776,3 +18776,20 @@ last_upload_at, last_compress_at, degraded}`.
 - `php bin/hotel-clip-uploader.php [--once] [--limit=N]` — worker de cola.
 - `php bin/hotel-clip-migrate.php [--apply] [--limit=N]` — sube el histórico.
 - `php bin/hotel-clip-audit.php [--json]` — huérfanos local/remoto (solo lectura).
+
+## F194 — Contrato de las herramientas de prueba
+
+- **CLI `sim-scenario.php`**: sin `--room-id` → SKIP (exit 0, sin BD). Con
+  `--room-id=N` → resuelve `rooms.code`; si no empieza por `TST-` responde
+  `not_synthetic_room` y exit 2 sin escribir. `--api-base` se conserva.
+- **CLI `dev-create-stay.php <room_id>`**: mismo motivo de rechazo y exit 2.
+- **CLI `purge-test-stays.php`**:
+  `[--rooms=101,102] [--demo-and-test-rooms] [--from-idempotency]
+   [--dry-run|--apply] [--json=PATH] [--rollback=PATH]`.
+  `--demo-and-test-rooms` incluye `DEMO-%` con `TestStaySignature`; la ayuda
+  lista los prefijos de `TestStaySignature::idempotencyPrefixes()`
+  (`test-qr-r2`, `test-validate-r1`, `tsk235`, `f59-real`, `sim-qr`,
+  `e2e-f54`, `f127-code`, `test-close`).
+- **Salida de la guardia del runner**: PASS/FAIL con la lista de
+  `code:id` nuevos y un aviso si crecen las claves de idempotencia; no depende
+  de ids fijos.
