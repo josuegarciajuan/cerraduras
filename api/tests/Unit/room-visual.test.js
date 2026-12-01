@@ -124,6 +124,32 @@ check(lightUnreach.light.unreachable === true, 'luz inalcanzable marcada');
 const noLight = VV.derive(baseView({ light: { installed: false, state: null } }), NOW);
 check(noLight.badges.light === '—', 'sin bombilla el badge es —');
 
+// F197: un reporte histórico con orden posterior sin confirmar no enciende la luz.
+const lightOrderPending = VV.derive(baseView({ light: {
+  installed: true, state: null, reported_state: 'ON', reported_at: '2026-11-30T10:55:21Z',
+  requested_state: 'OFF', verification_status: 'PENDING',
+  state_confirmed: false, command_confirmed: false, confirmed: false
+} }), NOW);
+check(lightOrderPending.light.on === false, 'F197: orden sin confirmar no ilumina la sala');
+check(lightOrderPending.light.unconfirmed === true, 'F197: orden sin confirmar marca unconfirmed');
+check(lightOrderPending.badges.light === 'ON?', 'F197: badge muestra el reporte con «?»');
+check(lightOrderPending.light.state === null, 'F197: el estado actual no afirma ON');
+
+const lightUnreachableTruth = VV.derive(baseView({ light: {
+  installed: true, state: null, reported_state: 'ON', requested_state: 'OFF',
+  verification_status: 'UNREACHABLE', unreachable: true,
+  state_confirmed: false, confirmed: false
+} }), NOW);
+check(lightUnreachableTruth.light.on === false, 'F197: inalcanzable no ilumina');
+check(lightUnreachableTruth.badges.light === 'ON?', 'F197: inalcanzable conserva el reporte como histórico');
+
+const lightConfirmedOff = VV.derive(baseView({ light: {
+  installed: true, state: 'OFF', reported_state: 'OFF', requested_state: 'OFF',
+  verification_status: 'CONFIRMED', state_confirmed: true, command_confirmed: true, confirmed: true
+} }), NOW);
+check(lightConfirmedOff.badges.light === 'OFF', 'F197: confirmada apagada sin «?»');
+check(lightConfirmedOff.light.on === false, 'F197: confirmada apagada no ilumina');
+
 // ── Anillos de ocupación ─────────────────────────────────────────────
 const ringPending = VV.derive(baseView({ occupancy: { state: 'ACCESS_PENDING' } }), NOW);
 check(ringPending.ring.kind === 'pending', 'ACCESS_PENDING → anillo girando');

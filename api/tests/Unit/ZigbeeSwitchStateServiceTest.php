@@ -91,8 +91,19 @@ $deviceAlreadyOn = new Device(
 );
 $duplicate = $service->apply($deviceAlreadyOn, 'ON', '2026-10-27T10:00:01.000Z');
 same('repeated ON is duplicate', $duplicate['duplicate'], true);
-same('duplicate does not rewrite meta', count($repo->updates), 1);
+// F197: un reporte real repetido más nuevo sí refresca su hora (evidencia
+// física), pero no cambia el estado ni genera un evento de cambio.
+same('duplicate refreshes the report time', $duplicate['refreshed'], true);
+same('duplicate rewrites only the report time', count($repo->updates), 2);
 same('duplicate still refreshes liveness', $repo->lastSeen, 2);
+$dupMeta = json_decode($repo->updates[1]['fields']['meta_json'], true);
+same('duplicate keeps the state', $dupMeta['switch_state'], 'ON');
+same('duplicate stores the newer report time', $dupMeta['switch_state_at'], '2026-10-27T10:00:01.000Z');
+
+$older = $service->apply($deviceAlreadyOn, 'ON', '2026-10-27T09:59:00.000Z');
+same('older repeat is duplicate', $older['duplicate'], true);
+same('older repeat does not rewrite meta', count($repo->updates), 2);
+same('older repeat is not a refresh', $older['refreshed'] ?? false, false);
 
 $meta = json_decode($repo->updates[0]['fields']['meta_json'], true);
 same('switch_state persisted', $meta['switch_state'], 'ON');
