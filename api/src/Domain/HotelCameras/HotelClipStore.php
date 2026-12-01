@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelCameras;
 
 /**
- * HotelClipStore — F192.
+ * HotelClipStore — F193.
  *
  * Contrato único del almacén de clips del hotel, sea local o remoto.
  * Quien consume (uploader, controlador de vídeo, retención, health) no sabe

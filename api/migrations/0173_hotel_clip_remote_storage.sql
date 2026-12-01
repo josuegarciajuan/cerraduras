@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0173_hotel_clip_remote_storage.sql — F192
+-- 0173_hotel_clip_remote_storage.sql — F193
 --
 -- Los clips de las cámaras del hotel se guardan en el nodo de almacén `mail`
 -- (comprimidos, 30 días) y se sirven desde cerraduras con la misma URL.

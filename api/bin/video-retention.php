@@ -157,7 +157,7 @@ if ($tableExists($pdo, 'camera_recordings')) {
     }
 }
 
-// 1b. hotel (hotel_camera_clips): F192, 30 días y borrado también en el nodo.
+// 1b. hotel (hotel_camera_clips): F193, 30 días y borrado también en el nodo.
 //     La fila se marca DELETED (auditoría) solo cuando el fichero remoto ya no
 //     existe: si el nodo no responde, se reintenta en la siguiente pasada y la
 //     retención propia del nodo (30 d) actúa como red de seguridad.

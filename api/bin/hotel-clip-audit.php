@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * bin/hotel-clip-audit.php — F192.
+ * bin/hotel-clip-audit.php — F193.
  *
  * Solo lectura. Compara lo que dice la base con lo que hay en el almacén y en
  * el disco local:

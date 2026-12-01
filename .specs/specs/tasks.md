@@ -12832,36 +12832,36 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   `demo-room.test.js`, Playwright `occupations.spec.js`, fase 26 de
   `verify-f149.sh` y documentación (`docs/ops-viavalentia.md`, `AGENTS.md`).
 
-# Fase 192 — Clips del hotel en el almacén remoto `mail`
+# Fase 193 — Clips del hotel en el almacén remoto `mail`
 
-- [x] TSK-F192-01. (RF-780, RF-781) `ops/hotel-clip-store/`: gate, compresión,
+- [x] TSK-F193-01. (RF-780, RF-781) `ops/hotel-clip-store/`: gate, compresión,
   retención, unidades systemd, sshd dedicado, instalador idempotente, selftest
   y README de operación.
-- [ ] TSK-F192-02. (RF-777, RF-782) Migración `0173` y variables de entorno con
+- [ ] TSK-F193-02. (RF-777, RF-782) Migración `0173` y variables de entorno con
   el modo `local` como defecto.
-- [ ] TSK-F192-03. (RF-771, RF-772, RF-781) `RemoteClipStore` + cliente del
+- [ ] TSK-F193-03. (RF-771, RF-772, RF-781) `RemoteClipStore` + cliente del
   gate (`HotelClipStore` con `put/stat/read/delete/df`), clave restringida y
   `ControlMaster`.
-- [ ] TSK-F192-04. (RF-771, RF-772, RF-773) `HotelClipUploader`: ventana de
+- [ ] TSK-F193-04. (RF-771, RF-772, RF-773) `HotelClipUploader`: ventana de
   gracia, máquina de estados, verificación sha256/tamaño y borrado local solo
   tras confirmar.
-- [ ] TSK-F192-05. (RF-778) Worker `bin/hotel-clip-uploader.php`, reintentos con
+- [ ] TSK-F193-05. (RF-778) Worker `bin/hotel-clip-uploader.php`, reintentos con
   espera exponencial, tope de cola y arranque/parada en `start-all.sh`/`stop-all.sh`.
-- [ ] TSK-F192-06. (RF-776) Lectura remota con `Range` en
+- [ ] TSK-F193-06. (RF-776) Lectura remota con `Range` en
   `HotelCameraRecordingController` y `503` con `Retry-After` si el almacén no
   responde; `storage` aditivo en el clip.
-- [ ] TSK-F192-07. (RF-775) Retención de 30 días: remoto + local, marca
+- [ ] TSK-F193-07. (RF-775) Retención de 30 días: remoto + local, marca
   `DELETED`, guarda del 20 %.
-- [ ] TSK-F192-08. (RF-778) `checks.hotel_clip_storage` en `health/deep` y
+- [ ] TSK-F193-08. (RF-778) `checks.hotel_clip_storage` en `health/deep` y
   worker en `system-status`.
-- [ ] TSK-F192-09. (RF-779) `bin/hotel-clip-migrate.php` y
+- [ ] TSK-F193-09. (RF-779) `bin/hotel-clip-migrate.php` y
   `bin/hotel-clip-audit.php`.
-- [ ] TSK-F192-10. (RF-772…RF-778) Tests: `HotelClipStoreTest`,
+- [ ] TSK-F193-10. (RF-772…RF-778) Tests: `HotelClipStoreTest`,
   `HotelClipUploaderTest`, `HotelClipRangeProxyTest`,
   `HotelClipRetentionTest`, `HotelClipStorageContractTest`.
-- [ ] TSK-F192-11. (RF-771…RF-778) Bloque de integración en `run-tests.sh`:
+- [ ] TSK-F193-11. (RF-771…RF-778) Bloque de integración en `run-tests.sh`:
   grabar → subir → verificar → borrar local → leer remoto → comprimir → leer
   comprimido, con el nodo caído y recuperado.
-- [ ] TSK-F192-12. (RF-776, RF-779, RF-782) E2E de reproducción, despliegue
+- [ ] TSK-F193-12. (RF-776, RF-779, RF-782) E2E de reproducción, despliegue
   `shadow → remote`, migración del histórico, regresión y documentación
   (`AGENTS.md`, `docs/ops`, README del nodo).

@@ -1,5 +1,5 @@
 [Unit]
-Description=sshd dedicado del almacén de clips del hotel (F192)
+Description=sshd dedicado del almacén de clips del hotel (F193)
 Documentation=https://github.com/josuegarciajuan/cerraduras
 After=network-online.target tailscaled.service
 Wants=network-online.target

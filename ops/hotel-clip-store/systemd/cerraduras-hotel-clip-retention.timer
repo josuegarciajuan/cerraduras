@@ -1,5 +1,5 @@
 [Unit]
-Description=Timer diario de retención de clips del hotel (F192)
+Description=Timer diario de retención de clips del hotel (F193)
 
 [Timer]
 OnCalendar=*-*-* 04:00:00

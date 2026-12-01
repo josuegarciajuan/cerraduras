@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * bin/hotel-clip-uploader.php — F192.
+ * bin/hotel-clip-uploader.php — F193.
  *
  * Sube al almacén remoto (`mail`) los clips del hotel ya cerrados y verifica
  * la copia antes de borrar el MP4 local. Lo supervisa systemd como

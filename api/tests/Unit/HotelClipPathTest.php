@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F192 — ruta remota de un clip (RF-771, RF-781).
+ * F193 — ruta remota de un clip (RF-771, RF-781).
  *
  * Comprueba la convención única <cam>/<YYYY-MM-DD>/<id>.mp4 que comparten la
  * subida, la lectura y el borrado, y que la cámara se normaliza igual que en
@@ -29,7 +29,7 @@ function check(bool $ok, string $msg, string $detail = ''): void
     }
 }
 
-echo "F192 · HotelClipPath\n";
+echo "F193 · HotelClipPath\n";
 
 check(
     HotelClipPath::relative(['id' => 42, 'camera_code' => 'hotel-realm-ch13', 'requested_at' => '2026-12-01 10:11:12.345']) ===

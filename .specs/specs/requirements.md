@@ -15923,7 +15923,7 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   sin hacer peticiones. Sin migración, sin endpoints nuevos, sin Tuya y sin
   pollers.
 
-# Fase 192 — Clips de las cámaras del hotel en el almacén remoto `mail`
+# Fase 193 — Clips de las cámaras del hotel en el almacén remoto `mail`
 
 **Decisión del operador (2026-12-01).** Los vídeos que genera cada entrada o
 salida de una habitación con cámara se guardan en el nodo `mail`

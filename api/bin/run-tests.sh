@@ -13654,65 +13654,65 @@ else
 fi
 
 # =============================================================================
-# BLOCK 122 — F192: clips del hotel en el almacén remoto (mail)
-# Trazabilidad: RF-771…RF-782, TSK-F192-01…12
+# BLOCK 122 — F193: clips del hotel en el almacén remoto (mail)
+# Trazabilidad: RF-771…RF-782, TSK-F193-01…12
 # =============================================================================
-block "BLOCK 122 — F192: almacén remoto de clips del hotel"
+block "BLOCK 122 — F193: almacén remoto de clips del hotel"
 
-for F192_UNIT in HotelClipPathTest HotelClipRangeTest HotelClipStoreTest \
+for F193_UNIT in HotelClipPathTest HotelClipRangeTest HotelClipStoreTest \
                  HotelClipUploaderTest HotelClipStorageContractTest; do
-    F192_OUT=$(cd "$PROJECT_DIR" && php "tests/Unit/${F192_UNIT}.php" 2>&1)
-    if [ $? -eq 0 ] && printf '%s' "$F192_OUT" | grep -qE '[0-9]+ ok, 0 fallos'; then
-        pass "F192: ${F192_UNIT}"
+    F193_OUT=$(cd "$PROJECT_DIR" && php "tests/Unit/${F193_UNIT}.php" 2>&1)
+    if [ $? -eq 0 ] && printf '%s' "$F193_OUT" | grep -qE '[0-9]+ ok, 0 fallos'; then
+        pass "F193: ${F193_UNIT}"
     else
-        fail "F192: falla ${F192_UNIT}" "$(printf '%s' "$F192_OUT" | tail -3)"
+        fail "F193: falla ${F193_UNIT}" "$(printf '%s' "$F193_OUT" | tail -3)"
     fi
 done
 
 # Contrato del gate: operaciones y validaciones de seguridad.
-F192_GATE="$PROJECT_DIR/../ops/hotel-clip-store/gate.sh"
-if [ -f "$F192_GATE" ] \
-   && grep -q 'hash_mismatch' "$F192_GATE" \
-   && grep -q 'outside_store' "$F192_GATE" \
-   && grep -q 'put)' "$F192_GATE" && grep -q 'read)' "$F192_GATE"; then
-    pass "F192: el gate valida hash, rutas y operaciones"
+F193_GATE="$PROJECT_DIR/../ops/hotel-clip-store/gate.sh"
+if [ -f "$F193_GATE" ] \
+   && grep -q 'hash_mismatch' "$F193_GATE" \
+   && grep -q 'outside_store' "$F193_GATE" \
+   && grep -q 'put)' "$F193_GATE" && grep -q 'read)' "$F193_GATE"; then
+    pass "F193: el gate valida hash, rutas y operaciones"
 else
-    fail "F192: el gate no cumple el contrato"
+    fail "F193: el gate no cumple el contrato"
 fi
 
 # El sshd del almacén escucha solo en el tailnet y loopback, nunca en 0.0.0.0.
-F192_SSHD="$PROJECT_DIR/../ops/hotel-clip-store/hotel-clip-sshd.conf"
-if [ -f "$F192_SSHD" ] && grep -q 'Port 2222' "$F192_SSHD" \
-   && ! grep -qE 'ListenAddress +0\.0\.0\.0' "$F192_SSHD"; then
-    pass "F192: sshd dedicado solo en tailnet/loopback"
+F193_SSHD="$PROJECT_DIR/../ops/hotel-clip-store/hotel-clip-sshd.conf"
+if [ -f "$F193_SSHD" ] && grep -q 'Port 2222' "$F193_SSHD" \
+   && ! grep -qE 'ListenAddress +0\.0\.0\.0' "$F193_SSHD"; then
+    pass "F193: sshd dedicado solo en tailnet/loopback"
 else
-    fail "F192: sshd del almacén mal configurado"
+    fail "F193: sshd del almacén mal configurado"
 fi
 
 # La retención del hotel es de 30 días y borra también en el nodo.
 if grep -q 'HOTEL_CAMERA_RETENTION_DAYS' "$PROJECT_DIR/bin/video-retention.php" \
    && grep -q 'hotel-days' "$PROJECT_DIR/bin/video-retention.php"; then
-    pass "F192: retención configurable del hotel (30 d por defecto)"
+    pass "F193: retención configurable del hotel (30 d por defecto)"
 else
-    fail "F192: la retención no usa HOTEL_CAMERA_RETENTION_DAYS"
+    fail "F193: la retención no usa HOTEL_CAMERA_RETENTION_DAYS"
 fi
 
 # Sin Tuya ni pollers nuevos.
 if ! grep -qi 'tuya' "$PROJECT_DIR/src/Domain/HotelCameras/HotelClipUploader.php" \
    && ! grep -qi 'tuya' "$PROJECT_DIR/src/Domain/HotelCameras/RemoteClipStore.php"; then
-    pass "F192: sin Tuya en el almacén"
+    pass "F193: sin Tuya en el almacén"
 else
-    fail "F192: aparece Tuya en el almacén"
+    fail "F193: aparece Tuya en el almacén"
 fi
 
 # --- Integración real contra el nodo (SKIP si no está configurado/alcanzable) --
-F192_HELPER=$(mktemp /tmp/f192-helper.XXXXXX.php)
-cat > "$F192_HELPER" <<'PHPF192'
+F193_HELPER=$(mktemp /tmp/f192-helper.XXXXXX.php)
+cat > "$F193_HELPER" <<'PHPF193'
 <?php
-require getenv('F192_API') . '/src/Support/Autoload.php';
+require getenv('F193_API') . '/src/Support/Autoload.php';
 use App\Domain\HotelCameras\HotelClipStoreFactory;
 use App\Support\Config;
-$api = getenv('F192_API');
+$api = getenv('F193_API');
 Config::load($api . '/.env');
 $cmd = $argv[1] ?? 'ping';
 try {
@@ -13730,129 +13730,129 @@ if ($cmd === 'ping') {
     exit($store->isAvailable() ? 0 : 1);
 }
 if ($cmd === 'read') {
-    $clip = ['id' => (int) getenv('F192_CLIP_ID'), 'camera_code' => 'f192test', 'requested_at' => getenv('F192_CLIP_AT')];
-    $size = (int) getenv('F192_CLIP_SIZE');
+    $clip = ['id' => (int) getenv('F193_CLIP_ID'), 'camera_code' => 'f192test', 'requested_at' => getenv('F193_CLIP_AT')];
+    $size = (int) getenv('F193_CLIP_SIZE');
     $data = $store->readRange($clip, 0, $size);
     if ($data === null) { fwrite(STDOUT, "READ_FAILED\n"); exit(1); }
     fwrite(STDOUT, hash('sha256', $data) . ' ' . strlen($data) . "\n");
     exit(0);
 }
 if ($cmd === 'delete') {
-    $clip = ['id' => (int) getenv('F192_CLIP_ID'), 'camera_code' => 'f192test', 'requested_at' => getenv('F192_CLIP_AT')];
+    $clip = ['id' => (int) getenv('F193_CLIP_ID'), 'camera_code' => 'f192test', 'requested_at' => getenv('F193_CLIP_AT')];
     fwrite(STDOUT, $store->delete($clip) ? "DELETED\n" : "DELETE_FAILED\n");
     exit(0);
 }
-PHPF192
+PHPF193
 
-export F192_API="$PROJECT_DIR"
-F192_MODE=$(php "$F192_HELPER" mode 2>/dev/null | head -1)
-F192_PING=$(php "$F192_HELPER" ping 2>/dev/null | head -1)
+export F193_API="$PROJECT_DIR"
+F193_MODE=$(php "$F193_HELPER" mode 2>/dev/null | head -1)
+F193_PING=$(php "$F193_HELPER" ping 2>/dev/null | head -1)
 
-F192_CAM_ID=""
-F192_CLIP_ID=""
-F192_LOCAL_DIR="$PROJECT_DIR/data/hotel-cameras/f192test"
+F193_CAM_ID=""
+F193_CLIP_ID=""
+F193_LOCAL_DIR="$PROJECT_DIR/data/hotel-cameras/f192test"
 f192_cleanup() {
-    if [ -n "$F192_CLIP_ID" ] && [ -n "$F192_CLIP_AT" ]; then
-        F192_CLIP_ID="$F192_CLIP_ID" F192_CLIP_AT="$F192_CLIP_AT" \
-            php "$F192_HELPER" delete >/dev/null 2>&1 || true
+    if [ -n "$F193_CLIP_ID" ] && [ -n "$F193_CLIP_AT" ]; then
+        F193_CLIP_ID="$F193_CLIP_ID" F193_CLIP_AT="$F193_CLIP_AT" \
+            php "$F193_HELPER" delete >/dev/null 2>&1 || true
     fi
-    [ -n "$F192_CLIP_ID" ] && $MYSQL -e "DELETE FROM hotel_camera_clips WHERE id=$F192_CLIP_ID" 2>/dev/null || true
-    [ -n "$F192_CAM_ID" ] && $MYSQL -e "DELETE FROM hotel_cameras WHERE id=$F192_CAM_ID" 2>/dev/null || true
-    rm -rf "$F192_LOCAL_DIR" 2>/dev/null || true
-    rm -f "$F192_HELPER" 2>/dev/null || true
+    [ -n "$F193_CLIP_ID" ] && $MYSQL -e "DELETE FROM hotel_camera_clips WHERE id=$F193_CLIP_ID" 2>/dev/null || true
+    [ -n "$F193_CAM_ID" ] && $MYSQL -e "DELETE FROM hotel_cameras WHERE id=$F193_CAM_ID" 2>/dev/null || true
+    rm -rf "$F193_LOCAL_DIR" 2>/dev/null || true
+    rm -f "$F193_HELPER" 2>/dev/null || true
 }
 
-if [ "$F192_MODE" = "local" ]; then
-    rm -f "$F192_HELPER"
-    skip "F192: integración con el nodo" "HOTEL_CAMERA_STORAGE_MODE=local (no hay almacén configurado)"
-elif [ "$F192_PING" != "OK" ]; then
-    rm -f "$F192_HELPER"
-    skip "F192: integración con el nodo" "nodo inalcanzable (${F192_PING:-sin respuesta})"
+if [ "$F193_MODE" = "local" ]; then
+    rm -f "$F193_HELPER"
+    skip "F193: integración con el nodo" "HOTEL_CAMERA_STORAGE_MODE=local (no hay almacén configurado)"
+elif [ "$F193_PING" != "OK" ]; then
+    rm -f "$F193_HELPER"
+    skip "F193: integración con el nodo" "nodo inalcanzable (${F193_PING:-sin respuesta})"
 else
     # Cámara y clip sintéticos (nunca tocan datos reales).
     $MYSQL -e "INSERT INTO hotel_cameras
         (code, label, source_kind, connection_ciphertext, connection_nonce, connection_fingerprint, endpoint_masked, enabled, audio_expected)
-        VALUES ('f192test','F192 test','RTSP', UNHEX('00'), UNHEX('00'), REPEAT('0',64), 'rtsp://hidden', 1, 0)" 2>/dev/null
-    F192_CAM_ID=$($MYSQL -sN -e "SELECT id FROM hotel_cameras WHERE code='f192test' ORDER BY id DESC LIMIT 1" 2>/dev/null | head -1)
+        VALUES ('f192test','F193 test','RTSP', UNHEX('00'), UNHEX('00'), REPEAT('0',64), 'rtsp://hidden', 1, 0)" 2>/dev/null
+    F193_CAM_ID=$($MYSQL -sN -e "SELECT id FROM hotel_cameras WHERE code='f192test' ORDER BY id DESC LIMIT 1" 2>/dev/null | head -1)
 
-    mkdir -p "$F192_LOCAL_DIR"
-    F192_LOCAL_FILE="$F192_LOCAL_DIR/clip.mp4"
-    head -c 120000 /dev/urandom > "$F192_LOCAL_FILE"
-    F192_SIZE=$(stat -c '%s' "$F192_LOCAL_FILE")
-    F192_SHA_LOCAL=$(sha256sum -b "$F192_LOCAL_FILE" | awk '{print $1}')
+    mkdir -p "$F193_LOCAL_DIR"
+    F193_LOCAL_FILE="$F193_LOCAL_DIR/clip.mp4"
+    head -c 120000 /dev/urandom > "$F193_LOCAL_FILE"
+    F193_SIZE=$(stat -c '%s' "$F193_LOCAL_FILE")
+    F193_SHA_LOCAL=$(sha256sum -b "$F193_LOCAL_FILE" | awk '{print $1}')
 
     $MYSQL -e "INSERT INTO hotel_camera_clips
         (camera_id, status, requested_at, stop_after, stopped_at, duration_s, file_path, size_bytes, storage_state, upload_attempts)
-        VALUES ($F192_CAM_ID, 'SAVED', UTC_TIMESTAMP(3),
+        VALUES ($F193_CAM_ID, 'SAVED', UTC_TIMESTAMP(3),
                 DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 60 SECOND),
                 DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 60 SECOND),
-                12, 'data/hotel-cameras/f192test/clip.mp4', $F192_SIZE, 'LOCAL', 0)" 2>/dev/null
-    F192_CLIP_ID=$($MYSQL -sN -e "SELECT MAX(id) FROM hotel_camera_clips WHERE camera_id=$F192_CAM_ID" 2>/dev/null | head -1)
-    F192_CLIP_AT=$($MYSQL -sN -e "SELECT DATE_FORMAT(requested_at,'%Y-%m-%d %H:%i:%s') FROM hotel_camera_clips WHERE id=$F192_CLIP_ID" 2>/dev/null | head -1)
-    export F192_CLIP_ID F192_CLIP_AT F192_CLIP_SIZE="$F192_SIZE"
+                12, 'data/hotel-cameras/f192test/clip.mp4', $F193_SIZE, 'LOCAL', 0)" 2>/dev/null
+    F193_CLIP_ID=$($MYSQL -sN -e "SELECT MAX(id) FROM hotel_camera_clips WHERE camera_id=$F193_CAM_ID" 2>/dev/null | head -1)
+    F193_CLIP_AT=$($MYSQL -sN -e "SELECT DATE_FORMAT(requested_at,'%Y-%m-%d %H:%i:%s') FROM hotel_camera_clips WHERE id=$F193_CLIP_ID" 2>/dev/null | head -1)
+    export F193_CLIP_ID F193_CLIP_AT F193_CLIP_SIZE="$F193_SIZE"
 
-    if [ -n "$F192_CLIP_ID" ]; then
+    if [ -n "$F193_CLIP_ID" ]; then
         # 1) shadow: sube y verifica, pero NO borra el local.
-        (cd "$PROJECT_DIR" && php bin/hotel-clip-uploader.php --once --mode=shadow --clip-id="$F192_CLIP_ID" --limit=1 >/dev/null 2>&1)
-        F192_STATE=$($MYSQL -sN -e "SELECT storage_state FROM hotel_camera_clips WHERE id=$F192_CLIP_ID" 2>/dev/null | head -1)
-        F192_REMOTE_PATH=$($MYSQL -sN -e "SELECT remote_path FROM hotel_camera_clips WHERE id=$F192_CLIP_ID" 2>/dev/null | head -1)
-        F192_SHA_DB=$($MYSQL -sN -e "SELECT sha256 FROM hotel_camera_clips WHERE id=$F192_CLIP_ID" 2>/dev/null | head -1)
-        if [ "$F192_STATE" = "REMOTE" ] && [ "$F192_SHA_DB" = "$F192_SHA_LOCAL" ]; then
-            pass "F192: subida verificada por sha256 (estado REMOTE)"
+        (cd "$PROJECT_DIR" && php bin/hotel-clip-uploader.php --once --mode=shadow --clip-id="$F193_CLIP_ID" --limit=1 >/dev/null 2>&1)
+        F193_STATE=$($MYSQL -sN -e "SELECT storage_state FROM hotel_camera_clips WHERE id=$F193_CLIP_ID" 2>/dev/null | head -1)
+        F193_REMOTE_PATH=$($MYSQL -sN -e "SELECT remote_path FROM hotel_camera_clips WHERE id=$F193_CLIP_ID" 2>/dev/null | head -1)
+        F193_SHA_DB=$($MYSQL -sN -e "SELECT sha256 FROM hotel_camera_clips WHERE id=$F193_CLIP_ID" 2>/dev/null | head -1)
+        if [ "$F193_STATE" = "REMOTE" ] && [ "$F193_SHA_DB" = "$F193_SHA_LOCAL" ]; then
+            pass "F193: subida verificada por sha256 (estado REMOTE)"
         else
-            fail "F192: la subida no quedó verificada" "estado=$F192_STATE sha=$F192_SHA_DB/$F192_SHA_LOCAL"
+            fail "F193: la subida no quedó verificada" "estado=$F193_STATE sha=$F193_SHA_DB/$F193_SHA_LOCAL"
         fi
-        if printf '%s' "$F192_REMOTE_PATH" | grep -q '^f192test/'; then
-            pass "F192: ruta remota canónica ($F192_REMOTE_PATH)"
+        if printf '%s' "$F193_REMOTE_PATH" | grep -q '^f192test/'; then
+            pass "F193: ruta remota canónica ($F193_REMOTE_PATH)"
         else
-            fail "F192: ruta remota inesperada" "$F192_REMOTE_PATH"
+            fail "F193: ruta remota inesperada" "$F193_REMOTE_PATH"
         fi
-        if [ -f "$F192_LOCAL_FILE" ]; then
-            pass "F192: modo shadow conserva el MP4 local"
+        if [ -f "$F193_LOCAL_FILE" ]; then
+            pass "F193: modo shadow conserva el MP4 local"
         else
-            fail "F192: shadow borró el MP4 local"
+            fail "F193: shadow borró el MP4 local"
         fi
 
         # 2) remote: borra el local tras verificar.
-        (cd "$PROJECT_DIR" && php bin/hotel-clip-uploader.php --once --mode=remote --clip-id="$F192_CLIP_ID" --limit=1 >/dev/null 2>&1) || true
-        if [ ! -f "$F192_LOCAL_FILE" ]; then
-            pass "F192: modo remote borra el MP4 local tras verificar"
+        (cd "$PROJECT_DIR" && php bin/hotel-clip-uploader.php --once --mode=remote --clip-id="$F193_CLIP_ID" --limit=1 >/dev/null 2>&1) || true
+        if [ ! -f "$F193_LOCAL_FILE" ]; then
+            pass "F193: modo remote borra el MP4 local tras verificar"
         else
-            fail "F192: modo remote no borró el MP4 local"
+            fail "F193: modo remote no borró el MP4 local"
         fi
 
         # 3) lectura remota: el contenido coincide con el original.
-        F192_READ=$(php "$F192_HELPER" read 2>/dev/null | head -1)
-        if [ "$F192_READ" = "$F192_SHA_LOCAL $F192_SIZE" ]; then
-            pass "F192: lectura remota íntegra ($F192_SIZE bytes)"
+        F193_READ=$(php "$F193_HELPER" read 2>/dev/null | head -1)
+        if [ "$F193_READ" = "$F193_SHA_LOCAL $F193_SIZE" ]; then
+            pass "F193: lectura remota íntegra ($F193_SIZE bytes)"
         else
-            fail "F192: la lectura remota no coincide" "$F192_READ"
+            fail "F193: la lectura remota no coincide" "$F193_READ"
         fi
 
         # 4) auditoría: no reporta el clip como perdido.
-        F192_AUDIT=$(cd "$PROJECT_DIR" && php bin/hotel-clip-audit.php --json --limit=50 2>/dev/null)
-        if printf '%s' "$F192_AUDIT" | grep -q '"missing_remote": 0'; then
-            pass "F192: auditoría sin clips remotos perdidos"
+        F193_AUDIT=$(cd "$PROJECT_DIR" && php bin/hotel-clip-audit.php --json --limit=50 2>/dev/null)
+        if printf '%s' "$F193_AUDIT" | grep -q '"missing_remote": 0'; then
+            pass "F193: auditoría sin clips remotos perdidos"
         else
-            fail "F192: la auditoría reporta clips perdidos" "$(printf '%s' "$F192_AUDIT" | head -c 300)"
+            fail "F193: la auditoría reporta clips perdidos" "$(printf '%s' "$F193_AUDIT" | head -c 300)"
         fi
 
         f192_cleanup
-        F192_CLIP_ID=""
-        F192_CAM_ID=""
-        pass "F192: limpieza del clip sintético"
+        F193_CLIP_ID=""
+        F193_CAM_ID=""
+        pass "F193: limpieza del clip sintético"
     else
-        fail "F192: no se pudo crear el clip sintético"
+        fail "F193: no se pudo crear el clip sintético"
         f192_cleanup
     fi
 fi
 
 # Retención: dry-run no borra nada (exista o no almacén).
-F192_RET_OUT=$(cd "$PROJECT_DIR" && php bin/video-retention.php --dry-run --hours=24 --hotel-days=30 2>&1)
+F193_RET_OUT=$(cd "$PROJECT_DIR" && php bin/video-retention.php --dry-run --hours=24 --hotel-days=30 2>&1)
 if [ $? -eq 0 ]; then
-    pass "F192: retención en dry-run sin errores"
+    pass "F193: retención en dry-run sin errores"
 else
-    fail "F192: la retención falla en dry-run" "$(printf '%s' "$F192_RET_OUT" | tail -3)"
+    fail "F193: la retención falla en dry-run" "$(printf '%s' "$F193_RET_OUT" | tail -3)"
 fi
 
 # =============================================================================

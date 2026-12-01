@@ -529,7 +529,7 @@ final class HotelCameraRepository
         return array_map(static fn($v): int => (int) $v, $row);
     }
 
-    // ------------------------------------------------------- F192: almacén remoto
+    // ------------------------------------------------------- F193: almacén remoto
 
     /**
      * Resumen del almacén para `health/deep`.

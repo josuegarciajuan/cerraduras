@@ -19,7 +19,7 @@ use PDO;
  * buscar dentro del vídeo) y el póster. El borrado manual está disponible; los
  * clips caducados se purgan con `bin/video-retention.php`.
  *
- * F192: el clip puede vivir en el almacén remoto (`mail`). Si el fichero local
+ * F193: el clip puede vivir en el almacén remoto (`mail`). Si el fichero local
  * no existe, se sirve por el gate con la misma semántica de Range. El navegador
  * nunca habla con el nodo.
  */
@@ -97,7 +97,7 @@ final class HotelCameraRecordingController
             return Response::json(404, ['error' => 'not_found']);
         }
 
-        // F192: mientras exista el fichero local se sirve desde aquí (modo local,
+        // F193: mientras exista el fichero local se sirve desde aquí (modo local,
         // modo shadow y subidas pendientes). Es la ruta más rápida y no depende
         // del nodo.
         $abs = $this->resolveSafe((string) ($clip['file_path'] ?? ''));
@@ -142,7 +142,7 @@ final class HotelCameraRecordingController
                 @unlink($abs);
             }
         }
-        // F192: si el clip vive en el almacén, se borra también allí. Un fallo
+        // F193: si el clip vive en el almacén, se borra también allí. Un fallo
         // del nodo no impide marcar la fila: la retención lo barrerá después.
         $state = (string) ($clip['storage_state'] ?? 'LOCAL');
         if (in_array($state, ['REMOTE', 'COMPRESSED', 'UPLOAD_FAILED'], true)) {
@@ -200,7 +200,7 @@ final class HotelCameraRecordingController
             'poster_url' => $playable && !empty($clip['poster_path'])
                 ? '/api/v1/hotel-camera-clips/' . $id . '/poster'
                 : null,
-            // F192: dónde vive el clip (aditivo; los clientes actuales lo ignoran).
+            // F193: dónde vive el clip (aditivo; los clientes actuales lo ignoran).
             'storage' => [
                 'state' => (string) ($clip['storage_state'] ?? 'LOCAL'),
                 'node' => $clip['remote_node'] ?? null,

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F192 — almacén de clips: local y remoto (RF-771, RF-772, RF-776).
+ * F193 — almacén de clips: local y remoto (RF-771, RF-772, RF-776).
  *
  * El remoto se prueba con un `ssh` falso al principio del PATH que implementa
  * el protocolo del gate. Así se cubren la construcción de comandos, el parseo
@@ -32,7 +32,7 @@ function check(bool $ok, string $msg, string $detail = ''): void
     }
 }
 
-echo "F192 · HotelClipStore\n";
+echo "F193 · HotelClipStore\n";
 
 $tmp = sys_get_temp_dir() . '/hcs-test-' . getmypid();
 @mkdir($tmp . '/bin', 0700, true);

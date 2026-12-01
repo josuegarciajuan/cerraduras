@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelCameras;
 
 /**
- * RemoteClipStore — F192.
+ * RemoteClipStore — F193.
  *
  * Almacén en el nodo `mail` a través del gate. La ruta remota se deriva de la
  * propia fila del clip (`HotelClipPath`), de modo que subida, lectura y borrado

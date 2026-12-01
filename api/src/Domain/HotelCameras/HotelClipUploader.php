@@ -6,7 +6,7 @@ namespace App\Domain\HotelCameras;
 use PDO;
 
 /**
- * HotelClipUploader — F192.
+ * HotelClipUploader — F193.
  *
  * Sube al almacén los clips cerrados y verifica la copia antes de borrar la
  * local. La regla de oro: **el MP4 local solo desaparece cuando el almacén ha

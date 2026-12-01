@@ -1,5 +1,5 @@
 #!/bin/bash
-# install-mail.sh — F192
+# install-mail.sh — F193
 #
 # Instala en el nodo de almacén (mail / reconocimientoFacial prod) el almacén
 # de clips del hotel: usuario, directorios, gate SSH, compresión nocturna y
@@ -36,7 +36,7 @@ echo "== hotel-clip-store: instalación en $(hostname) =="
 # 1. Usuario sin privilegios (solo entrada por gate).
 if ! getent passwd hotelclips >/dev/null; then
     run useradd --system --home-dir "$STORE" --shell /bin/bash \
-        --comment "Hotel clip store (F192)" hotelclips
+        --comment "Hotel clip store (F193)" hotelclips
 else
     echo "usuario hotelclips ya existe"
 fi
@@ -83,7 +83,7 @@ if [[ $DRY -eq 0 ]]; then
 fi
 if ! ufw status 2>/dev/null | grep -q '^2222/tcp.*ALLOW IN.*tailscale0'; then
     if ufw status >/dev/null 2>&1; then
-        run ufw allow in on tailscale0 to any port 2222 proto tcp comment 'hotel-clip-store (F192)'
+        run ufw allow in on tailscale0 to any port 2222 proto tcp comment 'hotel-clip-store (F193)'
     fi
 fi
 

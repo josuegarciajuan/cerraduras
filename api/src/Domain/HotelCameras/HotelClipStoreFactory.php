@@ -6,7 +6,7 @@ namespace App\Domain\HotelCameras;
 use App\Support\Config;
 
 /**
- * HotelClipStoreFactory — F192.
+ * HotelClipStoreFactory — F193.
  *
  * Resuelve el almacén a partir de la configuración:
  *

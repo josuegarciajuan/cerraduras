@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F192 — subida de clips (RF-772, RF-773, RF-777, RF-778).
+ * F193 — subida de clips (RF-772, RF-773, RF-777, RF-778).
  *
  * Regla de oro: el MP4 local solo se borra cuando el almacén confirma
  * sha256 y tamaño. Este test verifica los caminos que pueden romperla.
@@ -214,7 +214,7 @@ function resetFile(string $path): void
     file_put_contents($path, str_repeat('x', 10));
 }
 
-echo "F192 · HotelClipUploader\n";
+echo "F193 · HotelClipUploader\n";
 
 // 1. Subida verificada en modo remote → borra el local.
 resetFile($clipFile);

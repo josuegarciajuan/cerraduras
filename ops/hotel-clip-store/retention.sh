@@ -1,5 +1,5 @@
 #!/bin/bash
-# hotel-clip-retention — F192
+# hotel-clip-retention — F193
 #
 # Borra del almacén de mail los clips con más de HOTEL_CLIP_RETENTION_DAYS
 # (30 por defecto). Guardas:

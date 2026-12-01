@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F192 — contrato estático del almacén remoto de clips del hotel.
+ * F193 — contrato estático del almacén remoto de clips del hotel.
  *
  * Comprueba que las piezas están donde deben estar y que no se ha colado
  * ninguna vía prohibida (Tuya, pollers) ni un borrado local sin verificar.
@@ -32,7 +32,7 @@ function slurp(string $path): string
     return is_file($path) ? (string) file_get_contents($path) : '';
 }
 
-echo "F192 · HotelClipStorageContract\n";
+echo "F193 · HotelClipStorageContract\n";
 
 // ---------------------------------------------------------------- migración
 $migration = slurp($root . '/migrations/0173_hotel_clip_remote_storage.sql');

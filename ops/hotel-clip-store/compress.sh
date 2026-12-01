@@ -1,5 +1,5 @@
 #!/bin/bash
-# hotel-clip-compress — F192
+# hotel-clip-compress — F193
 #
 # Recomprime los clips del hotel en mail para que ocupen el mínimo espacio
 # conservando la reproducción en cualquier navegador:

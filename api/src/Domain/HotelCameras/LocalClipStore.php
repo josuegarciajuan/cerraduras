@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelCameras;
 
 /**
- * LocalClipStore — F192.
+ * LocalClipStore — F193.
  *
  * Almacén anterior: el fichero vive bajo `api/data/hotel-cameras`. Se conserva
  * como modo `local` y como referencia para las pruebas: la API del contrato es

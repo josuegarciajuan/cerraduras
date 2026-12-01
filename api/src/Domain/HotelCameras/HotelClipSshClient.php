@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelCameras;
 
 /**
- * HotelClipSshClient — F192.
+ * HotelClipSshClient — F193.
  *
  * Ejecuta una operación del gate del almacén por SSH con la clave restringida.
  * Reutiliza la conexión (`ControlMaster`/`ControlPersist`), de modo que el

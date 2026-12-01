@@ -1,5 +1,5 @@
 #!/bin/bash
-# selftest.sh — F192
+# selftest.sh — F193
 #
 # Pruebas del almacén en el propio nodo (mail). Se ejecuta como root.
 # No usa la red: invoca el gate como lo haría sshd (SSH_ORIGINAL_COMMAND).

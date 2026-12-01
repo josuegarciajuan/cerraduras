@@ -940,7 +940,7 @@ $router->get(
             'anomaly-scanner'        => ['label' => 'Anomaly Scanner',          'run_key' => 'anomaly-scanner',         'pattern' => 'bin/anomaly-scanner.php',        'systemd_unit' => 'cerraduras-worker@anomaly-scanner'],
             // F141: grabador de cámaras del hotel (systemd, KillMode=control-group).
             'hotel-camera-recorder'  => ['label' => 'Hotel Camera Recorder',    'run_key' => 'hotel-camera-recorder',   'pattern' => 'bin/hotel-camera-recorder.php',  'systemd_unit' => 'cerraduras-hotel-camera-recorder'],
-            // F192: subida de clips al almacén remoto (mail).
+            // F193: subida de clips al almacén remoto (mail).
             'hotel-clip-uploader'    => ['label' => 'Hotel Clip Uploader',      'run_key' => 'hotel-clip-uploader',     'pattern' => 'bin/hotel-clip-uploader.php',    'systemd_unit' => 'cerraduras-worker@hotel-clip-uploader'],
         ];
 

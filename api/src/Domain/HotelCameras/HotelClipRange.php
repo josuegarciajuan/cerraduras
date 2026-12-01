@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelCameras;
 
 /**
- * HotelClipRange — F192.
+ * HotelClipRange — F193.
  *
  * Semántica única de `Range` para los clips del hotel, tanto si el fichero es
  * local como si llega del almacén remoto. Se extrae para que la lógica se pueda

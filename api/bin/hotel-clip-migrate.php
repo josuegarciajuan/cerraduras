@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * bin/hotel-clip-migrate.php — F192.
+ * bin/hotel-clip-migrate.php — F193.
  *
  * Sube al almacén remoto los clips del hotel que aún viven en disco local.
  * Solo tiene efecto con `--apply`; sin él es un dry-run que informa de cuántos

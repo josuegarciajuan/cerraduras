@@ -1,4 +1,4 @@
-# Almacén de clips del hotel en `mail` (F192)
+# Almacén de clips del hotel en `mail` (F193)
 
 Los vídeos de entrada y salida de cada habitación con cámara se guardan en el
 nodo `mail` (reconocimientoFacial de producción, tailnet `100.106.48.118`),

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F192 — semántica de Range de los clips (RF-776).
+ * F193 — semántica de Range de los clips (RF-776).
  *
  * Local y remoto comparten esta función: si cambia, cambia para los dos.
  *
@@ -27,7 +27,7 @@ function check(bool $ok, string $msg, string $detail = ''): void
     }
 }
 
-echo "F192 · HotelClipRange\n";
+echo "F193 · HotelClipRange\n";
 
 $size = 1000;
 

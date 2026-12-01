@@ -1,5 +1,5 @@
 #!/bin/bash
-# hotel-clip-gate — F192
+# hotel-clip-gate — F193
 #
 # Único punto de entrada por SSH para el almacén de clips del hotel.
 # Se instala en /usr/local/bin/hotel-clip-gate y se fija como `command=` en
@@ -20,7 +20,7 @@ set -u
 set -o pipefail
 umask 027
 
-VERSION='f192-1'
+VERSION='f193-1'
 STORE="${HOTEL_CLIP_STORE:-/srv/hotel-clips}"
 INCOMING="$STORE/incoming"
 PAYLOAD="$STORE/store"

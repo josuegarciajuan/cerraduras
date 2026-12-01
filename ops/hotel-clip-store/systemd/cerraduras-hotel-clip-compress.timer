@@ -1,5 +1,5 @@
 [Unit]
-Description=Timer de recompresión nocturna de clips del hotel (F192)
+Description=Timer de recompresión nocturna de clips del hotel (F193)
 
 [Timer]
 OnCalendar=*-*-* 03:00:00

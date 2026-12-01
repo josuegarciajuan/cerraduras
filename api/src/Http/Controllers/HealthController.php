@@ -302,7 +302,7 @@ final class HealthController
             $checks['hotel_cameras'] = ['status' => 'unknown', 'message' => $e->getMessage()];
         }
 
-        // F192: almacén remoto de clips. Solo lectura: una consulta local y una
+        // F193: almacén remoto de clips. Solo lectura: una consulta local y una
         // llamada `df` al nodo (misma conexión SSH que usa la API).
         $checks['hotel_clip_storage'] = (function () use ($pdo): array {
             $mode = \App\Domain\HotelCameras\HotelClipStoreFactory::mode();

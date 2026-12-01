@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelCameras;
 
 /**
- * HotelClipPath — F192.
+ * HotelClipPath — F193.
  *
  * Convención única de la ruta remota de un clip:
  *
