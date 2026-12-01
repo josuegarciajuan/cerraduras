@@ -41,8 +41,9 @@
 
   function presenceLabel(v) {
     if (!v || !v.presence) return null;
+    if (v.presence.kind === 'VERIFYING_ENTRY') return { type: 'presence-check-entry', icon: '👁', text: 'Comprobando presencia al entrar', tone: 'warn' };
+    if (v.presence.kind === 'VERIFYING_EXIT') return { type: 'presence-check-exit', icon: '👁', text: 'Comprobando si queda alguien', tone: 'warn' };
     if (v.presence.kind === 'LATCHED') return { type: 'presence-on', icon: '👁', text: 'Presencia confirmada', tone: 'warn' };
-    if (v.presence.kind === 'UNCERTAIN') return { type: 'presence-uncertain', icon: '👁', text: 'Presencia dudosa', tone: 'warn' };
     return { type: 'presence-off', icon: '👁', text: 'Sin presencia', tone: 'info' };
   }
 

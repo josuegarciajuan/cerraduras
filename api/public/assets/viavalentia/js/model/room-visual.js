@@ -43,6 +43,10 @@
   var LATCH_MS = 15000;
   var KEY_PENDING_MAX_MS = 90000;
   var ACCESS_FLASH_MS = 15000;
+  // F195: las aristas rojas solo parpadean en los momentos clave (entrada y
+  // salida). Se acotan en el tiempo aunque el motor tarde en resolver.
+  var ENTRY_VERIFY_CAP_MS = 20000;
+  var VERIFY_HARD_CAP_MS = 25000;
 
   var ANOMALY_NAMES = {
     A1: 'Presencia sin apertura de puerta',
@@ -280,18 +284,71 @@
     return { secondsLeft: left, expired: left === 0, kind: view.exit_deadline ? 'exit' : 'entry' };
   }
 
-  /** Presencia «enganchada»: la decide el sistema (motor de ocupación). */
-  function presenceFor(view) {
-    var occ = (view.occupancy || {}).state;
-    var verdict = truthVerdict(view);
-    if (verdict !== null) {
-      if (verdict === 'OCCUPIED_CONFIRMED') return 'LATCHED';
-      if (verdict === 'VACANT_CONFIRMED' || verdict === 'NO_DEVICES') return 'NONE';
-      return 'UNCERTAIN';
+  /**
+   * F195: momento de presencia que se representa con las aristas rojas.
+   *
+   * Solo dos momentos clave parpadean:
+   *   - `VERIFYING_ENTRY` tras abrir la puerta, mientras se busca la presencia;
+   *   - `VERIFYING_EXIT`  al cerrar, mientras se comprueba si queda alguien.
+   *
+   * `LATCHED` es la ocupación ya resuelta: no parpadea; el destello corto lo
+   * dispara la transición en `room-lantern.js`. Un estado caducado
+   * (`UNVERIFIABLE`), una incertidumbre antigua o un sensor atascado no
+   * encienden nada: sin datos frescos no hay nada que averiguar.
+   *
+   * @returns {{kind:string, until:(number|null)}}
+   */
+  function presenceMomentFor(view, now) {
+    now = now || Date.now();
+    var live = (view || {}).live || {};
+    var occ = ((view || {}).occupancy || {}).state || null;
+    var unassigned = view && (view.unassigned === true
+      || view.slotType === 'UNASSIGNED');
+    if (unassigned || (view && view.device_state === 'NO_DEVICES')) {
+      return { kind: 'NONE', until: null };
     }
-    if (occ === 'OCCUPIED' || occ === 'EXIT_VERIFY') return 'LATCHED';
-    if (occ === 'OCCUPANCY_UNCERTAIN') return 'UNCERTAIN';
-    return 'NONE';
+    // Sin ninguna evidencia fresca no se avisa: es un problema de datos, no un
+    // momento de comprobación.
+    if (live.door_stale === true && live.presence_stale === true) {
+      return { kind: 'NONE', until: null };
+    }
+
+    var deadline = ts(((view || {}).occupancy || {}).deadline_at || (view || {}).exit_deadline);
+
+    if (occ === 'EXIT_VERIFY') {
+      var closedAt = ts(live.last_close_at);
+      var exitUntil = deadline !== null
+        ? deadline
+        : (closedAt !== null ? closedAt + DEFAULT_EXIT_VERIFY_SECONDS * 1000 : null);
+      return { kind: 'VERIFYING_EXIT', until: capVerifyUntil(exitUntil, now) };
+    }
+
+    if (occ === 'DOOR_OPEN' || occ === 'ENTRY_VERIFY') {
+      var openedAt = ts(live.last_open_at);
+      var entryUntil = deadline !== null
+        ? deadline
+        : (openedAt !== null ? openedAt + ENTRY_VERIFY_CAP_MS : null);
+      return { kind: 'VERIFYING_ENTRY', until: capVerifyUntil(entryUntil, now) };
+    }
+
+    // Ocupación ya resuelta: sin parpadeo permanente.
+    if (occ === 'OCCUPIED' || truthVerdict(view) === 'OCCUPIED_CONFIRMED') {
+      return { kind: 'LATCHED', until: null };
+    }
+    return { kind: 'NONE', until: null };
+  }
+
+  /** Techo de la ventana de parpadeo (nunca indefinida). */
+  function capVerifyUntil(until, now) {
+    if (until === null || until === undefined || !isFinite(until)) {
+      return now + ENTRY_VERIFY_CAP_MS;
+    }
+    return Math.min(until, now + VERIFY_HARD_CAP_MS);
+  }
+
+  /** Compatibilidad: solo el tipo de presencia. */
+  function presenceFor(view, now) {
+    return presenceMomentFor(view, now).kind;
   }
 
   /** Tiempo restante de la estancia (fin real = validez del QR). */
@@ -419,6 +476,8 @@
       : healthFor(view);
     var denied = deniedFor(view, now);
     var anomalies = anomaliesFor(view);
+    var presenceMoment = presenceMomentFor(view, now);
+    var presenceKind = (unassigned || noDevices) ? 'NONE' : presenceMoment.kind;
 
     return {
       code: view.code,
@@ -466,8 +525,10 @@
           : (!noDevices || Boolean(opts.showNoDevices)),
       },
       presence: {
-        kind: presenceFor(view),
-        edges: presenceFor(view) !== 'NONE',
+        kind: presenceKind,
+        edges: presenceKind !== 'NONE',
+        // F195: fin de la ventana de parpadeo (solo estados VERIFYING_*).
+        until: presenceKind === 'NONE' ? null : presenceMoment.until,
         state: (view.occupancy || {}).state || null,
       },
       occupancyTruth: occupancyTruth(view),
@@ -493,7 +554,7 @@
         anomalies: view.anomalies_open || 0,
         reserved: Boolean(reserved),
         guestInside: Boolean(view.stay && view.stay.guest_inside),
-        presence: presenceFor(view) !== 'NONE',
+        presence: presenceKind !== 'NONE',
         overstay: Boolean(stay && stay.overstay),
         qrPending: (view.qr || {}).status === 'SCANNABLE',
         healthDown: health.hasDown,
@@ -512,6 +573,7 @@
     ringFor: ringFor,
     countdownFor: countdownFor,
     presenceFor: presenceFor,
+    presenceMomentFor: presenceMomentFor,
     stayFor: stayFor,
     healthFor: healthFor,
     DENIED_REASONS: DENIED_REASONS,

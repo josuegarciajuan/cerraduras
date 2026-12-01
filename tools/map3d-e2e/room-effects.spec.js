@@ -63,7 +63,13 @@ test('una tarjeta por habitación con el número y su guía', async () => {
   expect(info.stems).toBeGreaterThanOrEqual(20);
 });
 
-test('ocupada + luz: figura dentro, aristas rojas y habitación iluminada', async () => {
+test('ocupada + luz: figura dentro, ráfaga de aristas y habitación iluminada', async () => {
+  // F195: la ocupación estable no parpadea; el destello sale de la transición
+  // desde una comprobación de salida.
+  await page.evaluate((v) => window.__vv.applyState({ rooms: [v] }), view({
+    occupancy: { state: 'EXIT_VERIFY', deadline_at: iso(now + 8000) },
+  }));
+  await page.waitForTimeout(120);
   await page.evaluate((v) => window.__vv.applyState({ rooms: [v] }), view({}));
   await page.waitForTimeout(400);
   const out = await page.evaluate(() => {
@@ -76,6 +82,24 @@ test('ocupada + luz: figura dentro, aristas rojas y habitación iluminada', asyn
   expect(out.presence).toBe('LATCHED');
   expect(out.light).toBe(true);
   expect(out.edges).toBe(true);
+});
+
+test('ocupación incierta antigua no parpadea (F195)', async () => {
+  await page.evaluate((v) => window.__vv.applyState({ rooms: [v] }), view({
+    status: 'FREE',
+    occupancy: { state: 'OCCUPANCY_UNCERTAIN', deadline_at: null },
+    live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: true, presence_stale: true },
+    light: { installed: true, state: 'OFF', confirmed: true },
+  }));
+  await page.waitForTimeout(4200);
+  const out = await page.evaluate(() => {
+    const vis = window.__vv.visual('201');
+    let edges = false;
+    window.__vv.scene.traverse((o) => { if (o.name === 'room-presence-201') edges = o.visible; });
+    return { presence: vis.presence.kind, edges };
+  });
+  expect(out.presence).toBe('NONE');
+  expect(out.edges).toBe(false);
 });
 
 test('reloj de arena con el tiempo restante y etiqueta', async () => {

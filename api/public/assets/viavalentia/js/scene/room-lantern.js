@@ -46,6 +46,8 @@ let stripeTexture = null;
  */
 const PRESENCE_EDGE_FLASH_MS = 3500;
 const PRESENCE_EDGE_FADE_MS = 900;
+/** F195: ritmo del parpadeo mientras se comprueba la presencia. */
+const PRESENCE_BLINK_MS = 420;
 
 /** Trama diagonal compartida para los huecos sin dispositivos. */
 function stripes() {
@@ -215,24 +217,27 @@ export function createRoomLantern(room, materials) {
   let current = null;
   // Ventana de aristas rojas: solo en momentos clave (apertura o presencia nueva).
   let lastDoorOpen = false;
-  let lastDoorOpenAt = 0;
-  let lastPresenceKind = 'NONE';
+  let lastPresenceKind = null;
   let edgesUntil = 0;
 
   function flashEdges(now) {
     edgesUntil = Math.max(edgesUntil, now + PRESENCE_EDGE_FLASH_MS);
   }
 
-  function setPresenceEdges(kind, now) {
-    if (!kind || kind === 'NONE') {
-      presenceEdges.visible = false;
-      return;
-    }
-    if (kind === 'UNCERTAIN') {
-      // La ocupación dudosa es una alerta: sigue parpadeando mientras dure.
+  function setPresenceEdges(kind, now, until) {
+    // F195: parpadeo solo en los momentos clave (entrada y salida), acotado en
+    // el tiempo. Una ocupación ya resuelta (LATCHED) no parpadea: su aviso es
+    // el destello corto que dispara la transición.
+    const verifying = kind === 'VERIFYING_ENTRY' || kind === 'VERIFYING_EXIT';
+    if (verifying) {
+      if (until && now >= until) {
+        presenceEdges.visible = false;
+        edgeMat.opacity = 0;
+        return;
+      }
       presenceEdges.visible = true;
-      const on = Math.floor(now / 420) % 2 === 0;
-      edgeMat.opacity = on ? 0.95 : 0.15;
+      const on = Math.floor(now / PRESENCE_BLINK_MS) % 2 === 0;
+      edgeMat.opacity = on ? 0.95 : 0.12;
       return;
     }
     if (now >= edgesUntil) {
@@ -325,22 +330,25 @@ export function createRoomLantern(room, materials) {
     fan.visible = fan.material.opacity > 0.01;
     interior.visible = interior.material.opacity > 0.01;
 
-    // Aristas de presencia: solo durante la ventana abierta por la puerta o
-    // por la aparición de presencia.
+    // Aristas de presencia: solo en los momentos clave (F195).
     const nowMs = now || Date.now();
     const presenceKind = visual.presence ? visual.presence.kind : 'NONE';
+    const presenceUntil = visual.presence ? visual.presence.until : null;
+    const verifying = presenceKind === 'VERIFYING_ENTRY' || presenceKind === 'VERIFYING_EXIT';
     const doorOpenNow = Boolean(visual.door && visual.door.open);
     if (doorOpenNow && !lastDoorOpen) {
-      lastDoorOpenAt = nowMs;
       flashEdges(nowMs);
     }
     lastDoorOpen = doorOpenNow;
-    if (presenceKind !== 'NONE' && lastPresenceKind === 'NONE'
-      && (doorOpenNow || nowMs - lastDoorOpenAt < PRESENCE_EDGE_FLASH_MS)) {
-      flashEdges(nowMs);
+    // Primera pintura: sin destello (evita un fogonazo al cargar el plano).
+    if (lastPresenceKind !== null) {
+      // Empieza la comprobación (entrada o salida).
+      if (verifying && lastPresenceKind === 'NONE') flashEdges(nowMs);
+      // Se resuelve que sigue habiendo alguien: ráfaga corta y se apaga.
+      if (presenceKind === 'LATCHED' && lastPresenceKind !== 'LATCHED') flashEdges(nowMs);
     }
     lastPresenceKind = presenceKind;
-    setPresenceEdges(presenceKind, nowMs);
+    setPresenceEdges(presenceKind, nowMs, presenceUntil);
 
     // Anillo (solo acceso pendiente y cuentas atrás).
     const ringKind = visual.ring ? visual.ring.kind : 'none';

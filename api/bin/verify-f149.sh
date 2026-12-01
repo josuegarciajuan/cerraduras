@@ -19,7 +19,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=26
+TOTAL_PHASES=27
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1404,6 +1404,33 @@ phase26() {
   done
 }
 
+phase27() {
+  title "FASE 27 — Aristas rojas solo en momentos clave (F195)"
+
+  # Modelo puro: dos momentos de comprobación y ningún parpadeo permanente.
+  grep_pass "el modelo declara la comprobación de entrada" "VERIFYING_ENTRY" "$VV_JS/model/room-visual.js"
+  grep_pass "el modelo declara la comprobación de salida" "VERIFYING_EXIT" "$VV_JS/model/room-visual.js"
+  grep_pass "la ventana de comprobación tiene techo" "VERIFY_HARD_CAP_MS" "$VV_JS/model/room-visual.js"
+  grep_pass "sin datos frescos no se avisa" "live.door_stale === true && live.presence_stale === true" "$VV_JS/model/room-visual.js"
+
+  # Escena: parpadeo acotado y ráfaga solo en la transición.
+  grep_pass "el parpadeo tiene ritmo propio" "PRESENCE_BLINK_MS" "$VV_JS/scene/room-lantern.js"
+  grep_pass "la comprobación se apaga al vencer su ventana" "until && now >= until" "$VV_JS/scene/room-lantern.js"
+  grep_fail "ya no hay parpadeo permanente por ocupación incierta" "kind === 'UNCERTAIN'" "$VV_JS/scene/room-lantern.js"
+  grep_pass "se resuelve que sigue alguien con una ráfaga" "presenceKind === 'LATCHED' && lastPresenceKind !== 'LATCHED'" "$VV_JS/scene/room-lantern.js"
+
+  unit_node room-visual.test.js
+  unit_node room-events.test.js
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F195' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F195"
+    fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1413,7 +1440,7 @@ run_phase() {
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
     20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;; 24) phase24 ;; 25) phase25 ;;
-    26) phase26 ;;
+    26) phase26 ;; 27) phase27 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1456,6 +1483,7 @@ case "${1:-}" in
   printf '  24 Monigote femenino y secuencia del umbral (F149.8)\n'
   printf '  25 Monigote negro encajado en la habitación (F149.10)\n'
   printf '  26 Listado de ocupaciones del plano (F149.11)\n'
+  printf '  27 Aristas rojas solo en momentos clave (F195)\n'
     exit 0
     ;;
   *)
