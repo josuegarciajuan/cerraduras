@@ -1,0 +1,12 @@
+[Unit]
+Description=Retención de clips del hotel (F192)
+Documentation=https://github.com/josuegarciajuan/cerraduras
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cerraduras/hotel-clip/hotel-clip-retention
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=10%
+Environment=HOTEL_CLIP_STORE=/srv/hotel-clips

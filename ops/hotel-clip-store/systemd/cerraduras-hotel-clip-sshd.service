@@ -1,0 +1,16 @@
+[Unit]
+Description=sshd dedicado del almacén de clips del hotel (F192)
+Documentation=https://github.com/josuegarciajuan/cerraduras
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/sshd -D -f /etc/ssh/sshd_hotelclip_config -e
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

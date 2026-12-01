@@ -29109,3 +29109,80 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
   `origin`, `with_video`, `limit` y `cursor` (F143). No hay migración.
 - **Demo.** El ejecutor local de `?demo=320` recibe la query y filtra por las
   mismas fechas y campos, con tres ocupaciones de ejemplo.
+
+# Fase 192 — Clips del hotel en `mail`: subida, compresión y lectura remota
+
+## Topología
+
+```
+cerraduras (liveyourdre2)                              mail (100.106.48.118)
+ recorder → <clip>.mp4 local (borrado tras verificar)   /srv/hotel-clips/store/<cam>/<fecha>/<id>.mp4
+   │  hotel-clip-uploader (worker de cola)              + <id>.json (manifiesto)
+   │  ssh -i clave restringida -p 2222  ──────────────► hotel-clip-gate (único comando)
+   ▼                                                    └─ compresión 03:00 · retención 04:00
+ BD cerraduras: storage_state, remote_path, sha256
+ navegador → /api/v1/hotel-camera-clips/{id}/video ───► proxy Range sobre ssh ──► mail
+```
+
+El navegador **nunca** habla con `mail`. No se abre ningún puerto público; el
+sshd del almacén escucha en `tailscale0` y en loopback.
+
+## Nodo `mail`
+
+- **Usuario** `hotelclips` (sistema, sin contraseña y no bloqueado), shell
+  `/bin/bash` pero alcanzable solo con `ForceCommand`.
+- **Rutas**: `/srv/hotel-clips/{incoming,store}`, `/srv/hotel-clips/.ssh`,
+  `/usr/local/lib/cerraduras/hotel-clip`, logs en
+  `/var/log/cerraduras-hotel-clip`.
+- **Gate** `hotel-clip-gate`: operaciones `ping`, `df`, `put`, `stat`, `read`,
+  `delete`. Valida cada componente (`^[a-z0-9][a-z0-9_-]{0,63}$`, fecha ISO, id
+  numérico) y rechaza la línea de comandos si contiene metacaracteres de shell.
+  El fichero servido debe ser regular y no symlink bajo `store/`.
+- **sshd dedicado** (`cerraduras-hotel-clip-sshd.service`, puerto 2222,
+  `ListenAddress` del tailnet y loopback): Tailscale SSH intercepta el puerto
+  22 e ignora `authorized_keys`, por eso el almacén necesita su propio demonio.
+- **Compresión** `hotel-clip-compress`: timer 03:00, `Nice=19`,
+  `IOSchedulingClass=idle`, `CPUQuota=30%`, 2 hilos. Es un servidor compartido
+  con producción y nunca debe competir con el panel.
+- **Retención** `hotel-clip-retention`: timer 04:00, 30 días, tope del 20 % por
+  pasada.
+
+## Subida
+
+- **Condición de cierre** (RF-773): `status='SAVED'` y
+  `stop_after <= now - (HOTEL_CAMERA_CLIP_SECONDS + 5)`. Evita subir un clip que
+  el recorder aún puede ampliar.
+- **Estados** (`hotel_camera_clips.storage_state`): `LOCAL → UPLOADING → REMOTE
+  → COMPRESSED`; los fallos quedan en `UPLOAD_FAILED` con `upload_attempts` y
+  `last_upload_error`, sin borrar nunca el local.
+- **Flujo** por clip, con `FOR UPDATE SKIP LOCKED`: sha256 + bytes, `put`,
+  `stat` de verificación, guardar `remote_path`/`sha256` y borrar el MP4 local.
+  El póster se queda.
+- **Reintentos** con espera exponencial y tope; `health/deep` expone la cola.
+- **Modo `shadow`**: sube y verifica, pero no borra el local ni cambia la
+  lectura. Es el paso previo al corte.
+
+## Lectura
+
+- El controlador resuelve por `storage_state`: `LOCAL` sirve el fichero como
+  hoy; `REMOTE`/`COMPRESSED` piden `read <cam> <fecha> <id> <offset> <len>` al
+  gate y replican la misma semántica de `Range` que ya existe.
+- Se reutiliza una conexión SSH (`ControlMaster`/`ControlPersist`) para que el
+  primer byte sea rápido; el rango se sirve con `dd` (`skip_bytes,count_bytes`).
+- `ETag` = sha256 del clip. Si el nodo no responde: `503` con `Retry-After`,
+  nunca un `404` falso.
+
+## Datos
+
+Migración aditiva `0173_hotel_clip_remote_storage.sql`: columnas
+`storage_state`, `remote_node`, `remote_path`, `sha256`, `bytes_original`,
+`bytes_final`, `uploaded_at`, `upload_attempts`, `last_upload_error`,
+`compressed_at` e índice `idx_hcc_storage (storage_state, stop_after)`.
+
+## Operación
+
+- `bin/hotel-clip-uploader.php` como worker de cola (`cerraduras-worker@`),
+  arrancado y parado por `start-all.sh`/`stop-all.sh`.
+- `bin/hotel-clip-migrate.php` para el histórico (dry-run por defecto).
+- `bin/hotel-clip-audit.php` para detectar huérfanos en ambos sentidos.
+- `health/deep` → `checks.hotel_clip_storage`.
