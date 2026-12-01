@@ -308,7 +308,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F188 Veracidad de ocupación en huecos asignados** | **`RoomOccupancyTruthTest`/`MapRoomViewBuilderTest`/`StayStateMachineTest`/`room-visual.test.js` + BLOCK 120** | **Implementado: veredicto único `RoomOccupancyTruth`, `occupancy_truth` aditivo en `/map/state`, el plano no pinta dentro sin evidencia, `exit-scan` y `exitDetected()` cubren `OVERSTAY`, CLI `bin/map-occupancy-audit.php` (dry-run/`--apply` con snapshot y auditoría); sin migración, sin Tuya y sin pollers** |
 | **F190 Veracidad de episodios de ocupación** | **`StandardOccupancyExitSilenceTest` (15)/`OccupationEpisodeAuditorTest` (15) + BLOCK F190** | **Implementado: la verificación de salida espera la ventana de ausencia por silencio antes de convertirse en incertidumbre, la cancelación guarda su motivo, `bin/occupation-audit.php` detecta y divide episodios físicos fusionados (credencial o apertura tras ≥5 min de vaciedad) con snapshot y rollback; 503 separada en 3 episodios y 11 ocupaciones más reparadas; sin migración, sin Tuya y sin pollers** |
 | **F191 Repetición del contacto no crea ocupación** | **`DoorRepeatOccupationTest` (15) + BLOCK 121** | **Implementado: `postStandardCommit` exige `door_repeat=false` antes de abrir ocupaciones F143 o clips F141; el heartbeat horario del SNZB-04P ya no genera fantasmas; `bin/occupation-door-repeat-audit.php` detecta y purga solo con `--apply`; sin migración, sin Tuya y sin pollers** |
-| **F192 Purga de estancias de prueba y salas sintéticas** | **`TestStayPurgeTest` (22) + guardia del runner** | **Implementado: `bin/purge-test-stays.php` (dry-run/`--apply`/`--rollback`, snapshot y criterio único `TestStaySignature`); el runner crea pack+sala+RPI sintéticos y los purga al terminar; bloques 8, 9, 17, 19, 20, 21, 22, F41, F42 y F51 ya no usan las salas 101/102; `_assert_no_real_room_stays` falla si una prueba vuelve a crear estancias reales; purgadas 8.245 estancias de prueba (11 con referencias VB6 quedan para revisión); sin migración, sin Tuya y sin pollers** |
+| **F192 Purga de estancias de prueba y salas sintéticas** | **`TestStayPurgeTest` (29) + guardia del runner** | **Implementado: `bin/purge-test-stays.php` (dry-run/`--apply`/`--rollback`/`--from-idempotency`, snapshot y criterio único `TestStaySignature`); runner con pack+sala+RPI sintéticos y limpieza al salir; bloques 8, 9, 17, 19, 20, 21, 22, F41, F42 y F51 sin salas reales; `sim-scenario.php` y `dev-create-stay.php` ya no eligen salas reales; E2E F54 borra su estancia; `_assert_no_real_room_stays` falla si reaparecen; purgadas 8.503 estancias de prueba en total (11 con referencias VB6 quedan para revisión); sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F187 — Intercambio real del ESP entre packs
@@ -3212,7 +3212,22 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `TST-QR2-*` y un RPI sintético, y los purga en el `trap` de salida. Los
   bloques 8, 9, 17 (F20 y F26), 19, 20, 21, 22, F41, F42 y F51 usan ya los ids
   sintéticos. `purge_synthetic_room()` corregía el orden FK (antes borraba
-  `stays` con `qr_credentials` aún presentes).
+  `stays` con `qr_credentials` aún presentes). La guardia F143.2 ignora las
+  salas sintéticas (`TST-*`, `F38-*`, `F96-*`, `F126-*`…) además de las F38/F96.
+- **Simuladores**: `bin/sim-scenario.php` auto-elegía la primera sala libre
+  (`ORDER BY id ASC` → 101) y dejó **505** estancias. Ahora solo auto-elige
+  salas sintéticas y una sala real exige `--allow-real`; el runner lo invoca
+  con `--room-id=$SYNTH_ROOM_ID`. `bin/dev-create-stay.php` rechaza salas
+  reales sin `--allow-real`.
+- **E2E F54**: la estancia del banco PROTO2 se borra al terminar (con sus QR y
+  deudas) en `_cleanup_e2e_stay`, también desde el `trap` si el bloque falla.
+- **Purga histórica ampliada**: `--from-idempotency` añade las estancias
+  referenciadas por `sim-qr-*`, `e2e-f54-*`, `test-qr-r2-*`,
+  `test-validate-r1-*`, `tsk235-*` y `f59-real-*` en cualquier sala. Segunda
+  pasada (2026-12-01): **258 estancias** más (PROTO2 244, almacenZigbee 13 y la
+  101 de `sim-scenario`), 257 QR y 620 accesos desvinculados. Snapshot en
+  `api/run/test-stays-purge-20261201b.json`. `HOTEL4`/`HOTEL7` (2+2 sin refs)
+  se dejan intactas por ser pruebas físicas de llaves.
 - **Guardia**: `_assert_no_real_room_stays` compara el número de estancias de
   101/102 antes y después de la corrida y emite FAIL si crece. Si la sala
   sintética no se puede crear, el runner usa `0` (los bloques fallan con 404)

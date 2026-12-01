@@ -247,7 +247,19 @@ _cleanup_synthetic_rooms() {
     return 0
 }
 
+_cleanup_e2e_stay() {
+    # F192: la E2E F54 crea una estancia en el banco PROTO2; se retira al
+    # terminar (con sus QR y deudas) en lugar de dejarla en el histórico.
+    [ -z "${E2E_STAY_ID:-}" ] && return 0
+    db_exec "SELECT 1" >/dev/null 2>&1 || return 0
+    $MYSQL -sN -e "DELETE FROM debts WHERE stay_id=$E2E_STAY_ID" 2>/dev/null || true
+    $MYSQL -sN -e "DELETE FROM qr_credentials WHERE stay_id=$E2E_STAY_ID" 2>/dev/null || true
+    $MYSQL -sN -e "DELETE FROM stays WHERE id=$E2E_STAY_ID" 2>/dev/null || true
+    return 0
+}
+
 _cleanup_all() {
+    _cleanup_e2e_stay
     _cleanup_synthetic_rooms
     _cleanup_factory_test
     _cleanup_test_workers
@@ -1410,7 +1422,8 @@ else
     # ---- sim-scenario.php ----
     # Run the complete scenario script — pass with exit 0
     if db_exec "SELECT 1" > /dev/null 2>&1; then
-        scenario_out=$(cd "$PROJECT_DIR" && php bin/sim-scenario.php 2>&1)
+        # F192: sala sintética propia; el script dejaría de crear estancias reales.
+        scenario_out=$(cd "$PROJECT_DIR" && php bin/sim-scenario.php --room-id="$SYNTH_ROOM_ID" 2>&1)
         scenario_exit=$?
         if [ $scenario_exit -eq 0 ]; then
             pass "bin/sim-scenario.php — flujo completo (exit 0)"
@@ -3961,6 +3974,7 @@ else
     }
     _e2e_cleanup() {
         db_exec "SELECT 1" > /dev/null 2>&1 || return 0
+        _cleanup_e2e_stay
         $MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$E2E_ROOM AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
         $MYSQL -sN -e "DELETE FROM iot_sessions WHERE room_id=$E2E_ROOM" 2>/dev/null || true
         if [ "$E2E_IS_WAREHOUSE" != "1" ]; then
@@ -12072,7 +12086,7 @@ fi
 # GUARDIA F143.2 — ninguna prueba debe dejar ocupaciones en salas reales
 # =============================================================================
 if [ -n "${OCC_MAX_BEFORE:-}" ]; then
-    OCC_LEAK=$($MYSQL -sN -e "SELECT CONCAT(o.id,':',r.code,':',o.opened_at) FROM room_occupations o JOIN rooms r ON r.id=o.room_id WHERE o.id > $OCC_MAX_BEFORE AND r.code NOT LIKE 'F38-%' AND r.code NOT LIKE 'F96-%' AND (o.close_reason = 'entry_timeout' OR (o.close_reason = 'reset' AND o.status = 'MANUALLY_CLOSED')) ORDER BY o.id" 2>/dev/null)
+    OCC_LEAK=$($MYSQL -sN -e "SELECT CONCAT(o.id,':',r.code,':',o.opened_at) FROM room_occupations o JOIN rooms r ON r.id=o.room_id WHERE o.id > $OCC_MAX_BEFORE AND r.code NOT LIKE 'TST-%' AND r.code NOT LIKE 'F38-%' AND r.code NOT LIKE 'F96-%' AND r.code NOT LIKE 'F126-%' AND r.code NOT LIKE 'F127-%' AND r.code NOT LIKE 'F128-%' AND r.code NOT LIKE 'DEMO-%' AND (o.close_reason = 'entry_timeout' OR (o.close_reason = 'reset' AND o.status = 'MANUALLY_CLOSED')) ORDER BY o.id" 2>/dev/null)
     if [ -z "$OCC_LEAK" ]; then
         pass "F143.2: sin ocupaciones nuevas en salas reales"
     else

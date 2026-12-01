@@ -115,5 +115,31 @@ check(
     str_contains($runnerSrc, 'purge_synthetic_room "$SYNTH_ROOM_ID"')
 );
 
+// ---------------------------------------------------------------------------
+// Simuladores y utilidades: no pueden crear estancias en salas reales.
+// ---------------------------------------------------------------------------
+$sim = dirname(__DIR__, 2) . '/bin/sim-scenario.php';
+$simSrc = is_file($sim) ? (string) file_get_contents($sim) : '';
+check('sim-scenario solo auto-elige salas sintéticas', str_contains($simSrc, "code LIKE 'TST-%'"));
+check('sim-scenario exige --allow-real para salas reales', str_contains($simSrc, '--allow-real'));
+check('sim-scenario aborta con SKIP en sala real', str_contains($simSrc, 'no es sintética'));
+
+$dev = dirname(__DIR__, 2) . '/bin/dev-create-stay.php';
+$devSrc = is_file($dev) ? (string) file_get_contents($dev) : '';
+check('dev-create-stay rechaza salas reales', str_contains($devSrc, '--allow-real') && str_contains($devSrc, 'refusing'));
+
+check(
+    'el runner pasa --room-id a sim-scenario',
+    str_contains($runnerSrc, 'sim-scenario.php --room-id=')
+);
+check(
+    'el runner limpia la estancia E2E (F54) al terminar',
+    str_contains($runnerSrc, '_cleanup_e2e_stay')
+);
+check(
+    'la guardia F143.2 ignora las salas sintéticas TST-',
+    preg_match("/OCC_LEAK=.*NOT LIKE 'TST-%'/", $runnerSrc) === 1
+);
+
 echo "\nTotal: {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);

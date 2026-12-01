@@ -54,6 +54,7 @@ $apply = false;
 $jsonPath = null;
 $rollbackPath = null;
 $help = false;
+$fromIdempotency = false;
 
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--apply') {
@@ -68,6 +69,10 @@ foreach (array_slice($argv, 1) as $arg) {
         $jsonPath = substr($arg, 7);
     } elseif (str_starts_with($arg, '--rollback=')) {
         $rollbackPath = substr($arg, 11);
+    } elseif ($arg === '--from-idempotency') {
+        // Incluye estancias referenciadas por claves de idempotencia de la
+        // regresión y de los simuladores, en cualquier sala.
+        $fromIdempotency = true;
     } else {
         fwrite(STDERR, "Argumento no reconocido: {$arg}\n");
         exit(2);
@@ -83,8 +88,11 @@ purge-test-stays.php — F192
   --apply             borra y escribe snapshot
   --json=PATH         ruta del snapshot
   --rollback=PATH     restaura desde un snapshot anterior
+  --from-idempotency  añade las estancias emitidas por la regresión y los
+                      simuladores (sim-qr-*, e2e-f54-*, test-qr-r2-*,
+                      test-validate-r1-*, tsk235-*, f59-real-*) en cualquier sala
 
-Criterio: estancias de esas salas sin referencias VB6 (todas NULL) o con
+Criterio de sala: estancias de esas salas sin referencias VB6 (todas NULL) o con
 vb6_codtic=1 + vb6_codcli=1 + vb6_codalq NULL. Las que tengan referencias
 VB6 reales no se tocan y se listan aparte.
 
@@ -223,6 +231,40 @@ $testStays = fetchAll(
       WHERE r.code IN {$codes} AND " . TEST_SIGNATURE . '
       ORDER BY s.id'
 );
+
+if ($fromIdempotency) {
+    $likesIdem = [];
+    foreach ($idempotencyPrefixes as $prefix) {
+        $likesIdem[] = "key_value LIKE '" . str_replace("'", "''", $prefix) . "%'";
+    }
+    $idemRows = fetchAll($pdo, 'SELECT key_value, response_body FROM idempotency_keys WHERE ' . implode(' OR ', $likesIdem));
+    $originIds = [];
+    foreach ($idemRows as $row) {
+        $decoded = json_decode((string) ($row['response_body'] ?? ''), true);
+        if (!is_array($decoded)) {
+            continue;
+        }
+        foreach (['stay_id', 'id'] as $key) {
+            if (isset($decoded[$key]) && is_numeric($decoded[$key])) {
+                $originIds[] = (int) $decoded[$key];
+            }
+        }
+    }
+    $originIds = array_values(array_unique(array_filter($originIds, static fn (int $id): bool => $id > 0)));
+    $known = array_map(static fn (array $r): int => (int) $r['id'], $testStays);
+    foreach (chunks($originIds) as $in) {
+        foreach (fetchAll($pdo, "SELECT s.*, r.code AS room_code FROM stays s JOIN rooms r ON r.id = s.room_id WHERE s.id IN ({$in}) ORDER BY s.id") as $row) {
+            if (!in_array((int) $row['id'], $known, true)) {
+                $testStays[] = $row;
+                $known[] = (int) $row['id'];
+            }
+        }
+    }
+    usort($testStays, static fn (array $a, array $b): int => ((int) $a['id']) <=> ((int) $b['id']));
+    $ids = array_map(static fn (array $row): int => (int) $row['id'], $testStays);
+    $chunks = chunks($ids);
+    echo "  origen idempotencia:   " . count($originIds) . " estancias referenciadas\n";
+}
 
 $excluded = fetchAll(
     $pdo,
