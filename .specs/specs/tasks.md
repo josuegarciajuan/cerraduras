@@ -12831,3 +12831,25 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - [ ] TSK-F149.11-06. (RF-764…RF-770) Verificación: `occupation-list.test.js`,
   `demo-room.test.js`, Playwright `occupations.spec.js`, fase 26 de
   `verify-f149.sh` y documentación (`docs/ops-viavalentia.md`, `AGENTS.md`).
+
+## Fase F193 — Ningún script de prueba crea estancias en salas reales ni demo
+
+- **TSK-F193-01.** (RF-F193.1) `App\Domain\Stays\TestRoomPolicy` puro con
+  `isSyntheticCode`, `safeRoomCode` y `assertSafeRoom` (motivo
+  `not_synthetic_room`); test `TestRoomPolicyTest`.
+- **TSK-F193-02.** (RF-F193.2) `sim-scenario.php` sin selección automática,
+  SKIP sin `--room-id`, validación `TST-*` y sin `--allow-real`;
+  `dev-create-stay.php` con la misma validación.
+- **TSK-F193-03.** (RF-F193.3) Runner: F126/F188 con salas `TST-*`, revisión de
+  los `INSERT INTO stays`, limpieza de claves de idempotencia en el `trap` y
+  guardia global de estancias no `TST-*` con aviso de claves.
+- **TSK-F193-04.** (RF-F193.3) `QrTestControllerTest` y `RoomPackResetTest`
+  sobre salas sintéticas con aserción explícita.
+- **TSK-F193-05.** (RF-F193.4) `panel-demo-fixture.php` sin estancias; ajuste de
+  `PanelV21Test`/BLOCK 89.
+- **TSK-F193-06.** (RF-F193.4) Prefijos completos en `TestStaySignature`,
+  `--demo-and-test-rooms`, purga de claves sin estancia y nuevos casos en
+  `TestStayPurgeTest`.
+- **TSK-F193-07.** (RF-F193.1…RF-F193.4) Verificación: `php -l`, units
+  afectados, simuladores contra BD, `bash api/bin/run-tests.sh`, dry-run del
+  purgador y documentación en `AGENTS.md`.

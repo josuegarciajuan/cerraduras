@@ -15922,3 +15922,30 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
 - **RF-770.** La demo `?demo=320` respeta el mismo periodo y los mismos filtros
   sin hacer peticiones. Sin migración, sin endpoints nuevos, sin Tuya y sin
   pollers.
+
+## Fase F193 — Ningún script de prueba crea estancias en salas reales ni demo (RF-F193.1…RF-F193.4)
+
+- **RF-F193.1.** Solo la sala sintética cuyo código empieza por `TST-` puede
+  recibir estancias de un script de prueba, demo o simulador. Quedan prohibidas
+  las salas reales, las `DEMO-*` y cualquier otra sala sintética histórica
+  (`F38-*`, `F96-*`, `F126-*`…). La política vive en un único lugar
+  (`TestRoomPolicy`) y se aplica antes de escribir.
+- **RF-F193.2.** `bin/sim-scenario.php` sin `--room-id` no hace nada (SKIP con
+  exit 0) y no toca la base de datos; con `--room-id` solo acepta una sala
+  `TST-*` y rechaza el resto con exit distinto de cero sin crear nada. Se
+  elimina `--allow-real`. `bin/dev-create-stay.php` aplica la misma política y
+  también pierde `--allow-real`.
+- **RF-F193.3.** El runner de regresión y los tests unitarios que escriben
+  estancias usan exclusivamente la sala sintética `TST-*` que crean y borran
+  (incluidas F126 y F188). Las claves de idempotencia de prueba se retiran al
+  terminar. La guardia compara, al arrancar y al terminar, todas las estancias
+  de salas cuyo código no empieza por `TST-` y falla si aparecen nuevas,
+  listando `code`/`id`; avisa (sin fallar) si crecen las claves de idempotencia
+  de prueba.
+- **RF-F193.4.** El fixture `panel-demo-fixture.php` deja de crear estancias
+  (Opción A). El purgador incluye los prefijos de idempotencia reales
+  (`test-qr-r2`, `test-validate-r1`, `tsk235`, `f59-real`, `sim-qr`, `e2e-f54`,
+  `f127-code`, `test-close`) y una opción `--demo-and-test-rooms` que purga con
+  la misma firma dentro de las salas `DEMO-*` y las claves de prueba aunque su
+  estancia ya no exista. Dry-run por defecto, snapshot y rollback. Sin
+  migración, sin Tuya y sin pollers.

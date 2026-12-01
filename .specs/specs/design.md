@@ -29109,3 +29109,31 @@ de otra sala o de otro radar; `renderPaused()` marca datos antiguos.
   `origin`, `with_video`, `limit` y `cursor` (F143). No hay migración.
 - **Demo.** El ejecutor local de `?demo=320` recibe la query y filtra por las
   mismas fechas y campos, con tres ocupaciones de ejemplo.
+
+## Fase F193 — Política única de sala de prueba
+
+- **Política.** `App\Domain\Stays\TestRoomPolicy` (dominio puro, sin BD) es la
+  única autoridad: `isSyntheticCode()` acepta solo `^TST-`;
+  `assertSafeRoom()`/`safeRoomCode()` lanzan `InvalidArgumentException` con el
+  motivo `not_synthetic_room`. DEMO, F38, F96, F126-128 y las salas reales se
+  rechazan con el mismo motivo.
+- **Simuladores.** `sim-scenario.php` resuelve el código de la sala y valida con
+  la política antes de emitir el QR. Sin `--room-id` sale con SKIP sin abrir la
+  BD. `dev-create-stay.php` hace lo mismo. Ninguno admite `--allow-real`.
+- **Runner.** F126 y F188 crean su propia sala `TST-*` (ya no `F126-TEST-*` ni
+  `F188-T*`). La guardia `_assert_no_real_room_stays` guarda la lista
+  `code:id` de todas las estancias de salas no `TST-*` antes de los bloques y
+  la compara al final; los ids nuevos se listan y provocan FAIL. Las claves de
+  idempotencia de prueba se cuentan aparte y solo generan aviso. Un `trap`
+  borra esas claves al salir.
+- **Unitarios.** `QrTestControllerTest` usa SQLite en memoria con una sala
+  `TST-UNIT-QR`; `RoomPackResetTest` usa `TST-PR-1` y la borra al terminar.
+- **Fixture demo.** `createStandardDemo()` ya no inserta `stays`, `qr_credentials`
+  ni `debts`; conserva el evento de acceso (sin estancia), la anomalía y el
+  estado de la sala. La purga histórica de `DEMO-*` se hace con el CLI.
+- **Purgador.** `TestStaySignature::idempotencyPrefixes()` es la lista única de
+  prefijos; la ayuda del CLI se genera desde ella. `--demo-and-test-rooms`
+  añade la selección por firma dentro de `DEMO-%`; `--from-idempotency` añade
+  las estancias referenciadas por esas claves y el borrado de las claves se
+  ejecuta siempre, exista o no la estancia.
+- **Sin migración, sin Tuya y sin pollers.**
