@@ -244,6 +244,23 @@ _cleanup_synthetic_rooms() {
     if [ -n "$SYNTH_ROOM2_ID" ] && [ "$SYNTH_ROOM2_ID" != "0" ]; then
         purge_synthetic_room "$SYNTH_ROOM2_ID" 0 >/dev/null 2>&1 || true
     fi
+    # F193: red de seguridad por código. Si por cualquier motivo el id capturado
+    # al crear la sala no coincidiera, la sala sintética de esta ejecución se
+    # localiza por su código (timestamp+pid, único) y se purga igualmente.
+    local code rid
+    for code in "${SYNTH_ROOM_CODE:-}" "${SYNTH_ROOM2_CODE:-}"; do
+        [ -z "$code" ] && continue
+        rid=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$code' LIMIT 1" 2>/dev/null || true)
+        [ -z "$rid" ] && continue
+        if [ "$code" = "${SYNTH_ROOM_CODE:-}" ]; then
+            purge_synthetic_room "$rid" "${SYNTH_PACK_ID:-0}" >/dev/null 2>&1 || true
+        else
+            purge_synthetic_room "$rid" 0 >/dev/null 2>&1 || true
+        fi
+    done
+    if [ -n "${SYNTH_TS:-}" ]; then
+        $MYSQL -sN -e "DELETE FROM device_packs WHERE code='TST-PACK-$SYNTH_TS'" 2>/dev/null || true
+    fi
     return 0
 }
 
@@ -258,9 +275,24 @@ _cleanup_e2e_stay() {
     return 0
 }
 
+# F193: las claves de idempotencia de la regresión y de los simuladores se
+# retiran siempre al salir, tengan o no estancia asociada.
+_cleanup_test_idempotency() {
+    db_exec "SELECT 1" >/dev/null 2>&1 || return 0
+    local where="" p
+    for p in test-qr-r2 test-validate-r1 tsk235 f59-real sim-qr e2e-f54 f127-code test-close; do
+        [ -n "$where" ] && where="$where OR "
+        where="${where}key_value LIKE '${p}%'"
+    done
+    [ -z "$where" ] && return 0
+    $MYSQL -sN -e "DELETE FROM idempotency_keys WHERE $where" 2>/dev/null || true
+    return 0
+}
+
 _cleanup_all() {
     _cleanup_e2e_stay
     _cleanup_synthetic_rooms
+    _cleanup_test_idempotency
     _cleanup_factory_test
     _cleanup_test_workers
     _restore_radar_profile
@@ -524,23 +556,53 @@ synthetic_room_create() {
     return 1
 }
 
-# F192: guardia contra contaminar habitaciones reales con estancias de prueba.
+# F193: guardia global contra contaminar cualquier sala no sintética con
+# estancias de prueba. Compara la lista `code:id` antes (baseline) y después.
+_real_room_stay_list() {
+    $MYSQL -sN -e "SELECT CONCAT(r.code,':',s.id)
+                      FROM stays s JOIN rooms r ON r.id=s.room_id
+                     WHERE r.code NOT LIKE 'TST-%'
+                     ORDER BY s.id" 2>/dev/null || true
+}
+
+_test_idempotency_count() {
+    local where="" p
+    for p in test-qr-r2 test-validate-r1 tsk235 f59-real sim-qr e2e-f54 f127-code test-close; do
+        [ -n "$where" ] && where="$where OR "
+        where="${where}key_value LIKE '${p}%'"
+    done
+    [ -z "$where" ] && { echo 0; return 0; }
+    $MYSQL -sN -e "SELECT COUNT(*) FROM idempotency_keys WHERE $where" 2>/dev/null || echo ""
+}
+
 _assert_no_real_room_stays() {
     db_exec "SELECT 1" >/dev/null 2>&1 || return 0
     [ -z "$REAL_ROOMS_STAY_BASELINE" ] && return 0
-    local now_count delta
-    now_count=$($MYSQL -sN -e "SELECT COUNT(*) FROM stays s JOIN rooms r ON r.id=s.room_id WHERE r.code IN ('101','102')" 2>/dev/null || echo "")
-    [ -z "$now_count" ] && return 0
-    delta=$((now_count - REAL_ROOMS_STAY_BASELINE))
-    if [ "$delta" -gt 0 ]; then
-        fail "F192: las pruebas no crean estancias en 101/102" \
-            "nuevas=$delta (antes=$REAL_ROOMS_STAY_BASELINE ahora=$now_count)"
+
+    local now_list new_lines
+    now_list=$(_real_room_stay_list)
+    new_lines=$(comm -13 <(printf '%s\n' "$REAL_ROOMS_STAY_BASELINE" | sed '/^$/d' | sort) \
+                         <(printf '%s\n' "$now_list" | sed '/^$/d' | sort) 2>/dev/null || true)
+    if [ -n "$new_lines" ]; then
+        fail "F193: las pruebas no crean estancias fuera de TST-*" \
+            "nuevas: $(printf '%s' "$new_lines" | tr '\n' ' ')"
     else
-        pass "F192: ninguna prueba creó estancias en 101/102"
+        pass "F193: ninguna prueba creó estancias fuera de TST-*"
+    fi
+
+    if [ -n "${REAL_IDEM_BASELINE:-}" ]; then
+        local idem_now
+        idem_now=$(_test_idempotency_count)
+        if [ -n "$idem_now" ] && [ "$idem_now" -gt "$REAL_IDEM_BASELINE" ] 2>/dev/null; then
+            echo "[TEST-RUNNER] ⚠ F193: crecieron las claves de idempotencia de prueba ($REAL_IDEM_BASELINE → $idem_now); se limpian al salir"
+        else
+            pass "F193: claves de idempotencia de prueba sin crecer"
+        fi
     fi
 }
 
-REAL_ROOMS_STAY_BASELINE=$($MYSQL -sN -e "SELECT COUNT(*) FROM stays s JOIN rooms r ON r.id=s.room_id WHERE r.code IN ('101','102')" 2>/dev/null || echo "")
+REAL_ROOMS_STAY_BASELINE=$(_real_room_stay_list)
+REAL_IDEM_BASELINE=$(_test_idempotency_count)
 if synthetic_room_create; then
     echo "[TEST-RUNNER] Sala sintética F192: room=$SYNTH_ROOM_ID/$SYNTH_ROOM2_ID pack=$SYNTH_PACK_ID"
 else
@@ -9910,7 +9972,7 @@ fi
 # =============================================================================
 block "BLOCK 94 — F126: control remoto de habitaciones"
 
-F126_CODE="F126-TEST-$$"
+F126_CODE="TST-F126-$$"
 F126_ADMIN_KEY=$(get_key "ADMIN-CLI")
 F126_ROOM_ID=""
 if [ -z "$F126_ADMIN_KEY" ]; then
@@ -13567,7 +13629,7 @@ fi
 
 # Apply sobre un layout y una sala sintéticos (no toca las salas reales).
 F188_TS=$(date +%s)
-F188_ROOM="F188-T$F188_TS"
+F188_ROOM="TST-F188-T$F188_TS"
 F188_LAYOUT_CODE="F188L$F188_TS"
 $MYSQL -N -B -e "DELETE FROM map_slot_assignments WHERE layout_id IN (SELECT id FROM map_layouts WHERE code='$F188_LAYOUT_CODE')" >/dev/null 2>&1 || true
 $MYSQL -N -B -e "DELETE FROM map_layouts WHERE code='$F188_LAYOUT_CODE'" >/dev/null 2>&1 || true

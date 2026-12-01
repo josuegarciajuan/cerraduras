@@ -50,8 +50,14 @@ $pdo->exec("CREATE TABLE iot_sessions (room_id INTEGER PRIMARY KEY, door_state T
 $pdo->exec("CREATE TABLE debts (id INTEGER PRIMARY KEY, room_id INTEGER, amount REAL, created_at TEXT)");
 $pdo->exec("CREATE TABLE outbox (id INTEGER PRIMARY KEY, room_id INTEGER, payload TEXT, created_at TEXT)");
 
-// Insert test room
-$pdo->exec("INSERT INTO rooms (id, code, status) VALUES (1, '101', 'FREE')");
+// Insert test room (F193: sala sintética TST-*, nunca una habitación real)
+$pdo->exec("INSERT INTO rooms (id, code, status) VALUES (1, 'TST-UNIT-QR', 'FREE')");
+$roomCode = $pdo->query("SELECT code FROM rooms WHERE id=1")->fetchColumn();
+if ($roomCode !== 'TST-UNIT-QR') {
+    echo "SKIP: la sala de prueba no es sintética\n";
+    exit(0);
+}
+pass('sala de prueba sintética TST-UNIT-QR (F193)');
 
 // ── Helper: create a fake request ──
 function makeRequest(string $method, array $body = [], array $query = []): Request {
