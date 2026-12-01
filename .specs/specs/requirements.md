@@ -15998,3 +15998,37 @@ y la misma autenticación: el navegador nunca habla con `mail`.
   la misma firma dentro de las salas `DEMO-*` y las claves de prueba aunque su
   estancia ya no exista. Dry-run por defecto, snapshot y rollback. Sin
   migración, sin Tuya y sin pollers.
+
+## Fase F197 — Estado verídico de la luz (RF-F197.1…RF-F197.10)
+
+- **RF-F197.1.** El sistema solo podrá publicar `ON` u `OFF` como estado
+  **actual** de la luz cuando exista evidencia física cronológicamente válida:
+  un reporte de estado del dispositivo con marca de tiempo propia.
+- **RF-F197.2.** La proyección de la luz separará cinco hechos distintos: último
+  estado reportado, estado actual verificable, última orden solicitada,
+  resultado de esa orden y conectividad del dispositivo.
+- **RF-F197.3.** Un reporte solo confirma una orden si pertenece al mismo
+  dispositivo y su marca de tiempo es igual o posterior a la de la orden. La
+  marca de la orden se toma **antes** de publicar en MQTT, para que un reporte
+  rápido nunca parezca anterior a su propia orden.
+- **RF-F197.4.** Si la última orden es posterior al último reporte y no hay
+  confirmación, el estado actual será `UNKNOWN`. Nunca se reutilizará el
+  reporte anterior como si fuese actual.
+- **RF-F197.5.** Si el dispositivo está marcado como inalcanzable, o la última
+  orden falló por falta de confirmación, el estado actual será `UNKNOWN` y el
+  reporte anterior se conservará solo como dato histórico.
+- **RF-F197.6.** Si tras la orden llega un reporte contrario, se mostrará el
+  estado físicamente reportado, acompañado de «orden no aplicada», estado
+  solicitado y estado observado con sus horas.
+- **RF-F197.7.** Con estado desconocido, el panel no ejecutará una alternancia
+  implícita: el operador deberá elegir explícitamente `Encender` o
+  `Apagar/Reintentar`. La misma regla aplica al dashboard y al plano.
+- **RF-F197.8.** La interpretación será única y compartida por el listado de
+  habitaciones, el detalle, el dashboard, el plano Vía Valentia y las respuestas
+  de los endpoints de control. No habrá dos implementaciones del cálculo.
+- **RF-F197.9.** Los campos históricos (`last_command`, `commanded_at`,
+  `state_at`, `confirmed`) se conservan como alias compatibles, pero ningún
+  consumidor interno podrá confundir `reported_state` con el estado actual.
+- **RF-F197.10.** Sin Tuya, sin consultas activas periódicas al dispositivo, sin
+  pollers nuevos y sin modificar automáticamente ninguna luz real durante el
+  despliegue. Las pruebas usan exclusivamente salas `TST-*`.

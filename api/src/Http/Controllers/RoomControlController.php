@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Devices\DeviceRepositoryInterface;
 use App\Domain\Devices\SwitchService;
+use App\Domain\Devices\SwitchStateTruth;
 use App\Domain\Rooms\RoomControlStatusService;
 use App\Domain\Rooms\RoomRepositoryInterface;
 use App\Domain\Rooms\RoomRemoteUnlockService;
@@ -271,8 +272,11 @@ final class RoomControlController
 
         $fresh = $this->devices->findById($device->id);
         $meta = $fresh !== null && is_array($fresh->meta) ? $fresh->meta : [];
-        $confirmedState = strtoupper((string) ($meta['switch_state'] ?? 'UNKNOWN'));
-        $confirmed = $confirmedState === $state;
+
+        // F197/RF-F197.3/RF-F197.6: la confirmación se decide comparando la
+        // hora del reporte con la de la orden, no solo el valor almacenado.
+        $truth = SwitchStateTruth::project($meta);
+
         $commandId = bin2hex(random_bytes(8));
         $meta['last_command_id'] = $commandId;
         $meta['last_command_source'] = 'room_control';
@@ -280,17 +284,27 @@ final class RoomControlController
             'meta_json' => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ]);
 
-        return Response::json($confirmed ? 200 : 202, [
+        // 200 solo con confirmación física; 202 si la orden se publicó y aún
+        // no hay evidencia de que se aplicara.
+        return Response::json($truth['command_confirmed'] ? 200 : 202, [
             'ok' => true,
             'room_id' => $roomId,
             'action' => strtolower($state),
             'requested_state' => $state,
             'provider' => $result['provider'] ?? null,
-            'confirmed' => $confirmed,
-            'state' => $confirmedState,
-            'state_at' => $meta['switch_state_at'] ?? null,
+            // `confirmed` conserva la semántica histórica: la orden se aplicó.
+            'confirmed' => $truth['command_confirmed'],
+            'command_confirmed' => $truth['command_confirmed'],
+            'state_confirmed' => $truth['state_confirmed'],
+            'state' => $truth['state'],
+            'reported_state' => $truth['reported_state'],
+            'reported_at' => $truth['reported_at'],
+            'state_at' => $truth['reported_at'],
+            'verification_status' => $truth['verification_status'],
+            'pending_confirmation' => $truth['pending_confirmation'],
+            'unreachable' => $truth['unreachable'],
+            'reason' => $truth['reason'],
             'command_id' => $commandId,
-            'pending_confirmation' => !$confirmed,
         ]);
     }
 

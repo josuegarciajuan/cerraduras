@@ -14020,6 +14020,120 @@ else
     fail "F193: la retención falla en dry-run" "$(printf '%s' "$F193_RET_OUT" | tail -3)"
 fi
 
+# =============================================================================
+# BLOCK 123 — F197: estado verídico de la luz
+# Trazabilidad: RF-F197.1…RF-F197.10, TSK-F197-01…TSK-F197-10
+# =============================================================================
+block "BLOCK 123 — F197: estado verídico de la luz"
+
+F197_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/SwitchStateTruthTest.php 2>&1)
+if [ $? -eq 0 ] && printf '%s' "$F197_UNIT" | grep -q 'failed=0'; then
+    pass "F197: proyección pura (SwitchStateTruthTest)"
+else
+    fail "F197: falla SwitchStateTruthTest" "$(printf '%s' "$F197_UNIT" | tail -4)"
+fi
+
+# Estático: la confirmación de la orden no se decide solo por el valor.
+if grep -q 'SwitchStateTruth::project' "$PROJECT_DIR/src/Http/Controllers/RoomControlController.php" \
+   && grep -q "command_confirmed'\] ? 200 : 202" "$PROJECT_DIR/src/Http/Controllers/RoomControlController.php"; then
+    pass "F197: la orden responde 200/202 según confirmación física"
+else
+    fail "F197: el controlador no usa la proyección para confirmar la orden"
+fi
+
+if grep -q 'SwitchStateTruth::project' "$PROJECT_DIR/src/Domain/HotelMap/MapRoomViewBuilder.php" \
+   && grep -q 'SwitchStateTruth::project' "$PROJECT_DIR/src/Domain/Rooms/RoomControlStatusService.php"; then
+    pass "F197: panel y plano comparten la proyección"
+else
+    fail "F197: hay una proyección duplicada de la luz"
+fi
+
+F197_PACK_ID=""
+F197_ROOM_ID=""
+if db_exec "SELECT 1" >/dev/null 2>&1; then
+    F197_TS="$(date +%s)-$$"
+    F197_PACK_CODE="TST-PACK-F197-$F197_TS"
+    F197_ROOM_CODE="TST-LIGHT-$F197_TS"
+    $MYSQL -sN -e "INSERT INTO device_packs (code, name) VALUES ('$F197_PACK_CODE','Pack sintético F197')" >/dev/null 2>&1 || true
+    F197_PACK_ID=$($MYSQL -sN -e "SELECT id FROM device_packs WHERE code='$F197_PACK_CODE' LIMIT 1" 2>/dev/null)
+    if [ -n "$F197_PACK_ID" ]; then
+        $MYSQL -sN -e "INSERT INTO rooms (code, room_type_id, status, pack_id) VALUES ('$F197_ROOM_CODE', $ROOM_TYPE_PRIMARY, 'FREE', $F197_PACK_ID)" >/dev/null 2>&1 || true
+        F197_ROOM_ID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$F197_ROOM_CODE' LIMIT 1" 2>/dev/null)
+        F197_META='{"switch_state":"ON","switch_state_at":"2026-11-30T10:55:21.391Z","last_command":"OFF","commanded_at":"2026-12-01T06:34:03Z","switch_unreachable":true,"switch_unreachable_at":"2026-12-01T06:34:03Z","last_error":"no_state_confirmation","last_error_at":"2026-12-01T06:34:03Z"}'
+        $MYSQL -sN -e "INSERT INTO devices (pack_id, kind, external_id, label, transport, meta_json) VALUES ($F197_PACK_ID,'SWITCH','F197-LIGHT-$F197_TS','Luz sintética F197','ZIGBEE2MQTT','$F197_META')" >/dev/null 2>&1 || true
+    fi
+fi
+
+if [ -n "$F197_ROOM_ID" ]; then
+    http_test GET "/api/v1/rooms/$F197_ROOM_ID/status" 200 "F197: estado de sala sintética" --key ADMIN-CLI
+    F197_HOTEL7=$(php -r '
+        $d = json_decode((string) file_get_contents($argv[1]), true);
+        $l = is_array($d) ? ($d["light"] ?? []) : [];
+        $ok = array_key_exists("state", $l) && $l["state"] === null
+            && ($l["reported_state"] ?? "") === "ON"
+            && ($l["requested_state"] ?? "") === "OFF"
+            && ($l["verification_status"] ?? "") === "UNREACHABLE"
+            && ($l["pending_confirmation"] ?? true) === false
+            && ($l["state_confirmed"] ?? true) === false
+            && ($l["unreachable"] ?? false) === true;
+        echo $ok ? "ok" : json_encode($l);
+    ' "$TMP_BODY" 2>&1)
+    if [ "$F197_HOTEL7" = "ok" ]; then
+        pass "F197: orden sin confirmar ⇒ estado UNKNOWN y reporte conservado"
+    else
+        fail "F197: la proyección no refleja el caso HOTEL7" "$F197_HOTEL7"
+    fi
+
+    http_test GET "/api/v1/rooms/light-states" 200 "F197: listado de luces" --key ADMIN-CLI
+    F197_LIST=$(php -r '
+        $d = json_decode((string) file_get_contents($argv[1]), true);
+        $target = (int) $argv[2];
+        foreach (($d["items"] ?? []) as $item) {
+            if ((int) ($item["room_id"] ?? 0) === $target) {
+                echo ($item["state"] === null && ($item["verification_status"] ?? "") === "UNREACHABLE")
+                    ? "ok" : json_encode($item);
+                return;
+            }
+        }
+        echo "missing";
+    ' "$TMP_BODY" "$F197_ROOM_ID" 2>&1)
+    if [ "$F197_LIST" = "ok" ]; then
+        pass "F197: el listado publica el estado verificable"
+    else
+        fail "F197: el listado no coincide con el detalle" "$F197_LIST"
+    fi
+
+    # Reporte real posterior a la orden: ahora sí está confirmada.
+    $MYSQL -sN -e "UPDATE devices SET meta_json = JSON_SET(meta_json,'$.switch_state','OFF','$.switch_state_at','2026-12-01T06:34:05Z') WHERE pack_id=$F197_PACK_ID AND kind='SWITCH'" >/dev/null 2>&1 || true
+    http_test GET "/api/v1/rooms/$F197_ROOM_ID/status" 200 "F197: estado confirmado" --key ADMIN-CLI
+    F197_CONFIRMED=$(php -r '
+        $d = json_decode((string) file_get_contents($argv[1]), true);
+        $l = is_array($d) ? ($d["light"] ?? []) : [];
+        $ok = ($l["state"] ?? "x") === "OFF"
+            && ($l["verification_status"] ?? "") === "CONFIRMED"
+            && ($l["command_confirmed"] ?? false) === true;
+        echo $ok ? "ok" : json_encode($l);
+    ' "$TMP_BODY" 2>&1)
+    if [ "$F197_CONFIRMED" = "ok" ]; then
+        pass "F197: reporte posterior confirma la orden"
+    else
+        fail "F197: el reporte posterior no confirma" "$F197_CONFIRMED"
+    fi
+else
+    skip "F197: sala sintética no disponible"
+fi
+
+# Purga: la prueba nunca deja salas ni packs propios.
+if [ -n "$F197_ROOM_ID" ]; then
+    F197_LEFT=$(purge_synthetic_room "$F197_ROOM_ID" "$F197_PACK_ID")
+    if [ "$F197_LEFT" = "0" ]; then
+        pass "F197: sala sintética purgada"
+    else
+        fail "F197: quedan restos de la sala sintética" "left=$F197_LEFT"
+    fi
+fi
+
+# =============================================================================
 # F192: guardia de salas reales
 # =============================================================================
 # Si algún bloque futuro vuelve a emitir QR o insertar estancias en 101/102,

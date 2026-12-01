@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Gateways\Sensor;
 
 use App\Domain\Devices\Device;
+use App\Domain\Devices\SwitchStateTruth;
 use App\Domain\Devices\DeviceRepositoryInterface;
 use InvalidArgumentException;
 
@@ -44,10 +45,31 @@ final class ZigbeeSwitchStateService
             || isset($meta['switch_unreachable_at'])
             || isset($meta['last_error']);
         if ($unchanged && !$wasUnreachable) {
+            // F197/RF-F197.3: un reporte real repetido con hora nueva sigue
+            // siendo evidencia física. Sin refrescar `switch_state_at`, un ON
+            // posterior a una orden OFF se perdía como "duplicado" y la sala
+            // se quedaba en PENDING para siempre. Los reportes retenidos o de
+            // arranque (touchLiveness=false) no refrescan nada.
+            $previousAt = isset($meta['switch_state_at']) ? (string) $meta['switch_state_at'] : null;
+            $occurredMs = SwitchStateTruth::parseMs($occurredAt);
+            $previousMs = SwitchStateTruth::parseMs($previousAt);
+            $isNewer = $touchLiveness
+                && $occurredMs !== null
+                && ($previousMs === null || $occurredMs > $previousMs);
+
+            if ($isNewer) {
+                $meta['switch_state_at'] = $occurredAt;
+                $meta['switch_state_source'] = 'ZIGBEE2MQTT';
+                $this->devices->update($device->id, [
+                    'meta_json' => json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ]);
+            }
+
             return [
                 'state' => $state,
                 'state_at' => (string) ($meta['switch_state_at'] ?? $occurredAt),
                 'duplicate' => true,
+                'refreshed' => $isNewer,
             ];
         }
 

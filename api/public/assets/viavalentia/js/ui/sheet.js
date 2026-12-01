@@ -109,7 +109,9 @@ export function createSheet(root, options) {
       + (door.stale || live.door_stale ? ' <span class="vv-muted">sin datos recientes</span>' : '')
       + (door.last_open_at ? `<br><span class="vv-muted">Última apertura ${esc(fmtTime(door.last_open_at))}</span>` : '')]);
     rows.push(['Luz', light.installed
-      ? badge(light.state || (light.pending_confirmation ? 'pendiente' : 'sin datos'), light.state === 'ON' ? 'warn' : 'neutral')
+      ? badge(light.state
+          || ((light.reported_state ? ('sin confirmar · ' + light.reported_state) : (light.pending_confirmation ? 'pendiente' : 'sin datos'))),
+          light.state === 'ON' ? 'warn' : 'neutral')
         + (light.unreachable ? ' <span class="vv-muted">inalcanzable</span>' : '')
       : '—']);
     rows.push(['Presencia', (occ.presence_state || live.presence_state)

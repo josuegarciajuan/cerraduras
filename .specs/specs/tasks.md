@@ -12887,3 +12887,27 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F194-07.** (RF-F194.1…RF-F194.4) Verificación: `php -l`, units
   afectados, simuladores contra BD, `bash api/bin/run-tests.sh`, dry-run del
   purgador y documentación en `AGENTS.md`.
+
+## Fase F197 — Estado verídico de la luz
+
+- **TSK-F197-01.** (RF-F197.1…RF-F197.3) `SwitchStateTruth` puro con
+  `project()`, `parseMs()` y los siete estados de verificación.
+- **TSK-F197-02.** (RF-F197.4, RF-F197.5) Integrar la proyección en
+  `RoomControlStatusService::lightViewFromMeta()` y en `lightStates()`.
+- **TSK-F197-03.** (RF-F197.8) Sustituir la implementación duplicada de
+  `MapRoomViewBuilder::lightView()` por la clase canónica.
+- **TSK-F197-04.** (RF-F197.3) `SwitchService` captura `commanded_at` antes de
+  publicar; `ZigbeeSwitchStateService` refresca `switch_state_at` en reportes
+  repetidos más nuevos.
+- **TSK-F197-05.** (RF-F197.6) `RoomControlController::applyLight()` responde
+  `200/202/502` según `command_confirmed` y devuelve la proyección completa.
+- **TSK-F197-06.** (RF-F197.8) `RoomLiveController` y `EventStreamController`
+  publican `switch_state` con la proyección (aditivo).
+- **TSK-F197-07.** (RF-F197.7) Panel: chip, KPI y cajón describen reporte,
+  orden y conectividad; en `UNKNOWN` el chip abre el detalle en vez de alternar.
+- **TSK-F197-08.** (RF-F197.7) Dashboard y Vía Valentia usan `state` verificable
+  y no encienden gráficamente una luz no confirmada.
+- **TSK-F197-09.** (RF-F197.9) Tests: `SwitchStateTruthTest`, ampliaciones de
+  `RoomControlTest`/`PanelV2UiTest` y `panel-light-truth.test.js`.
+- **TSK-F197-10.** (RF-F197.10) BLOCK 123 con sala `TST-*`, regresión y
+  comprobación en vivo de HOTEL7 sin enviar órdenes.

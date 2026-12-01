@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 
 use App\Domain\Devices\Device;
 use App\Domain\Devices\DeviceRepositoryInterface;
+use App\Domain\Devices\SwitchStateTruth;
 use App\Domain\Anomalies\AnomalyRepositoryInterface;
 use App\Domain\Locks\AccessEvent;
 use App\Domain\Presence\ExitRuleEvaluator;
@@ -151,20 +152,13 @@ final class RoomLiveController
             $switchDevice = $this->devices->findForRoomKind($roomId, Device::KIND_SWITCH);
             if ($switchDevice !== null) {
                 $meta = $switchDevice->meta ?? [];
-                $switchState = [
-                    'id'           => $switchDevice->id,
-                    'external_id'  => $switchDevice->externalId,
-                    'last_command' => $meta['last_command'] ?? 'UNKNOWN',
-                    'commanded_at' => $meta['commanded_at'] ?? null,
-                    // F50: estado REAL del relé reportado por push (Zigbee2MQTT).
-                    // (aditivo). `UNKNOWN` mientras no haya push.
-                    'state'        => $meta['switch_state'] ?? 'UNKNOWN',
-                    'state_at'     => $meta['switch_state_at'] ?? null,
-                    // Observabilidad del último fallo del actuador (aditivo, nullable).
-                    'last_error'          => $meta['last_error'] ?? null,
-                    'last_error_at'       => $meta['last_error_at'] ?? null,
+                // F197/RF-F197.8: proyección única. `state` es el estado actual
+                // verificable (null si una orden posterior no está confirmada).
+                $switchState = array_merge([
+                    'id'                  => $switchDevice->id,
+                    'external_id'         => $switchDevice->externalId,
                     'last_error_category' => $meta['last_error_category'] ?? null,
-                ];
+                ], SwitchStateTruth::project($meta));
             }
         }
 

@@ -32,7 +32,16 @@
       confirmed: !!l.confirmed,
       unreachable: !!l.unreachable,
       last_error: l.last_error || null,
-      last_error_at: l.last_error_at || null
+      last_error_at: l.last_error_at || null,
+      // F197: hechos separados (reporte / orden / verificación).
+      reported_state: l.reported_state || null,
+      reported_at: l.reported_at || null,
+      requested_state: l.requested_state || (l.last_command || null),
+      requested_at: l.requested_at || (l.commanded_at || null),
+      verification_status: l.verification_status || null,
+      state_confirmed: !!l.state_confirmed,
+      command_confirmed: !!l.command_confirmed,
+      reason: l.reason || null
     };
     snap._sig = JSON.stringify(snap);
     return snap;
@@ -493,20 +502,57 @@
       if (light.unreachable) cls += ' is-unreachable';
       return cls;
     };
+    // F197: un reporte histórico no es el estado actual. Solo ON/OFF salen de
+    // `state`; `reported_state` se describe aparte como último hecho físico.
+    o.lightIsVerified = function (light) {
+      return !!light && (light.state === 'ON' || light.state === 'OFF');
+    };
     o.lightChipTitle = function (light) {
       if (!light || !light.installed) return 'Sin luz instalada';
-      var parts = [light.state === 'ON' ? 'Luz encendida' : (light.state === 'OFF' ? 'Luz apagada' : 'Luz sin datos')];
+      var parts = [];
+      if (light.state === 'ON') parts.push('Luz encendida');
+      else if (light.state === 'OFF') parts.push('Luz apagada');
+      else parts.push('Estado actual sin confirmar');
+
       if (light.pending_confirmation && light.last_command) {
         parts.push('orden ' + light.last_command + ' enviada, esperando confirmación');
       }
-      if (light.state_at) {
-        var at = F.dateTime(light.state_at);
-        if (at && at !== '—') parts.push('desde ' + at);
+      if (light.verification_status === 'UNREACHABLE') {
+        parts.push('el dispositivo no confirma');
+      }
+      if (light.verification_status === 'CONFLICT') {
+        parts.push('la orden ' + (light.requested_state || '') + ' no se aplicó: reporta ' + (light.reported_state || ''));
+      }
+      if (light.reported_state) {
+        var at = light.reported_at ? F.dateTime(light.reported_at) : '';
+        parts.push('último reporte: ' + (light.reported_state === 'ON' ? 'encendida' : 'apagada')
+          + (at && at !== '—' ? ' (' + at + ')' : ''));
       }
       if (light.unreachable) {
         parts.push('sin conexión' + (light.last_error ? ': ' + light.last_error : ''));
       }
-      parts.push(light.state === 'ON' ? 'clic para apagar' : 'clic para encender');
+      parts.push(light.state === 'ON'
+        ? 'clic para apagar'
+        : (light.state === 'OFF' ? 'clic para encender' : 'clic para elegir encender o apagar'));
+      return parts.join(' · ');
+    };
+    // F197: texto corto del cajón que separa reporte, orden y conectividad.
+    o.lightDetailText = function (light) {
+      if (!light || !light.installed) return 'Sin luz instalada';
+      var parts = [];
+      if (light.reported_state) {
+        var at = light.reported_at ? F.dateTime(light.reported_at) : '';
+        parts.push('reporte ' + (light.reported_state === 'ON' ? 'encendida' : 'apagada')
+          + (at && at !== '—' ? ' ' + at : ''));
+      } else {
+        parts.push('sin reporte');
+      }
+      if (light.requested_state) {
+        var qat = light.requested_at ? F.dateTime(light.requested_at) : '';
+        parts.push('orden ' + light.requested_state + (qat && qat !== '—' ? ' ' + qat : '')
+          + (light.command_confirmed ? ' · aplicada' : ' · sin confirmar'));
+      }
+      if (light.unreachable) parts.push('inalcanzable');
       return parts.join(' · ');
     };
     o.roomLightChip = function (id) {
@@ -1839,29 +1885,51 @@
         } catch (e) { /* keep old */ }
       }
     };
-    o.toggleRoomLight = async function (id) {
+    o.toggleRoomLight = function (id) {
       if (this.roomBusy(id, 'light')) return;
       var light = this.roomLightView(id);
-      var target = light && light.state === 'ON' ? 'off' : 'on';
-      var nextState = target === 'on' ? 'ON' : 'OFF';
+      // F197/RF-F197.7: con estado desconocido no se alterna a ciegas; se abre
+      // el detalle para que el operador elija Encender o Apagar/Reintentar.
+      if (!this.lightIsVerified(light)) {
+        if (typeof this.openRoomDrawer === 'function') this.openRoomDrawer(id);
+        return;
+      }
+      return this.sendRoomLight(id, light.state === 'ON' ? 'OFF' : 'ON');
+    };
+    o.applyRoomLight = function (id, state) {
+      return this.sendRoomLight(id, state);
+    };
+    o.sendRoomLight = async function (id, nextState) {
+      if (this.roomBusy(id, 'light')) return;
+      var light = this.roomLightView(id);
       this.setRoomBusy(id, 'light', true);
       // Optimista: la orden enviada se ve al instante; el poller la sustituye
       // por el estado real (o por el pendiente) sin re-renderizar la página.
+      // F197: mientras la orden no esté confirmada el estado actual es
+      // desconocido; el reporte anterior queda solo como dato histórico.
       lightView[id] = lightSnapshot({
         installed: light.installed !== false,
-        state: light.state,
-        state_at: light.state_at,
+        state: null,
+        reported_state: light.reported_state || light.state || null,
+        reported_at: light.reported_at || light.state_at || null,
+        requested_state: nextState,
+        requested_at: new Date().toISOString(),
+        state_at: light.reported_at || light.state_at || null,
         last_command: nextState,
         commanded_at: new Date().toISOString(),
+        verification_status: 'PENDING',
         pending_confirmation: true,
-        confirmed: light.confirmed,
+        state_confirmed: false,
+        command_confirmed: false,
+        confirmed: false,
         unreachable: false,
+        reason: 'awaiting_confirmation',
         last_error: null,
         last_error_at: null
       });
       this.patchLightCell(id, lightView[id]);
       try {
-        var r = await this.api('/api/v1/rooms/' + id + '/light/' + target, {
+        var r = await this.api('/api/v1/rooms/' + id + '/light/' + nextState.toLowerCase(), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
         });
         this.toastOk('Luz ' + nextState + (r.confirmed ? ' confirmada' : ' enviada · esperando confirmación'));
@@ -2098,11 +2166,22 @@
         + this.v2Kpi('Reserva', stayText, timeText, res.started ? '#16a34a' : '#2563eb', '📅')
         + this.v2Kpi('Dentro', peopleText, 'presencia ' + (occ.presence_state || 'UNKNOWN') + (occ.presence_stale ? ' · sin datos' : ''), occ.any_inside ? '#16a34a' : '#64748b', '👤')
         + this.v2Kpi('Puerta', door.state || 'UNKNOWN', door.stale ? 'sin datos frescos' : (door.age_seconds != null ? door.age_seconds + ' s' : '—'), door.state === 'OPEN' ? '#dc2626' : '#0ea5e9', '🚪')
-        + this.v2Kpi('Luz', light.installed ? (light.state === 'ON' ? 'Encendida' : (light.state === 'OFF' ? 'Apagada' : 'Sin datos')) : 'Sin luz', light.pending_confirmation ? 'orden ' + (light.last_command || '') + ' sin confirmar' : (light.state_at ? F.dateTime(light.state_at) : '—'), light.state === 'ON' ? '#eab308' : '#64748b', '💡')
+        + this.v2Kpi('Luz',
+          light.installed
+            ? (light.state === 'ON' ? 'Encendida' : (light.state === 'OFF' ? 'Apagada'
+              : (light.reported_state ? 'Sin confirmar' : 'Sin datos')))
+            : 'Sin luz',
+          this.lightDetailText(light),
+          light.state === 'ON' ? '#eab308' : (light.state === 'OFF' ? '#64748b' : '#f97316'),
+          '💡')
         + '</div>'
         + '<div class="row-actions" style="flex-wrap:wrap;gap:6px">'
         + (s.capabilities && s.capabilities.light
-          ? '<button class="btn btn-o btn-sm" @click="toggleRoomLight(' + id + ')" ' + (this.roomBusy(id, 'light') ? 'disabled' : '') + '>💡 ' + (light.state === 'ON' ? 'Apagar' : 'Encender') + '</button>'
+          ? '<button class="btn btn-o btn-sm" @click="applyRoomLight(' + id + ',\'ON\')" '
+            + (this.roomBusy(id, 'light') || light.state === 'ON' ? 'disabled' : '') + '>💡 Encender</button>'
+            + '<button class="btn btn-o btn-sm" @click="applyRoomLight(' + id + ',\'OFF\')" '
+            + (this.roomBusy(id, 'light') || light.state === 'OFF' ? 'disabled' : '') + '>🌙 '
+            + (light.state === 'OFF' ? 'Apagar' : 'Apagar / reintentar') + '</button>'
           : '')
         + (s.capabilities && s.capabilities.unlock
           ? '<button class="btn btn-o btn-sm" @click="openRoomLock(' + id + ')" ' + (this.roomBusy(id, 'lock') ? 'disabled' : '') + '>🔓 Abrir</button>'

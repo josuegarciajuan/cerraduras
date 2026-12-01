@@ -18793,3 +18793,50 @@ last_upload_at, last_compress_at, degraded}`.
 - **Salida de la guardia del runner**: PASS/FAIL con la lista de
   `code:id` nuevos y un aviso si crecen las claves de idempotencia; no depende
   de ids fijos.
+
+## F197 — Contrato del estado de la luz
+
+Aplica a `GET /api/v1/rooms/controls`, `GET /api/v1/rooms/{id}/status`,
+`GET /api/v1/rooms/by-code/{code}/status`, `GET /api/v1/rooms/light-states`,
+`POST /api/v1/rooms/{id}/light`, sus alias `/by-code/...` y el bloque
+`switch_state` de `/api/v1/rooms/{id}/live` y del SSE.
+
+### Bloque `light` (aditivo)
+
+```json
+{
+  "installed": true,
+  "state": "UNKNOWN",
+  "reported_state": "ON",
+  "reported_at": "2026-11-30T10:55:21.391Z",
+  "requested_state": "OFF",
+  "requested_at": "2026-12-01T06:34:03.000Z",
+  "verification_status": "UNREACHABLE",
+  "state_confirmed": false,
+  "command_confirmed": false,
+  "pending_confirmation": false,
+  "unreachable": true,
+  "reason": "no_state_confirmation",
+  "last_error": "no_state_confirmation",
+  "last_error_at": "2026-12-01T06:34:03Z",
+  "state_at": "2026-11-30T10:55:21.391Z",
+  "last_command": "OFF",
+  "commanded_at": "2026-12-01T06:34:03.000Z",
+  "confirmed": false
+}
+```
+
+- `state` es el estado actual: `ON`, `OFF` o `null` cuando no hay evidencia.
+- `reported_state`/`reported_at` son el último hecho físico y no cambian.
+- `state_at`, `last_command`, `commanded_at` y `confirmed` son alias
+  compatibles de los campos anteriores.
+- `verification_status` ∈ `CONFIRMED|REPORTED|PENDING|UNREACHABLE|CONFLICT|
+  NO_DATA|INVALID_TIMELINE`.
+
+### `POST /api/v1/rooms/{id}/light`
+
+- `200` con `confirmed=true` solo si `command_confirmed` es cierto.
+- `202` si la orden se publicó pero el estado no está confirmado; devuelve
+  `state`, `verification_status`, `pending_confirmation` y `command_id`.
+- `502` si la publicación falló o el switch está bloqueado por inalcanzable
+  (con `error.code`).

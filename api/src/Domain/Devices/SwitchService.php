@@ -61,10 +61,14 @@ final class SwitchService
         if ($gateway === null) {
             return $this->noSwitchResult();
         }
+        // F197/RF-F197.3: la marca de la orden se captura ANTES de publicar.
+        // Si se guardara después, un reporte que llegue durante la publicación
+        // parecería anterior a su propia orden y la confirmación se perdería.
+        $commandedAt = Clock::nowIsoUtcMillis();
         try {
             $result = $gateway->turnOn($roomId);
             if ($result['ok']) {
-                $this->persistLastCommand($roomId, 'ON');
+                $this->persistLastCommand($roomId, 'ON', $commandedAt);
             } else {
                 error_log(sprintf(
                     '[SwitchService][WARNING] turnOn failed room=%d provider=%s error=%s',
@@ -100,10 +104,12 @@ final class SwitchService
         if ($gateway === null) {
             return $this->noSwitchResult();
         }
+        // F197/RF-F197.3: misma marca previa a la publicación que en turnOn().
+        $commandedAt = Clock::nowIsoUtcMillis();
         try {
             $result = $gateway->turnOff($roomId);
             if ($result['ok']) {
-                $this->persistLastCommand($roomId, 'OFF');
+                $this->persistLastCommand($roomId, 'OFF', $commandedAt);
             } else {
                 error_log(sprintf(
                     '[SwitchService][WARNING] turnOff failed room=%d provider=%s error=%s',
@@ -220,7 +226,7 @@ final class SwitchService
      * Best-effort: failures are logged but never thrown — the primary
      * flow (turn on/off) must not be blocked by metadata persistence.
      */
-    private function persistLastCommand(int $roomId, string $command): void
+    private function persistLastCommand(int $roomId, string $command, ?string $commandedAt = null): void
     {
         try {
             $device = $this->getSwitchForRoom($roomId);
@@ -228,7 +234,7 @@ final class SwitchService
                 return; // No switch registered — nothing to persist
             }
 
-            $now      = Clock::nowUtc()->format('Y-m-d\TH:i:s\Z');
+            $now      = $commandedAt ?? Clock::nowIsoUtcMillis();
             $existing = is_array($device->meta) ? $device->meta : [];
             $merged   = array_merge($existing, [
                 'last_command' => $command,
@@ -295,11 +301,13 @@ final class SwitchService
         $room = $this->rooms->findByPackId($packId);
         $gateway = SwitchGatewayFactory::make($room, $this->devices, $device);
         $action = $turnOn ? 'ON' : 'OFF';
+        // F197/RF-F197.3: marca previa a la publicación (ver turnOn()).
+        $commandedAt = Clock::nowIsoUtcMillis();
 
         try {
             $result = $turnOn ? $gateway->turnOnForDevice($device) : $gateway->turnOffForDevice($device);
             if ($result['ok']) {
-                $this->persistLastCommandForDevice($device, $action);
+                $this->persistLastCommandForDevice($device, $action, $commandedAt);
             } else {
                 error_log(sprintf(
                     '[SwitchService][WARNING] %s failed pack=%d provider=%s error=%s',
@@ -319,10 +327,10 @@ final class SwitchService
     /**
      * Persist last command for a specific Device (pack-based variant).
      */
-    private function persistLastCommandForDevice(Device $device, string $command): void
+    private function persistLastCommandForDevice(Device $device, string $command, ?string $commandedAt = null): void
     {
         try {
-            $now      = Clock::nowUtc()->format('Y-m-d\TH:i:s\Z');
+            $now      = $commandedAt ?? Clock::nowIsoUtcMillis();
             $existing = is_array($device->meta) ? $device->meta : [];
             $merged   = array_merge($existing, [
                 'last_command' => $command,

@@ -3483,3 +3483,38 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `api/tests/Unit/lantern-flash-tick.test.js` (8), fase 27 de
   `api/bin/verify-f149.sh` y Playwright `room-effects.spec.js`. Sin migración,
   sin endpoints, sin Tuya y sin pollers.
+
+### F197 — Estado verídico de la luz (RF-F197.1…RF-F197.10)
+
+- **Motivo**: el panel mostraba la bombilla «encendida» con el último
+  `switch_state` histórico aunque después hubiera una orden sin confirmar.
+  HOTEL7: reporte `ON` del 30/11 y orden `OFF` del 01/12 sobre un switch
+  inalcanzable; el panel afirmaba `ON` y ocultaba que no había evidencia.
+- **Proyección única**: `App\Domain\Devices\SwitchStateTruth::project()`
+  (puro). Separa `reported_state`/`reported_at` (último hecho físico),
+  `requested_state`/`requested_at` (última orden) y `state` (estado actual).
+  `verification_status` ∈ `CONFIRMED|REPORTED|PENDING|UNREACHABLE|CONFLICT|
+  NO_DATA|INVALID_TIMELINE`. Sin evidencia `state = null`; nunca se reutiliza
+  el reporte anterior como actual.
+- **Ordenación temporal**: `SwitchService` captura `commanded_at` **antes** de
+  publicar (turnOn/turnOff y por pack), para que un reporte durante la
+  publicación no parezca anterior a su orden. Un fallo de publicación no
+  persiste nada.
+- **Reportes repetidos**: `ZigbeeSwitchStateService` sigue deduplicando el
+  valor, pero refresca `switch_state_at` cuando el reporte real es más nuevo
+  (un `ON` físico tras una orden `OFF` ya no se pierde como duplicado).
+- **Consumidores**: `RoomControlStatusService`, `MapRoomViewBuilder`,
+  `RoomLiveController`, `EventStreamController` y `RoomControlController`
+  usan la misma proyección. `POST /rooms/{id}/light` responde `200` solo con
+  `command_confirmed`, `202` si se publicó sin confirmar y `502` si falló.
+- **UI**: panel (chip, KPI y cajón) muestra «sin confirmar», el último reporte
+  con su hora, la orden y la conectividad; con estado desconocido el chip abre
+  el detalle y **no alterna a ciegas** (acciones explícitas Encender/Apagar).
+  Dashboard y Vía Valentia no iluminan una luz no verificada; el badge muestra
+  `ON?`/`OFF?` solo como reporte histórico.
+- **Compatibilidad**: `state_at`, `last_command`, `commanded_at` y
+  `confirmed` se conservan como alias; `state` pasa a ser el estado verificable.
+- **Verificación**: `php tests/Unit/SwitchStateTruthTest.php` (36),
+  `RoomControlTest`, `ZigbeeSwitchStateServiceTest` (26),
+  `room-visual.test.js` (122) y BLOCK 123 del runner (sala `TST-*`, purgada).
+  Sin migración, sin Tuya y sin pollers.

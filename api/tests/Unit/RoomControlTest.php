@@ -24,6 +24,9 @@ $status = (string) file_get_contents($root . '/api/src/Domain/Rooms/RoomControlS
 $reset = (string) file_get_contents($root . '/api/src/Domain/Rooms/RoomResetService.php');
 $unlock = (string) file_get_contents($root . '/api/src/Domain/Rooms/RoomRemoteUnlockService.php');
 $controller = (string) file_get_contents($root . '/api/src/Http/Controllers/RoomControlController.php');
+// F197: la proyección de la luz vive en una clase única; el servicio delega.
+$truth = (string) file_get_contents($root . '/api/src/Domain/Devices/SwitchStateTruth.php');
+$lightHaystack = $status . $truth;
 $panel = (string) file_get_contents($root . '/api/public/panel/assets/panel-v2.js');
 $dashboard = (string) file_get_contents($root . '/api/public/dashboard.html');
 
@@ -44,7 +47,7 @@ checkRoomControl(str_contains($routes, "'rooms:state'"), 'reset protegido por ro
 
 checkRoomControl(str_contains($status, "'guest_inside'")
     && str_contains($status, "'remaining_minutes'")
-    && str_contains($status, "'switch_state'")
+    && str_contains($lightHaystack, "'switch_state'")
     && str_contains($status, "'cooldown_active'")
     && str_contains($status, "'warehouse'"), 'estado de sala completo');
 checkRoomControl(str_contains($status, 'function controls')
@@ -94,9 +97,10 @@ checkRoomControl(str_contains($routes, "'/api/v1/rooms/light-states'")
 checkRoomControl(str_contains($controller, 'function lightStates')
     && str_contains($controller, 'lightStates()'), 'controlador expone lightStates');
 checkRoomControl(str_contains($status, 'function lightStates')
-    && str_contains($status, "'pending_confirmation'")
-    && str_contains($status, "'unreachable'")
-    && str_contains($status, 'function lightViewFromMeta'), 'servicio F148 con vista única de la luz');
+    && str_contains($lightHaystack, "'pending_confirmation'")
+    && str_contains($lightHaystack, "'unreachable'")
+    && str_contains($status, 'function lightViewFromMeta')
+    && str_contains($status, 'SwitchStateTruth::project'), 'servicio F148/F197 con vista única de la luz');
 checkRoomControl(str_contains($panel, '/api/v1/rooms/light-states')
     && str_contains($panel, 'pollLightStates')
     && str_contains($panel, 'patchLightCell')

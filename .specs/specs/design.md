@@ -29214,3 +29214,79 @@ Migración aditiva `0173_hotel_clip_remote_storage.sql`: columnas
   las estancias referenciadas por esas claves y el borrado de las claves se
   ejecuta siempre, exista o no la estancia.
 - **Sin migración, sin Tuya y sin pollers.**
+
+## Fase F197 — Proyección única del estado de la luz
+
+### Motivo
+
+`RoomControlStatusService::lightViewFromMeta()` publicaba `confirmed=true`
+siempre que existiera un `switch_state` `ON|OFF`, sin compararlo con la última
+orden. `MapRoomViewBuilder` duplicaba la misma regla. HOTEL7 mostraba la
+bombilla encendida con un reporte del 30/11 y una orden `OFF` del 01/12 sin
+confirmar sobre un dispositivo inalcanzable.
+
+### Modelo
+
+Clase pura `App\Domain\Devices\SwitchStateTruth::project(array $meta): array`.
+No consulta BD, MQTT ni red. Es la **única** autoridad del cálculo.
+
+Entradas (todas de `devices.meta_json`): `switch_state`, `switch_state_at`,
+`last_command`, `commanded_at`, `switch_unreachable`, `last_error`,
+`last_error_at`.
+
+Salida:
+
+| Campo | Contenido |
+|---|---|
+| `state` | `ON`, `OFF` o `null` (estado actual utilizable) |
+| `reported_state` | último reporte físico normalizado |
+| `reported_at` | hora del reporte |
+| `requested_state` | última orden normalizada |
+| `requested_at` | hora de la orden (capturada antes de publicar) |
+| `verification_status` | `CONFIRMED`, `REPORTED`, `PENDING`, `UNREACHABLE`, `CONFLICT`, `NO_DATA`, `INVALID_TIMELINE` |
+| `state_confirmed` | el estado mostrado está respaldado por telemetría |
+| `command_confirmed` | la última orden fue confirmada por un reporte posterior |
+| `pending_confirmation` | se espera confirmación y el dispositivo no está declarado inalcanzable |
+| `unreachable` | flag de inalcanzable vigente |
+| `reason` | código legible de la causa (`awaiting_confirmation`, `no_state_confirmation`, `order_not_applied`, …) |
+| `state_at`, `last_command`, `commanded_at`, `confirmed` | alias compatibles |
+
+### Regla
+
+1. Sin reporte → `NO_DATA`, `state=null`.
+2. Reporte sin orden → `REPORTED`, `state=reporte`.
+3. Orden sin fechas válidas → `INVALID_TIMELINE`, `state=null`.
+4. Reporte ≥ orden y coincide → `CONFIRMED`.
+5. Reporte ≥ orden y no coincide → `CONFLICT`, `state=reporte`.
+6. Reporte < orden y (`switch_unreachable` o error posterior a la orden) →
+   `UNREACHABLE`, `state=null`.
+7. Reporte < orden sin fallo declarado → `PENDING`, `state=null`.
+
+`state_confirmed` es cierto en `CONFIRMED`, `REPORTED` y `CONFLICT`.
+`command_confirmed` solo en `CONFIRMED`. `pending_confirmation` solo en
+`PENDING`. Las tres nunca se contradicen.
+
+### Captura de la hora de la orden
+
+`SwitchService::turnOn()`/`turnOff()` (y las variantes por pack) capturan
+`Clock::nowIsoUtcMillis()` **antes** de invocar al gateway y persisten ese valor
+como `commanded_at`. Así un reporte que llegue durante la publicación nunca
+queda antes de su orden. En caso de fallo de publicación no se persiste nada.
+
+### Reportes repetidos
+
+`ZigbeeSwitchStateService` sigue deduplicando el mismo valor, pero ahora
+refresca `switch_state_at` cuando el reporte real es más nuevo. Sin esto, un
+`ON` físico posterior a una orden `OFF` se perdía como duplicado y la sala
+quedaba en `PENDING` para siempre.
+
+### Consumidores
+
+`RoomControlStatusService`, `MapRoomViewBuilder`, `RoomLiveController`,
+`EventStreamController` y `RoomControlController` usan la misma proyección.
+El panel, el dashboard y Vía Valentia consumen los campos nuevos; en estado
+desconocido ofrecen acciones explícitas y no alternan a ciegas.
+
+### Sin migración
+
+Todo cabe en `devices.meta_json`. Sin Tuya y sin pollers.
