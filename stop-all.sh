@@ -141,7 +141,7 @@ done
 for unit in $(systemctl list-units --all --no-legend 'cerraduras-zigbee-spool@*.service' 2>/dev/null | awk '{print $1}'); do
   systemctl stop "$unit" 2>/dev/null || true
 done
-for _w in exit-scan overstay-scan outbox-worker anomaly-scanner zigbee-transfers; do
+for _w in exit-scan overstay-scan outbox-worker anomaly-scanner zigbee-transfers hotel-clip-uploader; do
   systemctl stop "cerraduras-worker@$_w" 2>/dev/null || true
 done
 

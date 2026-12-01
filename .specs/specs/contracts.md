@@ -18715,3 +18715,64 @@ PUT  /api/v1/rooms/{id}/slot    {"floor": 3, "slot_key": "H05"|null, "layout": "
   `video_url` y `poster_url`.
 - **Consecuencia**: sin `from`/`to` el servidor devuelve «abiertas + hoy»; el
   plano nunca depende de ese modo implícito.
+
+# Fase 192 — Contratos del almacén remoto de clips
+
+## Variables de entorno (`api/.env`)
+
+| Variable | Defecto | Significado |
+|---|---|---|
+| `HOTEL_CAMERA_STORAGE_MODE` | `local` | `local` \| `shadow` \| `remote` |
+| `HOTEL_CAMERA_STORE_HOST` | — | IP del tailnet del nodo |
+| `HOTEL_CAMERA_STORE_PORT` | `2222` | Puerto del sshd dedicado |
+| `HOTEL_CAMERA_STORE_USER` | `hotelclips` | Usuario del almacén |
+| `HOTEL_CAMERA_STORE_KEY` | `/etc/cerraduras/hotel-clip-store.key` | Clave restringida |
+| `HOTEL_CAMERA_RETENTION_DAYS` | `30` | Retención de clips del hotel |
+| `HOTEL_CAMERA_UPLOAD_MAX_QUEUE_MB` | `2048` | Tope de cola local |
+| `HOTEL_CAMERA_UPLOAD_RETRY_MAX` | `8` | Reintentos por clip |
+| `HOTEL_CAMERA_UPLOAD_GRACE_SECONDS` | `5` | Ventana de cierre del clip |
+
+## Protocolo del gate (por SSH, una operación por conexión)
+
+| Comando | Entrada | Salida |
+|---|---|---|
+| `ping` | — | `OK <version>` |
+| `df` | — | `OK <bytes_libres> <bytes_totales>` |
+| `put <cam> <fecha> <id> <sha256> [bytes]` | cuerpo por stdin | `OK <sha256> <bytes>` |
+| `stat <cam> <fecha> <id>` | — | `OK <bytes> <sha256> <ORIGINAL\|COMPRESSED>` o `OK 0 - MISSING` |
+| `read <cam> <fecha> <id> <offset> <len>` | — | bytes exactos |
+| `delete <cam> <fecha> <id>` | — | `OK deleted` \| `OK not_found` |
+
+Errores: `ERR <código>` con `bad_command`, `bad_camera`, `bad_date`, `bad_id`,
+`bad_sha`, `hash_mismatch`, `size_mismatch`, `not_found`, `outside_store`,
+`df_failed`, `unknown_op`. Un error nunca deja un fichero en `store/`.
+
+## Datos
+
+`hotel_camera_clips` añade (todas aditivas y con defecto seguro):
+`storage_state ENUM('LOCAL','UPLOADING','REMOTE','COMPRESSED','UPLOAD_FAILED')`,
+`remote_node VARCHAR(64) NULL`, `remote_path VARCHAR(255) NULL`,
+`sha256 CHAR(64) NULL`, `bytes_original BIGINT NULL`, `bytes_final BIGINT NULL`,
+`uploaded_at DATETIME(3) NULL`, `upload_attempts SMALLINT NOT NULL DEFAULT 0`,
+`last_upload_error VARCHAR(128) NULL`, `compressed_at DATETIME(3) NULL`.
+Las filas existentes quedan `LOCAL` con el resto a `NULL`.
+
+## API (sin cambios de forma; solo aditivo)
+
+`GET /api/v1/hotel-camera-clips/{id}` añade `storage`:
+`{state, node, remote, bytes_original, bytes_final, compressed}`.
+`GET /api/v1/hotel-camera-clips/{id}/video` mantiene la misma semántica de
+`Range`/`ETag`/`416`; cuando el clip es remoto y el almacén no responde,
+`503` + `Retry-After: 10` + `{error:"storage_unavailable"}`.
+
+## Salud
+
+`GET /api/v1/health/deep` → `checks.hotel_clip_storage`:
+`{mode, reachable, queued_clips, queued_bytes, failed, free_bytes, total_bytes,
+last_upload_at, last_compress_at, degraded}`.
+
+## CLI
+
+- `php bin/hotel-clip-uploader.php [--once] [--limit=N]` — worker de cola.
+- `php bin/hotel-clip-migrate.php [--apply] [--limit=N]` — sube el histórico.
+- `php bin/hotel-clip-audit.php [--json]` — huérfanos local/remoto (solo lectura).

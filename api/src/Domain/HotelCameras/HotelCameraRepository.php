@@ -379,7 +379,7 @@ final class HotelCameraRepository
     public function findClip(int $id): ?array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT cl.*, c.label AS camera_label, c.endpoint_masked
+            'SELECT cl.*, c.label AS camera_label, c.endpoint_masked, c.code AS camera_code
                FROM hotel_camera_clips cl
                JOIN hotel_cameras c ON c.id = cl.camera_id
               WHERE cl.id = :id LIMIT 1'
@@ -527,5 +527,99 @@ final class HotelCameraRepository
                 (SELECT COUNT(*) FROM hotel_camera_events WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 24 HOUR)) AS events_24h"
         )->fetch(PDO::FETCH_ASSOC) ?: [];
         return array_map(static fn($v): int => (int) $v, $row);
+    }
+
+    // ------------------------------------------------------- F193: almacén remoto
+
+    /**
+     * Resumen del almacén para `health/deep`.
+     *
+     * @return array<string,mixed>
+     */
+    public function storageSummary(): array
+    {
+        $row = $this->pdo->query(
+            "SELECT
+                (SELECT COUNT(*) FROM hotel_camera_clips
+                  WHERE storage_state = 'LOCAL' AND status = 'SAVED') AS queued_clips,
+                (SELECT COALESCE(SUM(size_bytes), 0) FROM hotel_camera_clips
+                  WHERE storage_state = 'LOCAL' AND status = 'SAVED') AS queued_bytes,
+                (SELECT COUNT(*) FROM hotel_camera_clips WHERE storage_state = 'UPLOADING') AS uploading,
+                (SELECT COUNT(*) FROM hotel_camera_clips WHERE storage_state = 'UPLOAD_FAILED') AS failed,
+                (SELECT COUNT(*) FROM hotel_camera_clips WHERE storage_state IN ('REMOTE','COMPRESSED')) AS remote,
+                (SELECT COUNT(*) FROM hotel_camera_clips WHERE storage_state = 'COMPRESSED') AS compressed,
+                (SELECT MAX(uploaded_at) FROM hotel_camera_clips) AS last_upload_at,
+                (SELECT MAX(compressed_at) FROM hotel_camera_clips) AS last_compress_at,
+                (SELECT COALESCE(SUM(bytes_original), 0) FROM hotel_camera_clips
+                  WHERE bytes_original IS NOT NULL) AS bytes_original,
+                (SELECT COALESCE(SUM(bytes_final), 0) FROM hotel_camera_clips
+                  WHERE bytes_final IS NOT NULL) AS bytes_final"
+        )->fetch(PDO::FETCH_ASSOC) ?: [];
+        return $row;
+    }
+
+    /**
+     * Clips para la retención remota: los que viven en el almacén.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function clipsForRemoteRetention(int $days, int $limit = 500): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT cl.*, c.code AS camera_code, c.label AS camera_label
+               FROM hotel_camera_clips cl
+               JOIN hotel_cameras c ON c.id = cl.camera_id
+              WHERE cl.storage_state IN ('REMOTE','COMPRESSED')
+                AND cl.status <> 'DELETED'
+                AND COALESCE(cl.requested_at, cl.started_at) < DATE_SUB(UTC_TIMESTAMP(3), INTERVAL :d DAY)
+              ORDER BY cl.id ASC
+              LIMIT :lim"
+        );
+        $stmt->bindValue(':d', max(1, $days), PDO::PARAM_INT);
+        $stmt->bindValue(':lim', max(1, min(5000, $limit)), PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /**
+     * Clips que deberían estar comprimidos y el worker de compresión ya tocó.
+     * Se usa para sincronizar metadatos (bytes_final, compressed_at).
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function clipsForStorageSync(int $limit = 200): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT cl.*, c.code AS camera_code, c.label AS camera_label
+               FROM hotel_camera_clips cl
+               JOIN hotel_cameras c ON c.id = cl.camera_id
+              WHERE cl.storage_state = 'REMOTE'
+                AND cl.status = 'SAVED'
+              ORDER BY cl.id DESC
+              LIMIT :lim"
+        );
+        $stmt->bindValue(':lim', max(1, min(2000, $limit)), PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /** Marca el clip como comprimido en el almacén (metadatos locales). */
+    public function markClipCompressed(int $clipId, int $bytesFinal): void
+    {
+        $this->pdo->prepare(
+            "UPDATE hotel_camera_clips
+                SET storage_state = 'COMPRESSED', bytes_final = :b, compressed_at = UTC_TIMESTAMP(3)
+              WHERE id = :id AND storage_state IN ('REMOTE','COMPRESSED')"
+        )->execute([':b' => max(0, $bytesFinal), ':id' => $clipId]);
+    }
+
+    /** Marca DELETED conservando auditoría (retención y borrado manual). */
+    public function markClipPurged(int $clipId): void
+    {
+        $this->pdo->prepare(
+            "UPDATE hotel_camera_clips
+                SET status = 'DELETED', file_path = NULL, poster_path = NULL, pid = NULL
+              WHERE id = :id"
+        )->execute([':id' => $clipId]);
     }
 }

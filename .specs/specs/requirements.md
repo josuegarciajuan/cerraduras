@@ -15922,3 +15922,52 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
 - **RF-770.** La demo `?demo=320` respeta el mismo periodo y los mismos filtros
   sin hacer peticiones. Sin migración, sin endpoints nuevos, sin Tuya y sin
   pollers.
+
+# Fase 193 — Clips de las cámaras del hotel en el almacén remoto `mail`
+
+**Decisión del operador (2026-12-01).** Los vídeos que genera cada entrada o
+salida de una habitación con cámara se guardan en el nodo `mail`
+(reconocimientoFacial de producción, tailnet `100.106.48.118`), comprimidos y
+durante **30 días**. Siguen reproduciéndose desde el navegador con la misma URL
+y la misma autenticación: el navegador nunca habla con `mail`.
+
+- **RF-771.** Todo clip `SAVED` del hotel se sube al nodo de almacén y se sirve
+  desde allí. El disco de cerraduras no conserva copia del MP4 una vez
+  verificada la subida.
+- **RF-772.** La subida verifica **sha256 y tamaño**; el fichero local se borra
+  solo cuando el almacén confirma que los bytes guardados coinciden. Sin
+  verificación no hay borrado.
+- **RF-773.** Un clip que el recorder puede **ampliar** (segundo evento en la
+  misma cámara) no se sube hasta que lleva una ventana de gracia cerrada
+  (`HOTEL_CAMERA_CLIP_SECONDS + 5 s` desde el último `stop_after`). Nunca se
+  sube una cola de MP4 a medio escribir.
+- **RF-774.** Los clips se recomprimen en el nodo a **H.264 `slow`, CRF 30,
+  10 fps, sin audio, `+faststart`**. Se valida con `ffprobe` (duración ±1 s y al
+  menos un frame) y solo se sustituye el original si el nuevo es más pequeño.
+  El formato resultante lo reproduce cualquier navegador: no se usa HEVC ni AV1.
+- **RF-775.** Retención de **30 días** configurable (`HOTEL_CAMERA_RETENTION_DAYS`).
+  El borrado elimina el fichero remoto y marca la fila `DELETED` conservando la
+  auditoría. Una pasada nunca borra más del 20 % del total almacenado.
+- **RF-776.** `GET /api/v1/hotel-camera-clips/{id}/video` sirve el clip desde
+  donde esté (local o remoto) con soporte completo de `Range`, `ETag` y `416`,
+  de forma transparente para `/panel`, `/viavalentia` y las ocupaciones. El
+  póster y los metadatos siguen en local.
+- **RF-777.** Tres modos operativos: `local` (comportamiento anterior),
+  `shadow` (sube y verifica, no borra ni lee de remoto) y `remote` (borra local
+  tras verificar y sirve de remoto). Rollback inmediato con una variable.
+- **RF-778.** La subida es una cola con reintentos y espera exponencial. Si el
+  nodo no responde, los clips se acumulan en local sin perderse; `health/deep`
+  publica cola pendiente, fallos y espacio libre. Se avisa si la cola supera
+  `HOTEL_CAMERA_UPLOAD_MAX_QUEUE_MB`.
+- **RF-779.** Los clips históricos en local se migran con un CLI (dry-run por
+  defecto, reanudable). Los que ya superan la retención no se suben: se purgan.
+- **RF-780.** El nodo dispone de scripts versionados, instalador idempotente y
+  una batería `selftest.sh` que verifica el gate, la subida, la compresión y la
+  retención sin depender de la red.
+- **RF-781.** Seguridad del almacén: usuario sin privilegios, clave SSH
+  dedicada con `command=` restringido, sshd propio escuchando **solo** en el
+  tailnet y en loopback (puerto 2222), sin shell ni reenvíos. No se expone
+  ningún puerto público.
+- **RF-782.** Sin Tuya, sin MQTT nuevo, sin pollers de sistema y sin cambios en
+  grabación, cerradura, QR, ocupación o luz. La única dependencia nueva es el
+  nodo de almacén.
