@@ -489,8 +489,11 @@ function startTicker() {
       const v = state.visuals[code];
       const asset = assetFor(code);
       if (!v || !asset) return;
+      // F196.1: la ráfaga de aristas se anima hasta apagarse, aunque el estado
+      // nuevo ya no pida parpadeo (`presence.edges === false`).
+      const lanternTick = asset.lantern && asset.lantern.needsTick ? asset.lantern.needsTick(now) : false;
       const needsLantern = v.light.unconfirmed || v.ring.kind === 'pending' || v.ring.kind === 'countdown'
-        || v.countdown || (v.presence && v.presence.edges) || (v.flags && v.flags.anomaly);
+        || v.countdown || (v.presence && v.presence.edges) || (v.flags && v.flags.anomaly) || lanternTick;
       const needsExtras = Boolean(v.stay) || v.qrToken || (asset.toasts && asset.toasts.hasPending && asset.toasts.hasPending());
       if (needsLantern) asset.lantern.update(v, now);
       if (v.stay && asset.hourglass) asset.hourglass.update(v, now);

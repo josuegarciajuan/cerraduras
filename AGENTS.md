@@ -3462,3 +3462,19 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `api/bin/verify-f149.sh` y Playwright `room-effects.spec.js` (el test de
   anomalía comprueba el triángulo, el orden respecto al rótulo y la ausencia de
   la baliza 3D). Sin migración, sin endpoints, sin Tuya y sin pollers.
+
+### F196.1 — La ráfaga de aristas se apaga aunque llegue un estado «sin presencia»
+
+- **El fallo**: tras una ráfaga de «sigue alguien» (`LATCHED`), si llegaba un
+  estado `NONE` dentro de la ventana de 3,5 s, las aristas rojas quedaban
+  encendidas para siempre. Lo destapó el E2E `room-effects` (F195).
+- **Causa**: el ticker de `main.js` solo animaba la sala si el estado **nuevo**
+  pedía animación (`presence.edges`, contadores, luz sin confirmar o anomalía).
+  Con `NONE` no había motivo y el bucle se paraba sin ejecutar el apagado.
+- **Arreglo**: `room-lantern.js` expone `needsTick(now)` (`now < edgesUntil`) y
+  el ticker lo suma a sus motivos. La sala se anima hasta que
+  `setPresenceEdges` oculta las aristas; después `needsTick` da `false` y el
+  bucle se detiene como antes. La ventana y el fundido no cambian.
+- **Verificación**: `api/tests/Unit/lantern-flash-tick.test.js` (8) y fase 27 de
+  `api/bin/verify-f149.sh`. Sin migración, sin endpoints, sin Tuya y sin
+  pollers.

@@ -361,6 +361,11 @@ export function createRoomLantern(room, materials) {
     group, shell, outline, fan, ring, tag,
     presenceEdges, interior,
     update, dispose,
+    /**
+     * F196.1: la ráfaga de aristas sigue viva aunque el estado ya no pida
+     * parpadeo. El ticker del plano la consulta para no dejarla encendida.
+     */
+    needsTick: (now) => (now || Date.now()) < edgesUntil,
     current: () => current,
   };
 }

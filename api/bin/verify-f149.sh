@@ -1419,8 +1419,13 @@ phase27() {
   grep_fail "ya no hay parpadeo permanente por ocupación incierta" "kind === 'UNCERTAIN'" "$VV_JS/scene/room-lantern.js"
   grep_pass "se resuelve que sigue alguien con una ráfaga" "presenceKind === 'LATCHED' && lastPresenceKind !== 'LATCHED'" "$VV_JS/scene/room-lantern.js"
 
+  # F196.1: la ráfaga se anima hasta apagarse aunque el estado nuevo sea NONE.
+  grep_pass "la linterna expone si la ráfaga sigue viva" "needsTick:" "$VV_JS/scene/room-lantern.js"
+  grep_pass "el ticker consulta la ráfaga pendiente" "asset\.lantern\.needsTick" "$VV_JS/main.js"
+
   unit_node room-visual.test.js
   unit_node room-events.test.js
+  unit_node lantern-flash-tick.test.js
 
   for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
     if grep -q 'F195' "$doc"; then
