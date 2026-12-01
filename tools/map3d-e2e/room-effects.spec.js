@@ -91,15 +91,16 @@ test('ocupación incierta antigua no parpadea (F195)', async () => {
     live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: true, presence_stale: true },
     light: { installed: true, state: 'OFF', confirmed: true },
   }));
-  await page.waitForTimeout(4200);
-  const out = await page.evaluate(() => {
+  const read = () => page.evaluate(() => {
     const vis = window.__vv.visual('201');
     let edges = false;
     window.__vv.scene.traverse((o) => { if (o.name === 'room-presence-201') edges = o.visible; });
     return { presence: vis.presence.kind, edges };
   });
-  expect(out.presence).toBe('NONE');
-  expect(out.edges).toBe(false);
+  // F196.1: la ráfaga se anima hasta apagarse. En headless la escena puede ir a
+  // ~1 fps, así que se sondea en vez de esperar un tiempo fijo.
+  await expect.poll(async () => (await read()).edges, { timeout: 20_000, intervals: [500] }).toBe(false);
+  expect((await read()).presence).toBe('NONE');
 });
 
 test('reloj de arena con el tiempo restante y etiqueta', async () => {

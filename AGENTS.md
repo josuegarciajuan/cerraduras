@@ -3475,6 +3475,9 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   el ticker lo suma a sus motivos. La sala se anima hasta que
   `setPresenceEdges` oculta las aristas; después `needsTick` da `false` y el
   bucle se detiene como antes. La ventana y el fundido no cambian.
-- **Verificación**: `api/tests/Unit/lantern-flash-tick.test.js` (8) y fase 27 de
-  `api/bin/verify-f149.sh`. Sin migración, sin endpoints, sin Tuya y sin
-  pollers.
+- **E2E**: en headless la escena puede correr a ~1 fps, así que el test de F195
+  en `room-effects.spec.js` **sondea** (`expect.poll`, 20 s) en lugar de esperar
+  4,2 s fijos; antes fallaba por tiempo, no por el apagado.
+- **Verificación**: `api/tests/Unit/lantern-flash-tick.test.js` (8), fase 27 de
+  `api/bin/verify-f149.sh` y Playwright `room-effects.spec.js`. Sin migración,
+  sin endpoints, sin Tuya y sin pollers.
