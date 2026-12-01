@@ -541,11 +541,15 @@
       badges: {
         door: live.door_stale ? 'SIN DATOS' : (live.door_state === 'OPEN' ? 'ABIERTA' : (live.door_state === 'CLOSED' ? 'CERRADA' : '—')),
         presence: live.presence_stale ? 'SIN DATOS' : (live.presence_state || '—'),
+        // F197: solo se rotula ON/OFF sin «?» con estado verificado. Si no,
+        // se muestra el último reporte físico marcado como no confirmado.
         light: !installed
           ? '—'
           : (light.confirmed === true && light.state !== null
             ? (lightOn ? 'ON' : 'OFF')
-            : ((light.last_command === 'ON' ? 'ON' : (light.state === 'ON' ? 'ON' : 'OFF')) + '?')),
+            : ((light.reported_state === 'ON' || light.reported_state === 'OFF')
+              ? (light.reported_state + '?')
+              : ((light.state === 'ON' || light.state === 'OFF') ? (light.state + '?') : '—'))),
       },
       flags: {
         // Una sala sin dispositivos no está «sin datos»: no tiene sensores.
