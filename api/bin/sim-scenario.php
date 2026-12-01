@@ -114,13 +114,28 @@ function apiRequest(
 echo "[sim-scenario] Starting simulated stay flow...\n";
 
 // --- Step 1: Find a free room ---
+// F192: este script crea una estancia real. Antes elegía la primera sala libre
+// (`ORDER BY id ASC`), que en producción es la 101: cada ejecución dejaba una
+// estancia fantasma. Ahora solo auto-elige salas sintéticas/demo y una sala
+// real exige `--allow-real` explícito.
+$allowReal = in_array('--allow-real', $argv, true);
+$isSyntheticCode = static function (string $code): bool {
+    return (bool) preg_match('/^(TST|F38|F96|F126|F127|F128|DEMO)-/', $code);
+};
+
 if ($roomId === null) {
     try {
         $pdo   = PdoFactory::make();
-        $stmt  = $pdo->query("SELECT id, code FROM rooms WHERE status = 'FREE' ORDER BY id ASC LIMIT 1");
+        $stmt  = $pdo->query(
+            "SELECT id, code FROM rooms
+              WHERE status = 'FREE'
+                AND (code LIKE 'TST-%' OR code LIKE 'F38-%' OR code LIKE 'F96-%'
+                     OR code LIKE 'F126-%' OR code LIKE 'F127-%' OR code LIKE 'DEMO-%')
+              ORDER BY id ASC LIMIT 1"
+        );
         $row   = $stmt->fetch();
         if ($row === false) {
-            echo "[sim-scenario] SKIP: No free rooms available\n";
+            echo "[sim-scenario] SKIP: no hay salas sintéticas libres (crea una TST-* o usa --room-id)\n";
             exit(0);
         }
         $roomId   = (int) $row['id'];
@@ -131,7 +146,28 @@ if ($roomId === null) {
         exit(1);
     }
 } else {
-    echo "[sim-scenario] Step 1: Using room id={$roomId} (specified)\n";
+    $roomCode = '';
+    try {
+        $pdo  = PdoFactory::make();
+        $stmt = $pdo->prepare('SELECT code FROM rooms WHERE id = :id LIMIT 1');
+        $stmt->execute([':id' => $roomId]);
+        $roomCode = (string) ($stmt->fetchColumn() ?: '');
+    } catch (\Throwable $e) {
+        echo "[sim-scenario] FAIL: DB error: " . $e->getMessage() . "\n";
+        exit(1);
+    }
+    if ($roomCode === '') {
+        echo "[sim-scenario] FAIL: la sala {$roomId} no existe\n";
+        exit(1);
+    }
+    echo "[sim-scenario] Step 1: Using room id={$roomId} code={$roomCode} (specified)\n";
+}
+
+if (!$allowReal && !$isSyntheticCode($roomCode)) {
+    echo "[sim-scenario] SKIP: la sala {$roomCode} no es sintética (TST-*/F38-*/F96-*/DEMO-*).\n";
+    echo "[sim-scenario]       Una automatización no debe crear estancias en salas reales.\n";
+    echo "[sim-scenario]       Si es intencionado: --allow-real\n";
+    exit(0);
 }
 
 // --- Step 2: Emit QR ---

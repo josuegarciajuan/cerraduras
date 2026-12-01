@@ -237,7 +237,30 @@ _cleanup_test_workers() {
     $MYSQL -sN -e "DELETE FROM workers WHERE name IN ('F38 Test Worker','F38 Updated Worker','Test Updated','QR Valid')" 2>/dev/null || true
 }
 
+_cleanup_synthetic_rooms() {
+    [ -z "$SYNTH_ROOM_ID" ] && return 0
+    [ "$SYNTH_ROOM_ID" = "0" ] && return 0
+    purge_synthetic_room "$SYNTH_ROOM_ID" "${SYNTH_PACK_ID:-0}" >/dev/null 2>&1 || true
+    if [ -n "$SYNTH_ROOM2_ID" ] && [ "$SYNTH_ROOM2_ID" != "0" ]; then
+        purge_synthetic_room "$SYNTH_ROOM2_ID" 0 >/dev/null 2>&1 || true
+    fi
+    return 0
+}
+
+_cleanup_e2e_stay() {
+    # F192: la E2E F54 crea una estancia en el banco PROTO2; se retira al
+    # terminar (con sus QR y deudas) en lugar de dejarla en el histórico.
+    [ -z "${E2E_STAY_ID:-}" ] && return 0
+    db_exec "SELECT 1" >/dev/null 2>&1 || return 0
+    $MYSQL -sN -e "DELETE FROM debts WHERE stay_id=$E2E_STAY_ID" 2>/dev/null || true
+    $MYSQL -sN -e "DELETE FROM qr_credentials WHERE stay_id=$E2E_STAY_ID" 2>/dev/null || true
+    $MYSQL -sN -e "DELETE FROM stays WHERE id=$E2E_STAY_ID" 2>/dev/null || true
+    return 0
+}
+
 _cleanup_all() {
+    _cleanup_e2e_stay
+    _cleanup_synthetic_rooms
     _cleanup_factory_test
     _cleanup_test_workers
     _restore_radar_profile
@@ -318,29 +341,33 @@ App\Support\Config::load(__DIR__ . "/.env");
 $pdo = App\Infrastructure\Db\PdoFactory::make();
 $rid = (int) $argv[1];
 $pid = (int) $argv[2];
-$pdo->beginTransaction();
-$pdo->exec("DELETE FROM hotel_camera_event_targets WHERE event_id IN (SELECT id FROM hotel_camera_events WHERE room_id=$rid)");
-$pdo->exec("DELETE FROM hotel_camera_events WHERE room_id=$rid");
-$pdo->exec("DELETE FROM room_occupation_events WHERE occupation_id IN (SELECT id FROM room_occupations WHERE room_id=$rid)");
-$pdo->exec("DELETE FROM room_occupation_participants WHERE occupation_id IN (SELECT id FROM room_occupations WHERE room_id=$rid)");
+$exec = static function (string $sql) use ($pdo): void {
+    try { $pdo->exec($sql); } catch (\Throwable $e) { /* best-effort */ }
+};
+// F192: orden FK-safe. qr_credentials y debts referencian stays con RESTRICT.
+$exec("DELETE FROM hotel_camera_event_targets WHERE event_id IN (SELECT id FROM hotel_camera_events WHERE room_id=$rid)");
+$exec("DELETE FROM hotel_camera_events WHERE room_id=$rid");
+$exec("DELETE FROM room_occupation_events WHERE occupation_id IN (SELECT id FROM room_occupations WHERE room_id=$rid)");
+$exec("DELETE FROM room_occupation_participants WHERE occupation_id IN (SELECT id FROM room_occupations WHERE room_id=$rid)");
+$exec("DELETE FROM qr_credentials WHERE room_id=$rid");
+$exec("DELETE FROM debts WHERE room_id=$rid");
 foreach ([
     "room_occupations", "worker_sessions", "access_events", "key_access_events",
-    "presence_events", "iot_sessions", "stays", "qr_credentials", "anomalies",
-    "debts", "camera_recordings", "warehouse_visits", "warehouse_state",
+    "presence_events", "iot_sessions", "stays", "anomalies",
+    "camera_recordings", "warehouse_visits", "warehouse_state",
     "timbre_movements", "timbre_state", "room_sensor_state", "hotel_camera_rooms",
 ] as $t) {
-    $pdo->exec("DELETE FROM $t WHERE room_id=$rid");
+    $exec("DELETE FROM $t WHERE room_id=$rid");
 }
 if ($pid > 0) {
-    $pdo->exec("DELETE FROM devices WHERE pack_id=$pid");
+    $exec("DELETE FROM devices WHERE pack_id=$pid");
 }
-$pdo->exec("DELETE FROM rooms WHERE id=$rid");
+$exec("DELETE FROM rooms WHERE id=$rid");
 if ($pid > 0) {
-    $pdo->exec("DELETE FROM device_packs WHERE id=$pid");
+    $exec("DELETE FROM device_packs WHERE id=$pid");
 }
-$pdo->commit();
-$left = $pdo->query("SELECT (SELECT COUNT(*) FROM rooms WHERE id=$rid) + (SELECT COUNT(*) FROM room_occupations WHERE room_id=$rid) + (SELECT COUNT(*) FROM hotel_camera_events WHERE room_id=$rid)")->fetchColumn();
-echo (int) $left;
+$left = (int) $pdo->query("SELECT (SELECT COUNT(*) FROM rooms WHERE id=$rid) + (SELECT COUNT(*) FROM room_occupations WHERE room_id=$rid) + (SELECT COUNT(*) FROM hotel_camera_events WHERE room_id=$rid)")->fetchColumn();
+echo $left;
 ' "$rid" "$pid" )
 }
 
@@ -463,6 +490,69 @@ _save_room1_state
 _save_radar_profile
 
 # =============================================================================
+# Sala sintética de la regresión (F192)
+# =============================================================================
+# Hasta F191, los bloques 8, 9, 17, 19, 20, 21, 22, F41 y F42 emitían QR y
+# creaban estancias con `room_id=1` (101) y `room_id=2` (102): cada regresión
+# dejaba estancias y QR falsos en habitaciones reales. Ahora se crea un pack,
+# dos salas y un RPI propios por ejecución y se purgan al terminar.
+# El criterio de purga histórica vive en bin/purge-test-stays.php (F192).
+SYNTH_TS="$(date +%s)-$$"
+SYNTH_ROOM_ID=""
+SYNTH_ROOM_CODE="TST-QR1-$SYNTH_TS"
+SYNTH_ROOM2_ID=""
+SYNTH_ROOM2_CODE="TST-QR2-$SYNTH_TS"
+SYNTH_PACK_ID=""
+REAL_ROOMS_STAY_BASELINE=""
+
+synthetic_room_create() {
+    db_exec "SELECT 1" >/dev/null 2>&1 || return 1
+    local pack_code="TST-PACK-$SYNTH_TS"
+    $MYSQL -sN -e "INSERT INTO device_packs (code, name) VALUES ('$pack_code','Pack sintético F192')" >/dev/null 2>&1 || true
+    SYNTH_PACK_ID=$($MYSQL -sN -e "SELECT id FROM device_packs WHERE code='$pack_code' LIMIT 1" 2>/dev/null)
+    [ -z "$SYNTH_PACK_ID" ] && return 1
+
+    $MYSQL -sN -e "INSERT INTO rooms (code, room_type_id, status, pack_id) VALUES ('$SYNTH_ROOM_CODE', $ROOM_TYPE_PRIMARY, 'FREE', $SYNTH_PACK_ID)" >/dev/null 2>&1 || true
+    SYNTH_ROOM_ID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$SYNTH_ROOM_CODE' LIMIT 1" 2>/dev/null)
+    $MYSQL -sN -e "INSERT INTO rooms (code, room_type_id, status, pack_id) VALUES ('$SYNTH_ROOM2_CODE', $ROOM_TYPE_PRIMARY, 'FREE', NULL)" >/dev/null 2>&1 || true
+    SYNTH_ROOM2_ID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code='$SYNTH_ROOM2_CODE' LIMIT 1" 2>/dev/null)
+
+    # /qr/validate exige que el device pertenezca al pack de la sala del token.
+    $MYSQL -sN -e "INSERT INTO devices (pack_id, kind, external_id, label, transport) VALUES ($SYNTH_PACK_ID,'RPI','TST-RPI-$SYNTH_TS','RPI sintético F192','LOCAL')" >/dev/null 2>&1 || true
+
+    [ -n "$SYNTH_ROOM_ID" ] && [ -n "$SYNTH_ROOM2_ID" ] && return 0
+    return 1
+}
+
+# F192: guardia contra contaminar habitaciones reales con estancias de prueba.
+_assert_no_real_room_stays() {
+    db_exec "SELECT 1" >/dev/null 2>&1 || return 0
+    [ -z "$REAL_ROOMS_STAY_BASELINE" ] && return 0
+    local now_count delta
+    now_count=$($MYSQL -sN -e "SELECT COUNT(*) FROM stays s JOIN rooms r ON r.id=s.room_id WHERE r.code IN ('101','102')" 2>/dev/null || echo "")
+    [ -z "$now_count" ] && return 0
+    delta=$((now_count - REAL_ROOMS_STAY_BASELINE))
+    if [ "$delta" -gt 0 ]; then
+        fail "F192: las pruebas no crean estancias en 101/102" \
+            "nuevas=$delta (antes=$REAL_ROOMS_STAY_BASELINE ahora=$now_count)"
+    else
+        pass "F192: ninguna prueba creó estancias en 101/102"
+    fi
+}
+
+REAL_ROOMS_STAY_BASELINE=$($MYSQL -sN -e "SELECT COUNT(*) FROM stays s JOIN rooms r ON r.id=s.room_id WHERE r.code IN ('101','102')" 2>/dev/null || echo "")
+if synthetic_room_create; then
+    echo "[TEST-RUNNER] Sala sintética F192: room=$SYNTH_ROOM_ID/$SYNTH_ROOM2_ID pack=$SYNTH_PACK_ID"
+else
+    # Sin sala sintética los bloques de estancia fallarán con 404/0 en vez de
+    # escribir en producción. Nunca se cae de vuelta a las salas reales.
+    SYNTH_ROOM_ID=0
+    SYNTH_ROOM2_ID=0
+    SYNTH_PACK_ID=0
+    fail "F192: sala sintética" "no se pudo crear; los bloques de estancia fallarán sin tocar salas reales"
+fi
+
+# =============================================================================
 # BLOCK 2 — Base de datos: conexión + migraciones
 # Trazabilidad: TSK-004, TSK-006, TSK-020 a TSK-033
 # =============================================================================
@@ -581,7 +671,7 @@ else
         -H "X-API-Key: $VB6_KEY" \
         -H "Content-Type: application/json" \
         -H "Idempotency-Key: $IDEM_QR_1" \
-        -d '{"room_id": 2, "duracion_minutos": 60}' \
+        -d "{\"room_id\": $SYNTH_ROOM_ID, \"duracion_minutos\": 60}" \
         "${API_BASE}/api/v1/qr" 2>/dev/null || echo "000")
     body_qr=$(cat "$TMP_BODY" 2>/dev/null || echo "")
 
@@ -593,14 +683,14 @@ else
             "POST /qr — idempotente (mismo Idempotency-Key → 201)" \
             --key VB6-MAIN \
             --idem "$IDEM_QR_1" \
-            --body '{"room_id": 2, "duracion_minutos": 60}'
+            --body "{\"room_id\": $SYNTH_ROOM_ID, \"duracion_minutos\": 60}"
 
         # Room ocupada con clave diferente → 409
         http_test POST /api/v1/qr 409 \
             "POST /qr — room ocupada → 409" \
             --key VB6-MAIN \
             --idem "test-qr-busy-$(date +%s)" \
-            --body '{"room_id": 2, "duracion_minutos": 60}'
+            --body "{\"room_id\": $SYNTH_ROOM_ID, \"duracion_minutos\": 60}"
 
     elif [ "$http_code_qr" = "409" ]; then
         skip "POST /qr — emisión exitosa (VB6-MAIN, room 2, 60 min)" \
@@ -623,13 +713,13 @@ http_test POST /api/v1/qr 422 \
     "POST /qr — duracion=10 (demasiado corta) → 422" \
     --key VB6-MAIN \
     --idem "test-qr-short-$(date +%s)" \
-    --body '{"room_id": 2, "duracion_minutos": 10}'
+    --body "{\"room_id\": $SYNTH_ROOM_ID, \"duracion_minutos\": 10}"
 
 http_test POST /api/v1/qr 422 \
     "POST /qr — duracion=800 (demasiado larga) → 422" \
     --key VB6-MAIN \
     --idem "test-qr-long-$(date +%s)" \
-    --body '{"room_id": 2, "duracion_minutos": 800}'
+    --body "{\"room_id\": $SYNTH_ROOM_ID, \"duracion_minutos\": 800}"
 
 http_test POST /api/v1/qr 404 \
     "POST /qr — room_id=9999 (no existe) → 404" \
@@ -659,7 +749,7 @@ else
     # Asegurar que room 1 está libre antes de emitir QR
     echo ""
     echo "  --- Liberando room 1 para tests de QR validate ---"
-    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
 
     # Intentar emitir QR para room 1
     IDEM_VALIDATE_QR="test-validate-r1-$(date +%s)"
@@ -668,7 +758,7 @@ else
         -H "X-API-Key: $VB6_KEY" \
         -H "Content-Type: application/json" \
         -H "Idempotency-Key: $IDEM_VALIDATE_QR" \
-        -d '{"room_id": 1, "duracion_minutos": 60}' \
+        -d "{\"room_id\": $SYNTH_ROOM_ID, \"duracion_minutos\": 60}" \
         "${API_BASE}/api/v1/qr" 2>/dev/null || echo "000")
     body_v=$(cat "$TMP_BODY" 2>/dev/null || echo "")
 
@@ -680,9 +770,9 @@ else
 
         if [ -n "$QR_TEXT" ]; then
             # Ensure pack assigned (pack-based resolution after refactor)
-            "$MYSQL_BIN" -u"$DB_USER" -p"$DB_PASS" -h"$DB_HOST" -P"$DB_PORT" "$DB_NAME" -e "UPDATE rooms SET pack_id=5 WHERE id=1" 2>/dev/null || true
+            "$MYSQL_BIN" -u"$DB_USER" -p"$DB_PASS" -h"$DB_HOST" -P"$DB_PORT" "$DB_NAME" -e "UPDATE rooms SET pack_id=$SYNTH_PACK_ID WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
             # Obtener el external_id real del dispositivo RPI para room 1
-            RPI_DEVICE_ID=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id WHERE r.id=1 AND d.kind='RPI' LIMIT 1" 2>/dev/null || echo "unknown")
+            RPI_DEVICE_ID=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id WHERE r.id=$SYNTH_ROOM_ID AND d.kind='RPI' LIMIT 1" 2>/dev/null || echo "unknown")
             if [ "$RPI_DEVICE_ID" = "unknown" ] || [ -z "$RPI_DEVICE_ID" ]; then
                 skip "POST /qr/validate QR válido" "RPI device not found for room 1 pack → run seeds or assign pack"
                 skip "POST /qr/validate re-entry" "Depende del test anterior"
@@ -724,13 +814,13 @@ else
     IDEM_OPEN="test-lock-open-$(date +%s)"
     IDEM_LOCK="test-lock-lock-$(date +%s)"
 
-    http_test POST /api/v1/locks/1/open 200 \
+    http_test POST /api/v1/locks/$SYNTH_ROOM_ID/open 200 \
         "POST /locks/1/open (ADMIN-CLI) → 200" \
         --key ADMIN-CLI \
         --idem "$IDEM_OPEN" \
         --body '{"reason": "manual_override"}'
 
-    http_test POST /api/v1/locks/1/lock 200 \
+    http_test POST /api/v1/locks/$SYNTH_ROOM_ID/lock 200 \
         "POST /locks/1/lock (ADMIN-CLI) → 200" \
         --key ADMIN-CLI \
         --idem "$IDEM_LOCK" \
@@ -743,7 +833,7 @@ else
         --body '{"reason": "test"}'
 
     # Sin scope locks:open → 403
-    http_test POST /api/v1/locks/1/open 403 \
+    http_test POST /api/v1/locks/$SYNTH_ROOM_ID/open 403 \
         "POST /locks/1/open con RPI-DEV (sin scope) → 403" \
         --key RPI-DEV \
         --idem "test-lock-scope-$(date +%s)" \
@@ -1332,7 +1422,8 @@ else
     # ---- sim-scenario.php ----
     # Run the complete scenario script — pass with exit 0
     if db_exec "SELECT 1" > /dev/null 2>&1; then
-        scenario_out=$(cd "$PROJECT_DIR" && php bin/sim-scenario.php 2>&1)
+        # F192: sala sintética propia; el script dejaría de crear estancias reales.
+        scenario_out=$(cd "$PROJECT_DIR" && php bin/sim-scenario.php --room-id="$SYNTH_ROOM_ID" 2>&1)
         scenario_exit=$?
         if [ $scenario_exit -eq 0 ]; then
             pass "bin/sim-scenario.php — flujo completo (exit 0)"
@@ -1354,12 +1445,12 @@ fi  # SIM_KEY
 # Trazabilidad: TSK-235, F20, F21
 # ===================================================
 block "BLOCK 17 — F20/F21: Integración real + Dashboard"
-$MYSQL -sN -e "UPDATE rooms SET pack_id=5 WHERE id=1" 2>/dev/null || true
+$MYSQL -sN -e "UPDATE rooms SET pack_id=$SYNTH_PACK_ID WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
 
     # Asegurar que room 1 está libre antes de los tests (puede estar ocupado por tests anteriores)
-    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
     # Ensure pack assigned (pack-based resolution after refactor)
-    $MYSQL -sN -e "UPDATE rooms SET pack_id=5 WHERE id=1" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET pack_id=$SYNTH_PACK_ID WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
 
 # F122: the Tuya webhook route was removed.
 http_test POST /api/v1/tuya/webhook 404 \
@@ -1369,7 +1460,7 @@ http_test POST /api/v1/tuya/webhook 404 \
     http_test GET /dashboard 200 \
         "GET /dashboard (public, no auth) → 200"
 
-    http_test GET '/api/v1/rooms/1/live' 200 \
+    http_test GET "/api/v1/rooms/$SYNTH_ROOM_ID/live" 200 \
         "GET /rooms/1/live (public, no auth) → 200"
 
 # F20: Lock provider=LOCAL (no physical action, always OK)
@@ -1378,24 +1469,24 @@ echo "  --- F20: Lock provider=LOCAL verification ---"
 # Emitir QR y validar con RPI-DEV (debe existir el device registrado)
 # Nota: este test requiere que el ESP32 esté registrado en devices para room 1.
 # Si no está (chip-id aún no registrado), lo saltamos.
-    RPI_PRESENT=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id WHERE r.id=1 AND d.kind='RPI' LIMIT 1" 2>/dev/null || echo "")
+    RPI_PRESENT=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id WHERE r.id=$SYNTH_ROOM_ID AND d.kind='RPI' LIMIT 1" 2>/dev/null || echo "")
     if [ -n "$RPI_PRESENT" ]; then
         if db_exec "SELECT 1" > /dev/null 2>&1; then
             # Cerrar cualquier stay activa en room 1 para poder emitir QR
-            $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1 AND status IN ('OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
-            $MYSQL -sN -e "UPDATE stays SET status='CLOSED' WHERE room_id=1 AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+            $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID AND status IN ('OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+            $MYSQL -sN -e "UPDATE stays SET status='CLOSED' WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
 
             # Issue a QR for room 1
             QR_RESP=$(curl -s -X POST http://127.0.0.1:8080/api/v1/qr \
                 -H "Content-Type: application/json" \
                 -H "X-API-Key: $VB6_KEY" \
                 -H "Idempotency-Key: tsk235-$(date +%s)" \
-                -d "{\"room_id\":1,\"duracion_minutos\":60}")
+                -d "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}")
             QR_TEXT=$(echo "$QR_RESP" | php -r 'echo json_decode(file_get_contents("php://stdin"),true)["qr_text"]??"";')
 
             if [ -n "$QR_TEXT" ] && [ "$QR_TEXT" != "" ]; then
                 # Obtener el external_id real del dispositivo RPI para room 1
-            RPI_DEV_ID=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id WHERE r.id=1 AND d.kind='RPI' LIMIT 1" 2>/dev/null || echo "unknown")
+            RPI_DEV_ID=$($MYSQL -sN -e "SELECT d.external_id FROM devices d JOIN rooms r ON r.pack_id = d.pack_id WHERE r.id=$SYNTH_ROOM_ID AND d.kind='RPI' LIMIT 1" 2>/dev/null || echo "unknown")
                 # Validate QR with RPI-DEV key — provider should record as LOCAL
                 http_test POST /api/v1/qr/validate 200 \
                     "POST /qr/validate (RPI-DEV, provider=LOCAL) → 200" \
@@ -1443,13 +1534,14 @@ fi
 # Trazabilidad: RF-18, TSK-ID7
 # ===================================================
 block "BLOCK 17 — F26: Identify Button"
-$MYSQL -sN -e "UPDATE rooms SET pack_id=5 WHERE id=1" 2>/dev/null || true
+# F192: el botón "Mírame" se prueba en la sala sintética, no en la 101.
+$MYSQL -sN -e "UPDATE rooms SET pack_id=$SYNTH_PACK_ID WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
     RPI_KEY=$(get_key RPI-DEV)
     ADMIN_KEY=$(get_key ADMIN-CLI)
 
     if [ -n "$RPI_KEY" ] && [ -n "$ADMIN_KEY" ]; then
         # Obtener el ID del device RPI de room 1
-        ROOM1_DEVICES=$(curl -s "$API_BASE/api/v1/rooms/1" -H "X-API-Key: $ADMIN_KEY")
+        ROOM1_DEVICES=$(curl -s "$API_BASE/api/v1/rooms/$SYNTH_ROOM_ID" -H "X-API-Key: $ADMIN_KEY")
         DEVICE_ID=$(echo "$ROOM1_DEVICES" | php -r '
             $r = json_decode(file_get_contents("php://stdin"), true);
             foreach (($r["devices"] ?? []) as $d) {
@@ -1516,17 +1608,17 @@ block "BLOCK 19 — F27: QR de pruebas panel"
         # ── Test 0: Hard reset room 1 first (cleanup from previous blocks) ──
         http_test POST /dashboard-api/rooms/reset 200 \
             "POST /rooms/reset → 200 (pre-cleanup)" \
-            --body "{\"room_id\":1}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID}"
 
         # ── Test 1: Crear QR de pruebas ──
         http_test POST /dashboard-api/qr-test/create 201 \
             "POST /qr-test/create → 201 (QR creado)" \
-            --body "{\"room_id\":1,\"duracion_minutos\":60}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}"
 
         # ── Test 2: Crear QR cuando ya hay estancia activa → 409 ──
         http_test POST /dashboard-api/qr-test/create 409 \
             "POST /qr-test/create duplicate → 409 room_busy" \
-            --body "{\"room_id\":1,\"duracion_minutos\":60}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}"
 
         # ── Test 3: Crear QR para room inexistente → 404 ──
         http_test POST /dashboard-api/qr-test/create 404 \
@@ -1536,22 +1628,22 @@ block "BLOCK 19 — F27: QR de pruebas panel"
         # ── Test 4: Crear QR con duración inválida → 422 ──
         http_test POST /dashboard-api/qr-test/create 422 \
             "POST /qr-test/create dur=15 → 422 duration_out_of_range" \
-            --body "{\"room_id\":1,\"duracion_minutos\":15}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":15}"
 
         # ── Test 5: Reset Method A (resetear + crear nuevo QR) ──
         http_test POST /dashboard-api/qr-test/reset 201 \
             "POST /qr-test/reset → 201 (reset + nuevo QR)" \
-            --body "{\"room_id\":1,\"duracion_minutos\":30}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":30}"
 
         # ── Test 6: Reset Method B (hard reset, sin crear QR) ──
         http_test POST /dashboard-api/rooms/reset 200 \
             "POST /rooms/reset → 200 (hard reset, no new QR)" \
-            --body "{\"room_id\":1}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID}"
 
         # ── Test 7: Crear QR después de hard reset → 201 ──
         http_test POST /dashboard-api/qr-test/create 201 \
             "POST /qr-test/create after hard reset → 201" \
-            --body "{\"room_id\":1,\"duracion_minutos\":60}"
+            --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}"
 
         # ── Test 8: rooms/reset para room inexistente → 404 ──
         http_test POST /dashboard-api/rooms/reset 404 \
@@ -1569,8 +1661,8 @@ block "BLOCK 19 — F27: QR de pruebas panel"
         # mostraría ANTI_REENTRADA (monigote dentro).
         http_test POST /dashboard-api/rooms/reset 200 \
             "F59 pre: rooms/reset → 200" \
-            --body "{\"room_id\":1}"
-        $MYSQL -sN -e "UPDATE rooms SET cooldown_until = UTC_TIMESTAMP(3) + INTERVAL 20 SECOND WHERE id=1" 2>/dev/null || true
+            --body "{\"room_id\":$SYNTH_ROOM_ID}"
+        $MYSQL -sN -e "UPDATE rooms SET cooldown_until = UTC_TIMESTAMP(3) + INTERVAL 20 SECOND WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
         $MYSQL -sN -e "INSERT INTO iot_sessions
                 (room_id, door_state, presence_state, last_open_at, last_close_at, last_absent_since,
                  last_door_event_at, last_presence_event_at, last_door_value, last_presence_value, updated_at)
@@ -1583,12 +1675,12 @@ block "BLOCK 19 — F27: QR de pruebas panel"
                      last_presence_value='ABSENT', updated_at=UTC_TIMESTAMP(3)" 2>/dev/null || true
         http_test POST /dashboard-api/qr-test/create 201 \
             "F59: qr-test/create con ciclo sucio → 201" \
-            --body "{\"room_id\":1,\"duracion_minutos\":60}"
-        F59_TEST_COOLDOWN=$($MYSQL -sN -e "SELECT IF(cooldown_until IS NULL,'NULL','SET') FROM rooms WHERE id=1" 2>/dev/null || echo "ERR")
+            --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}"
+        F59_TEST_COOLDOWN=$($MYSQL -sN -e "SELECT IF(cooldown_until IS NULL,'NULL','SET') FROM rooms WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || echo "ERR")
         F59_TEST_IOT=$($MYSQL -sN -e "SELECT CONCAT(IFNULL(door_state,'?'),'|',IFNULL(presence_state,'?'),'|',
                 IF(COALESCE(last_open_at,last_close_at,last_absent_since,last_door_event_at,
                             last_presence_event_at,last_door_value,last_presence_value) IS NULL,'CLEAN','DIRTY'))
-             FROM iot_sessions WHERE room_id=1" 2>/dev/null || echo "ERR")
+             FROM iot_sessions WHERE room_id=$SYNTH_ROOM_ID" 2>/dev/null || echo "ERR")
         if [ "$F59_TEST_COOLDOWN" = "NULL" ] && [ "$F59_TEST_IOT" = "UNKNOWN|UNKNOWN|CLEAN" ]; then
             pass "F59: crear QR limpia cooldown + estado IoT del ciclo anterior"
         else
@@ -1602,8 +1694,8 @@ block "BLOCK 19 — F27: QR de pruebas panel"
         else
             http_test POST /dashboard-api/rooms/reset 200 \
                 "F59 pre real: rooms/reset → 200" \
-                --body "{\"room_id\":1}"
-            $MYSQL -sN -e "UPDATE rooms SET cooldown_until = UTC_TIMESTAMP(3) + INTERVAL 20 SECOND WHERE id=1" 2>/dev/null || true
+                --body "{\"room_id\":$SYNTH_ROOM_ID}"
+            $MYSQL -sN -e "UPDATE rooms SET cooldown_until = UTC_TIMESTAMP(3) + INTERVAL 20 SECOND WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
             $MYSQL -sN -e "INSERT INTO iot_sessions
                     (room_id, door_state, presence_state, last_open_at, last_close_at, last_absent_since,
                      last_door_event_at, last_presence_event_at, last_door_value, last_presence_value, updated_at)
@@ -1618,12 +1710,12 @@ block "BLOCK 19 — F27: QR de pruebas panel"
                 "F59: POST /qr (emisión real) con ciclo sucio → 201" \
                 --key VB6-MAIN \
                 --idem "f59-real-$(date +%s)" \
-                --body '{"room_id":1,"duracion_minutos":60}'
-            F59_REAL_COOLDOWN=$($MYSQL -sN -e "SELECT IF(cooldown_until IS NULL,'NULL','SET') FROM rooms WHERE id=1" 2>/dev/null || echo "ERR")
+                --body "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}"
+            F59_REAL_COOLDOWN=$($MYSQL -sN -e "SELECT IF(cooldown_until IS NULL,'NULL','SET') FROM rooms WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || echo "ERR")
             F59_REAL_IOT=$($MYSQL -sN -e "SELECT CONCAT(IFNULL(door_state,'?'),'|',IFNULL(presence_state,'?'),'|',
                     IF(COALESCE(last_open_at,last_close_at,last_absent_since,last_door_event_at,
                                 last_presence_event_at,last_door_value,last_presence_value) IS NULL,'CLEAN','DIRTY'))
-                 FROM iot_sessions WHERE room_id=1" 2>/dev/null || echo "ERR")
+                 FROM iot_sessions WHERE room_id=$SYNTH_ROOM_ID" 2>/dev/null || echo "ERR")
             if [ "$F59_REAL_COOLDOWN" = "NULL" ] && [ "$F59_REAL_IOT" = "UNKNOWN|UNKNOWN|CLEAN" ]; then
                 pass "F59: emisión real limpia cooldown + estado IoT del ciclo anterior"
             else
@@ -1632,7 +1724,7 @@ block "BLOCK 19 — F27: QR de pruebas panel"
             # Limpieza para no dejar estancia activa a bloques posteriores.
             http_test POST /dashboard-api/rooms/reset 200 \
                 "F59 post: rooms/reset → 200" \
-                --body "{\"room_id\":1}"
+                --body "{\"room_id\":$SYNTH_ROOM_ID}"
         fi
     fi
 
@@ -1643,15 +1735,15 @@ block "BLOCK 19 — F27: QR de pruebas panel"
 block "BLOCK 20 — F21: QR polling (qr_text)"
 
     # Step 1: Reset room 1 to FREE
-    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1" 2>/dev/null || true
-    $MYSQL -sN -e "UPDATE stays SET status='CLOSED' WHERE room_id=1 AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE stays SET status='CLOSED' WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
 
     # Step 2: Create a QR via API — UNA sola petición. Un segundo POST haría
     # falta contra room_busy (409) por la estancia recién creada y forzaba un
     # SKIP artificial. Capturamos cuerpo + código en la misma llamada.
     QR_CREATE_RAW=$(curl -s -w '\n%{http_code}' -X POST http://127.0.0.1:8080/dashboard-api/qr-test/create \
         -H "Content-Type: application/json" \
-        -d '{"room_id":1,"duracion_minutos":60}')
+        -d "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}")
     QR_CREATE_CODE=$(echo "$QR_CREATE_RAW" | tail -1)
     QR_CREATE_RESP=$(echo "$QR_CREATE_RAW" | sed '$d')
 
@@ -1660,12 +1752,12 @@ block "BLOCK 20 — F21: QR polling (qr_text)"
 
         # Step 3: el contrato vigente del poll es GET /rooms/{id}/live → qr_status
         # (la antigua ruta /dashboard-api/qr-status ya no existe: 404).
-        http_test GET '/api/v1/rooms/1/live' 200 \
+        http_test GET "/api/v1/rooms/$SYNTH_ROOM_ID/live" 200 \
             "GET /rooms/1/live (poll, qr_status incluido) → 200" \
             --key ADMIN-CLI
 
         # Step 4: qr_text determinista + campos aditivos Fase 51 en qr_status
-        QR_STATUS_RESP=$(curl -s -H "X-API-Key: $(get_key ADMIN-CLI)" 'http://127.0.0.1:8080/api/v1/rooms/1/live')
+        QR_STATUS_RESP=$(curl -s -H "X-API-Key: $(get_key ADMIN-CLI)" "http://127.0.0.1:8080/api/v1/rooms/$SYNTH_ROOM_ID/live")
         QR_TEXT_POLLED=$(echo "$QR_STATUS_RESP" | python3 -c "import sys,json; print((json.load(sys.stdin).get('qr_status') or {}).get('qr_text',''))" 2>/dev/null || echo "")
 
         if [ -n "$QR_TEXT_POLLED" ] && [ "$QR_TEXT_CREATED" = "$QR_TEXT_POLLED" ]; then
@@ -1696,8 +1788,8 @@ print('1' if all(k in qs for k in need) else '0 '+str([k for k in need if k not 
 
     # Cleanup: cerrar la estancia creada (si no, queda RESERVED y rompe bloques
     # posteriores) y liberar la sala.
-    $MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=1 AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
-    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
 
 # ===================================================
 # BLOCK 21 — F27: Reset de estado al quitar pack (RF-21)
@@ -1720,11 +1812,11 @@ block "BLOCK 21 — F27: Pack removal → room reset"
     }
 
     # --- Ensure we have a pack for testing ---
-    PACK_ID=$($MYSQL -sN -e "SELECT id FROM device_packs LIMIT 1" 2>/dev/null || echo "0")
+    PACK_ID=$SYNTH_PACK_ID
     if [ "$PACK_ID" = "0" ] || [ -z "$PACK_ID" ]; then
         skip "BLOCK 21 — no device_pack found in DB" "Create a pack first"
     else
-        TEST_ROOM=1
+        TEST_ROOM=$SYNTH_ROOM_ID
 
         # ═══════════════════════════════════════════════════════════════
         # Path 1: apply-pack/0 → RESERVED room goes to FREE
@@ -1836,7 +1928,7 @@ block "BLOCK 21 — F27: Pack removal → room reset"
 
         # Need 2 rooms: one target, one "old" that holds the pack
         # Use room 1 as target, room 2 as old holder
-        OLD_ROOM=2
+        OLD_ROOM=$SYNTH_ROOM2_ID
         $MYSQL -sN -e "UPDATE rooms SET status='FREE', pack_id=NULL, cooldown_until=NULL WHERE id IN ($TEST_ROOM, $OLD_ROOM)" 2>/dev/null || true
 
         # Create a unique pack for this test
@@ -1890,7 +1982,7 @@ block "BLOCK 22 — F31: Salida verificada"
         EXIT_SCAN_PID=$!
         echo "  exit-scan PID: $EXIT_SCAN_PID"
 
-        TEST_ROOM=1
+        TEST_ROOM=$SYNTH_ROOM_ID
 
         # Save original presence_check_seconds before clobbering with test value
         ORIG_PCS=$($MYSQL -sN -e "SELECT COALESCE(presence_check_seconds, 'NULL') FROM rooms WHERE id=$TEST_ROOM" 2>/dev/null || echo "NULL")
@@ -2865,7 +2957,7 @@ print('OK' if not missing and not bad else 'FAIL missing=' + str(missing) + ' ba
 fi
 
 # ── 33.2 Prerrequisitos de los casos stateful ────────────────────────────────
-F41_ROOM=1
+F41_ROOM=$SYNTH_ROOM_ID
 # F41_NOW nunca estaba definido: los eventos de prueba se fechaban en 1970 y
 # el motor los descartaba. Se fija la base temporal del bloque.
 F41_NOW=$(date -u +%s)
@@ -3190,7 +3282,7 @@ fi
 # =============================================================================
 block "BLOCK 34 — F42: ventana de verificación de entrada"
 
-F42_ROOM=1
+F42_ROOM=$SYNTH_ROOM_ID
 F42_SIM_KEY=$(get_key SIM-CLIENT)
 
 if [ "$SERVER_UP" != true ]; then
@@ -3670,13 +3762,13 @@ block "BLOCK 40 — F51: ventanas de llegada y uso del QR"
     || fail "F51: falta QrWindows.php" ""
 
 # 40.2 Crear QR y comprobar ventanas en /live
-$MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=1 AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
-$MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1" 2>/dev/null || true
+$MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+$MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
 F51_CREATE=$(curl -s -w "\n%{http_code}" -X POST "${API_BASE}/dashboard-api/qr-test/create" \
-    -H 'Content-Type: application/json' -d '{"room_id":1,"duracion_minutos":60}' 2>/dev/null)
+    -H 'Content-Type: application/json' -d "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}" 2>/dev/null)
 F51_CODE=$(echo "$F51_CREATE" | tail -1)
 if [ "$F51_CODE" = "201" ]; then
-    F51_LIVE=$(curl -s -H "X-API-Key: $(get_key ADMIN-CLI)" "${API_BASE}/api/v1/rooms/1/live" 2>/dev/null)
+    F51_LIVE=$(curl -s -H "X-API-Key: $(get_key ADMIN-CLI)" "${API_BASE}/api/v1/rooms/$SYNTH_ROOM_ID/live" 2>/dev/null)
     F51_RES=$(echo "$F51_LIVE" | python3 -c "
 import sys,json,datetime
 d=json.load(sys.stdin); qs=d.get('qr_status') or {}
@@ -3699,8 +3791,8 @@ else
     fail "F51: crear QR de prueba" "HTTP=$F51_CODE"
 fi
 # Cleanup
-$MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=1 AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
-$MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=1" 2>/dev/null || true
+$MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+$MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
 
 # =============================================================================
 # BLOCK 41 — F52: cola muerta (dead-letter) del outbox WS-VB6
@@ -3882,6 +3974,7 @@ else
     }
     _e2e_cleanup() {
         db_exec "SELECT 1" > /dev/null 2>&1 || return 0
+        _cleanup_e2e_stay
         $MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$E2E_ROOM AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
         $MYSQL -sN -e "DELETE FROM iot_sessions WHERE room_id=$E2E_ROOM" 2>/dev/null || true
         if [ "$E2E_IS_WAREHOUSE" != "1" ]; then
@@ -11993,7 +12086,7 @@ fi
 # GUARDIA F143.2 — ninguna prueba debe dejar ocupaciones en salas reales
 # =============================================================================
 if [ -n "${OCC_MAX_BEFORE:-}" ]; then
-    OCC_LEAK=$($MYSQL -sN -e "SELECT CONCAT(o.id,':',r.code,':',o.opened_at) FROM room_occupations o JOIN rooms r ON r.id=o.room_id WHERE o.id > $OCC_MAX_BEFORE AND r.code NOT LIKE 'F38-%' AND r.code NOT LIKE 'F96-%' AND (o.close_reason = 'entry_timeout' OR (o.close_reason = 'reset' AND o.status = 'MANUALLY_CLOSED')) ORDER BY o.id" 2>/dev/null)
+    OCC_LEAK=$($MYSQL -sN -e "SELECT CONCAT(o.id,':',r.code,':',o.opened_at) FROM room_occupations o JOIN rooms r ON r.id=o.room_id WHERE o.id > $OCC_MAX_BEFORE AND r.code NOT LIKE 'TST-%' AND r.code NOT LIKE 'F38-%' AND r.code NOT LIKE 'F96-%' AND r.code NOT LIKE 'F126-%' AND r.code NOT LIKE 'F127-%' AND r.code NOT LIKE 'F128-%' AND r.code NOT LIKE 'DEMO-%' AND (o.close_reason = 'entry_timeout' OR (o.close_reason = 'reset' AND o.status = 'MANUALLY_CLOSED')) ORDER BY o.id" 2>/dev/null)
     if [ -z "$OCC_LEAK" ]; then
         pass "F143.2: sin ocupaciones nuevas en salas reales"
     else
@@ -13652,6 +13745,13 @@ if [ -n "$F191_BEFORE" ] && [ "$F191_BEFORE" = "$F191_AFTER" ]; then
 else
     fail "F191: el dry-run modificó ocupaciones" "antes=$F191_BEFORE después=$F191_AFTER"
 fi
+
+# =============================================================================
+# F192: guardia de salas reales
+# =============================================================================
+# Si algún bloque futuro vuelve a emitir QR o insertar estancias en 101/102,
+# esta comprobación lo marca como FAIL en vez de dejarlo pasar en silencio.
+_assert_no_real_room_stays
 
 # =============================================================================
 # RESUMEN
