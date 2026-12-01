@@ -3436,3 +3436,29 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `demo-room.test.js`, E2E `room-effects.spec.js` y fase **27** de
   `api/bin/verify-f149.sh`. Sin migración, sin endpoints, sin Tuya y sin
   pollers.
+
+### F196 — El aviso de anomalía es un triángulo amarillo sobre la etiqueta
+
+- **Motivo**: la baliza 3D de anomalía (mástil gris + esfera magenta + cono
+  encima) se confundía con una farola o con un elemento de la maqueta. El
+  operador no la leía como un aviso.
+- **Icono**: triángulo amarillo (`#f2b01e`) con borde oscuro y un «!» negro en
+  el centro, dibujado con SVG inline en `scene/room-card.js`
+  (`ANOMALY_ICON`). Sin emojis ni recursos externos.
+- **Posición**: dentro de la tarjeta DOM de la habitación, **justo encima del
+  rótulo con el nombre**. Orden de la tarjeta: avisos flotantes → insignias
+  (reloj, salud) → **triángulo** → nombre.
+- **Encendido**: `card.setAnomaly(flag, detail)` desde `main.js`, alimentado por
+  `flags.anomaly`; el texto accesible es «Anomalía abierta · A7» o
+  «N anomalías abiertas · A7 · A2» (`role="img"` + `aria-label`). Se controla
+  con la clase `vv-anomaly-badge--on` (nunca con el atributo `hidden`, que ya
+  causó el fallo de F149.7).
+- **Sin clics**: el icono usa `pointer-events: none`; el nombre sigue abriendo
+  la ficha.
+- **Escena**: `scene/room-lantern.js` ya no crea el grupo `room-beacon-*` ni usa
+  `CylinderGeometry`/`SphereGeometry`/`ConeGeometry` para la anomalía; se
+  eliminó también `COLORS.anomaly`.
+- **Verificación**: `api/tests/Unit/anomaly-badge.test.js` (22), fase **28** de
+  `api/bin/verify-f149.sh` y Playwright `room-effects.spec.js` (el test de
+  anomalía comprueba el triángulo, el orden respecto al rótulo y la ausencia de
+  la baliza 3D). Sin migración, sin endpoints, sin Tuya y sin pollers.

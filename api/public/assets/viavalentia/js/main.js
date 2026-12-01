@@ -247,6 +247,18 @@ function applyRoom(view, options) {
   if (asset.qrToken) asset.qrToken.update(visual, now);
   if (asset.health) asset.health.update(visual);
 
+  // F196: triángulo de anomalía justo encima del nombre de la habitación.
+  if (asset.card && asset.card.setAnomaly) {
+    const flag = Boolean(visual.flags && visual.flags.anomaly);
+    const list = Array.isArray(visual.anomalies) ? visual.anomalies : [];
+    const detail = !flag
+      ? ''
+      : (list.length > 1
+        ? `${list.length} anomalías abiertas · ${list.map((a) => a.type || a.name).join(' · ')}`
+        : `Anomalía abierta · ${(list[0] && (list[0].type || list[0].name)) || 'sin detalle'}`);
+    asset.card.setAnomaly(flag, detail);
+  }
+
   if (asset.roomLabel) {
     const el = asset.roomLabel.element;
     if (el) {

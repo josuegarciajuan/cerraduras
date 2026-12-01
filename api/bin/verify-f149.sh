@@ -19,7 +19,7 @@ SHOTS="${F149_SHOTS:-$API/logs/f149-shots}"
 BASELINE="$E2E/baseline/f149-runner-baseline.txt"
 LOG="$API/logs/verify-f149.log"
 API_BASE="${F149_API_BASE:-http://127.0.0.1:8080}"
-TOTAL_PHASES=27
+TOTAL_PHASES=28
 
 mkdir -p "$API/logs" "$SHOTS"
 : > "$LOG"
@@ -1431,6 +1431,34 @@ phase27() {
   done
 }
 
+phase28() {
+  title "FASE 28 — Triángulo de anomalía sobre la etiqueta (F196)"
+
+  # Tarjeta DOM: triángulo amarillo con «!» negro encima del nombre.
+  grep_pass "el aviso de anomalía vive en la tarjeta de la sala" "vv-anomaly-badge" "$VV_JS/scene/room-card.js"
+  grep_pass "el icono es un triángulo" "M11 1.4 21 18.6H1z" "$VV_JS/scene/room-card.js"
+  grep_pass "el triángulo usa el color del contenedor" 'fill="currentColor"' "$VV_JS/scene/room-card.js"
+  grep_pass "el «!» es negro" '<circle cx="11" cy="15.5" r="1.25" fill="#111"/>' "$VV_JS/scene/room-card.js"
+  grep_pass "el aviso se inserta antes del rótulo" "root\.appendChild\(anomaly\)" "$VV_JS/scene/room-card.js"
+  grep_pass "el encendido va por clase" ".vv-anomaly-badge--on" "$VV_ASSETS/viavalentia.css"
+  grep_pass "oculto por defecto" ".vv-anomaly-badge \{" "$VV_ASSETS/viavalentia.css"
+
+  # La escena ya no dibuja la baliza magenta.
+  grep_fail "la linterna no crea la baliza antigua" "room-beacon" "$VV_JS/scene/room-lantern.js"
+  grep_fail "no queda el mástil" "CylinderGeometry" "$VV_JS/scene/room-lantern.js"
+  grep_fail "no queda el cono de la baliza" "ConeGeometry" "$VV_JS/scene/room-lantern.js"
+
+  unit_node anomaly-badge.test.js
+
+  for doc in "$ROOT/docs/ops-viavalentia.md" "$ROOT/AGENTS.md"; do
+    if grep -q 'F196' "$doc"; then
+      pass "documentación actualizada ($(basename "$doc"))"
+    else
+      fail "$(basename "$doc") no menciona F196"
+    fi
+  done
+}
+
 run_phase() {
   local n="$1"
   case "$n" in
@@ -1440,7 +1468,7 @@ run_phase() {
     11) phase11 ;; 12) phase12 ;; 13) phase13 ;; 14) phase14 ;;
     15) phase15 ;; 16) phase16 ;; 17) phase17 ;; 18) phase18 ;; 19) phase19 ;;
     20) phase20 ;; 21) phase21 ;; 22) phase22 ;; 23) phase23 ;; 24) phase24 ;; 25) phase25 ;;
-    26) phase26 ;; 27) phase27 ;;
+    26) phase26 ;; 27) phase27 ;; 28) phase28 ;;
     *) fail "fase desconocida: $n" ;;
   esac
 }
@@ -1484,6 +1512,7 @@ case "${1:-}" in
   printf '  25 Monigote negro encajado en la habitación (F149.10)\n'
   printf '  26 Listado de ocupaciones del plano (F149.11)\n'
   printf '  27 Aristas rojas solo en momentos clave (F195)\n'
+  printf '  28 Triángulo de anomalía sobre la etiqueta (F196)\n'
     exit 0
     ;;
   *)

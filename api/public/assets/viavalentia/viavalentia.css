@@ -1197,6 +1197,19 @@ body { -webkit-font-smoothing: antialiased; }
 .vv-room-card__badges:empty { display: none; }
 .vv-room-card .vv-label--interactive { pointer-events: auto; }
 
+/* F196 — aviso de anomalía: triángulo amarillo con «!» negro sobre la etiqueta. */
+.vv-anomaly-badge {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  color: #f2b01e;
+  filter: drop-shadow(0 1px 2px rgba(60, 50, 35, 0.45));
+  pointer-events: none;
+}
+.vv-anomaly-badge--on { display: inline-flex; }
+.vv-anomaly-badge__svg { display: block; }
+
 .vv-label--room {
   position: relative;
   padding: 1px 7px;

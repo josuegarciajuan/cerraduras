@@ -9,6 +9,20 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 
+/**
+ * F196 — triángulo de aviso amarillo con «!» negro.
+ * `currentColor` pinta el triángulo: el color lo fija la hoja de estilos.
+ */
+const ANOMALY_ICON = [
+  '<svg class="vv-anomaly-badge__svg" viewBox="0 0 22 20" width="18" height="16"',
+  ' aria-hidden="true" focusable="false">',
+  '<path d="M11 1.4 21 18.6H1z" fill="currentColor" stroke="#1b1b1b"',
+  ' stroke-width="1.8" stroke-linejoin="round"/>',
+  '<rect x="9.95" y="6.6" width="2.1" height="6.1" rx="1.05" fill="#111"/>',
+  '<circle cx="11" cy="15.5" r="1.25" fill="#111"/>',
+  '</svg>',
+].join('');
+
 export function createRoomCard(room, options) {
   const opts = options || {};
   const depth = room.depth || 4;
@@ -27,6 +41,15 @@ export function createRoomCard(room, options) {
   const badges = document.createElement('div');
   badges.className = 'vv-room-card__badges';
   root.appendChild(badges);
+
+  // F196: aviso de anomalía = triángulo amarillo con «!» negro, justo encima
+  // del rótulo con el nombre de la habitación.
+  const anomaly = document.createElement('div');
+  anomaly.className = 'vv-anomaly-badge';
+  anomaly.setAttribute('role', 'img');
+  anomaly.setAttribute('aria-label', 'Anomalía abierta');
+  anomaly.innerHTML = ANOMALY_ICON;
+  root.appendChild(anomaly);
 
   const label = document.createElement('button');
   label.type = 'button';
@@ -55,7 +78,19 @@ export function createRoomCard(room, options) {
     return el;
   }
 
-  return { object, root, badges, labelEl: label, toastsEl: toasts, addBadge };
+  /**
+   * F196: enciende o apaga el triángulo de anomalía. `detail` es el texto
+   * accesible (tipos y número de anomalías abiertas).
+   */
+  function setAnomaly(visible, detail) {
+    const on = Boolean(visible);
+    anomaly.classList.toggle('vv-anomaly-badge--on', on);
+    anomaly.setAttribute('aria-hidden', on ? 'false' : 'true');
+    anomaly.setAttribute('aria-label', detail || 'Anomalía abierta');
+    return anomaly;
+  }
+
+  return { object, root, badges, anomalyEl: anomaly, labelEl: label, toastsEl: toasts, addBadge, setAnomaly };
 }
 
 /** Offset del techo de la habitación (para utilidades de escena). */
