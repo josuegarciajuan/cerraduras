@@ -8,7 +8,10 @@
 set -uo pipefail
 
 GATE=/usr/local/bin/hotel-clip-gate
-STORE=${HOTEL_CLIP_STORE:-/srv/hotel-clips}
+# Store aislado y temporal: el selftest NUNCA toca los clips reales.
+STORE=${HOTEL_CLIP_SELFTEST_STORE:-/tmp/hcs-selftest}
+export HOTEL_CLIP_STORE="$STORE"
+rm -rf -- "$STORE"; mkdir -p -- "$STORE/store" "$STORE/incoming"
 PAYLOAD="$STORE/store"
 CAM=selftest
 DAY=2000-01-01
@@ -20,7 +23,7 @@ cleanup() {
     rm -rf -- "$PAYLOAD/$CAM" 2>/dev/null
     rm -f -- "$STORE/incoming/"*.part 2>/dev/null
 }
-trap cleanup EXIT
+trap 'cleanup; rm -rf -- "$STORE"' EXIT
 cleanup
 
 # --- 1. ping
