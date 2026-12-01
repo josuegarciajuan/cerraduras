@@ -401,8 +401,28 @@ hasta el momento (regresión completa). Debe ejecutarse:
   público ni reutilizar el sshd principal.
 - **Verificación**: `HotelClipPathTest` (9), `HotelClipRangeTest` (12),
   `HotelClipStoreTest` (21), `HotelClipUploaderTest` (16),
-  `HotelClipStorageContractTest` (78) y BLOCK 122 (integración real con el nodo,
-  con SKIP si no está configurado o no responde).
+  `HotelClipStorageContractTest` (78) y BLOCK 122 (17 comprobaciones: gate,
+  sshd, retención, integración real con el nodo con SKIP si no responde).
+- **Estado (2026-12-01)**: los 119 clips existentes se migraron al nodo
+  (`api/data/hotel-cameras` solo conserva pósters, 21 MB), `.env` en `remote`,
+  auditoría `0` perdidos y `0` huérfanos. Compresión real: 10 clips
+  comprimidos de golpe con **15,9 MB ahorrados** (p. ej. 1.767.392 → 244.974
+  bytes). Un clip comprimido se reproduce por el endpoint (200 y 206 con
+  `Range`, H.264 720p 10 fps). `health/deep` → `mode=remote`, `reachable=true`,
+  `queued=0`, `failed=0`, 95 GB libres. `system-status` da
+  `hotel-clip-uploader` online (1 instancia).
+- **Regresión**: **2273 passed / 23 failed / 17 skipped**. Los 23 fallos son de
+  estado/datos y preexistentes: F149/F152 (el plano se vació en F149.9: 7
+  asignaciones en BD), F147 (3 packs sin antena), F91/F108 (ingress), F87
+  (timer en `stop-all.sh`), F118 (restore de radar), F83 y A2 trigger. Ningún
+  fallo toca cámaras del hotel ni clips.
+- **Bug corregido en pruebas**: el `stat` del gate respondía siempre `MISSING`
+  por una edición que unió dos líneas; la verificación post-subida lo detectó
+  sin borrar ningún local (comportamiento correcto). Corregido y cubierto por
+  `selftest.sh` y BLOCK 122.
+- **Bug corregido en el nodo**: la compresión corre como root y dejaba los MP4
+  sin permiso para `hotelclips` (el gate no podía leerlos). Ahora preserva
+  dueño y permisos (`chown/chmod --reference`).
 
 ### F100 — Actualización remota de firmware (OTA)
 
