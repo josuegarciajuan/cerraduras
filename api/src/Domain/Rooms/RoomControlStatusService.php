@@ -5,6 +5,7 @@ namespace App\Domain\Rooms;
 
 use App\Domain\Devices\Device;
 use App\Domain\Devices\DeviceIntegrationStatusService;
+use App\Domain\Devices\SwitchStateTruth;
 use App\Domain\Warehouse\RemoteDoorOpenPolicy;
 use App\Infrastructure\Sensors\RadarComponentStatusProvider;
 use App\Support\Clock;
@@ -477,20 +478,9 @@ final class RoomControlStatusService
      */
     private function lightViewFromMeta(array $meta): array
     {
-        $state = $this->normalizeSwitchState($meta['switch_state'] ?? null);
-        $lastCommand = strtoupper((string) ($meta['last_command'] ?? ''));
-        $hasCommand = in_array($lastCommand, ['ON', 'OFF'], true);
-        return [
-            'state' => $state,
-            'state_at' => $meta['switch_state_at'] ?? null,
-            'last_command' => $hasCommand ? $lastCommand : null,
-            'commanded_at' => $meta['commanded_at'] ?? null,
-            'pending_confirmation' => $hasCommand && $lastCommand !== $state,
-            'confirmed' => in_array($state, ['ON', 'OFF'], true),
-            'unreachable' => ($meta['switch_unreachable'] ?? false) === true,
-            'last_error' => $meta['last_error'] ?? null,
-            'last_error_at' => $meta['last_error_at'] ?? null,
-        ];
+        // F197/RF-F197.8: una sola autoridad. Un reporte histórico no demuestra
+        // el estado actual si después hubo una orden sin confirmar.
+        return SwitchStateTruth::project($meta);
     }
 
     /**
@@ -746,12 +736,6 @@ final class RoomControlStatusService
             'arrival_deadline' => gmdate('Y-m-d H:i:s', QrWindows::arrivalDeadline($iat, $arrivalMinutes)) . '.000',
             'in_use' => $firstUsed !== null,
         ];
-    }
-
-    private function normalizeSwitchState(mixed $state): string
-    {
-        $value = strtoupper(trim((string) $state));
-        return in_array($value, ['ON', 'OFF'], true) ? $value : 'UNKNOWN';
     }
 
     private function decodeJson(mixed $raw): array

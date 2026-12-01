@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Domain\HotelMap;
 
 use App\Domain\Devices\DeviceLivenessService;
+use App\Domain\Devices\SwitchStateTruth;
 use App\Domain\Presence\ExitRuleEvaluator;
 use App\Domain\Presence\KeyEpisodePolicy;
 use App\Domain\Rooms\RoomKpiScope;
@@ -321,9 +322,7 @@ final class MapRoomViewBuilder
                 $caps = ['lock' => false, 'light' => false, 'door' => false, 'presence' => false, 'camera' => $caps['camera']];
             }
 
-            $light = ['installed' => false, 'state' => null, 'state_at' => null, 'last_command' => null,
-                'commanded_at' => null, 'pending_confirmation' => false, 'confirmed' => false,
-                'unreachable' => false, 'last_error' => null];
+            $light = array_merge(['installed' => false], SwitchStateTruth::project([]));
             if (isset($roomDevices['SWITCH'][0])) {
                 $meta = json_decode((string) ($roomDevices['SWITCH'][0]['meta_json'] ?? '{}'), true) ?: [];
                 $light = $this->lightView($meta);
@@ -676,22 +675,10 @@ final class MapRoomViewBuilder
      */
     private function lightView(array $meta): array
     {
-        $raw = $meta['switch_state'] ?? null;
-        $state = in_array(strtoupper((string) $raw), ['ON', 'OFF'], true) ? strtoupper((string) $raw) : null;
-        $lastCommand = strtoupper((string) ($meta['last_command'] ?? ''));
-        $hasCommand = in_array($lastCommand, ['ON', 'OFF'], true);
-
-        return [
-            'installed' => true,
-            'state' => $state,
-            'state_at' => $meta['switch_state_at'] ?? null,
-            'last_command' => $hasCommand ? $lastCommand : null,
-            'commanded_at' => $meta['commanded_at'] ?? null,
-            'pending_confirmation' => $hasCommand && $lastCommand !== $state,
-            'confirmed' => $state !== null,
-            'unreachable' => ($meta['switch_unreachable'] ?? false) === true,
-            'last_error' => $meta['last_error'] ?? null,
-        ];
+        // F197/RF-F197.8: misma proyección que F148. Antes el plano calculaba
+        // `confirmed` solo porque existiera un `switch_state`, así que pintaba
+        // encendida una luz con una orden posterior sin confirmar.
+        return array_merge(['installed' => true], SwitchStateTruth::project($meta));
     }
 
     /**
