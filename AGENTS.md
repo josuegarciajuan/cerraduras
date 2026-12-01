@@ -3515,6 +3515,9 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Compatibilidad**: `state_at`, `last_command`, `commanded_at` y
   `confirmed` se conservan como alias; `state` pasa a ser el estado verificable.
 - **Verificación**: `php tests/Unit/SwitchStateTruthTest.php` (36),
-  `RoomControlTest`, `ZigbeeSwitchStateServiceTest` (26),
+  `RoomControlTest` (42), `ZigbeeSwitchStateServiceTest` (26),
   `room-visual.test.js` (122) y BLOCK 123 del runner (sala `TST-*`, purgada).
-  Sin migración, sin Tuya y sin pollers.
+  Regresión: **2286 passed / 22 failed / 17 skipped**; los 22 fallos son
+  ambientales/preexistentes (F149 con el plano en 22 asignaciones, F147 estado
+  de antenas, F91/F108 ingress, F87 timer, F118 restore, F152 huecos, A2 y C
+  auto-lock) y ninguno toca la luz. Sin migración, sin Tuya y sin pollers.
