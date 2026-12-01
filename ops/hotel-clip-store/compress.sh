@@ -101,12 +101,17 @@ while IFS= read -r -d '' file; do
     fi
 
     sha=$(sha256sum -b -- "$tmp" | awk '{print $1}')
-    chmod 0640 -- "$tmp" 2>/dev/null || true
+    # El servicio corre como root; el fichero debe seguir siendo del dueño
+    # original (hotelclips) o el gate no podría leerlo.
+    chown --reference="$file" -- "$tmp" 2>/dev/null || true
+    chmod --reference="$file" -- "$tmp" 2>/dev/null || chmod 0640 -- "$tmp" 2>/dev/null || true
     mv -f -- "$tmp" "$file" || { log "FAIL move $file"; failed=$((failed + 1)); continue; }
 
     tmpmeta="${meta}.tmp.$$"
     printf '{"state":"COMPRESSED","bytes_original":"%s","bytes_final":"%s","sha256":"%s","codec":"h264","crf":%s,"fps":%s,"preset":"%s","compressed_at":"%s"}\n' \
         "$size" "$new_size" "$sha" "$CRF" "$FPS" "$PRESET" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$tmpmeta"
+    chown --reference="$file" -- "$tmpmeta" 2>/dev/null || true
+    chmod --reference="$file" -- "$tmpmeta" 2>/dev/null || true
     mv -f -- "$tmpmeta" "$meta"
 
     saved=$((saved + size - new_size))
