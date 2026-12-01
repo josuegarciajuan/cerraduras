@@ -663,3 +663,29 @@ al servidor.
 - Guardias: `RoomOccupationContractTest` exige `participant_id, event_type` en
   el `SELECT` de la cronología y la fase 26 comprueba que el cliente no vuelve a
   leer `e.type`.
+
+### F195 — Las aristas rojas solo parpadean en los momentos clave
+
+Las aristas rojas de una habitación indican que el sistema está **averiguando**
+algo, no un estado permanente.
+
+- **Entrada**: se abre la puerta y el plano parpadea mientras se busca presencia
+  (`VERIFYING_ENTRY`), con techo de 20 s o el plazo del motor.
+- **Salida**: se cierra la puerta y parpadea mientras se comprueba si queda
+  alguien (`VERIFYING_EXIT`).
+- **Sigue alguien**: al resolverse la ocupación hay una ráfaga de 3,5 s y las
+  aristas se apagan.
+- **Nunca**: habitación ocupada estable, ocupación incierta antigua, sensores
+  sin datos, puerta atascada o sala sin dispositivos.
+
+Si una habitación aparece con `SENSORES_DESCONECTADOS` o «ocupación sin
+confirmar» y sin parpadeo, el aviso está en el badge de salud y en la ficha; no
+es un fallo del plano.
+
+```bash
+node api/tests/Unit/room-visual.test.js
+node api/tests/Unit/room-events.test.js
+bash api/bin/verify-f149.sh --only=27
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.

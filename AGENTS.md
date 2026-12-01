@@ -3404,3 +3404,35 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `occupation-list.test.js` (77), `RoomOccupationContractTest`
   (97), Playwright `occupations.spec.js` y fase 26. Sin migración, sin Tuya y
   sin pollers.
+
+### F195 — Las aristas rojas del plano solo parpadean en los momentos clave
+
+- **El fallo**: casi todos los huecos con habitación parpadeaban en rojo de
+  forma permanente. `presenceFor()` devolvía `UNCERTAIN` con cualquier veredicto
+  de `occupancy_truth` distinto de confirmado (F188), y `room-lantern.js`
+  mantenía el parpadeo mientras durase. Bastaba con que la presencia estuviera
+  caducada, la puerta atascada o la ocupación quedara en `OCCUPANCY_UNCERTAIN`
+  para tener seis de siete salas parpadeando sin que pasara nada.
+- **Momentos clave**: las aristas solo se encienden cuando el sistema está
+  averiguando algo:
+  - `VERIFYING_ENTRY` tras abrir la puerta (`DOOR_OPEN`/`ENTRY_VERIFY`);
+  - `VERIFYING_EXIT` al cerrar (`EXIT_VERIFY`), mientras se comprueba si queda
+    alguien.
+  Parpadeo a 420 ms y ventana acotada (`ENTRY_VERIFY_CAP_MS` 20 s,
+  `VERIFY_HARD_CAP_MS` 25 s, o el `deadline` del motor si es anterior).
+- **Sin parpadeo permanente**: `OCCUPIED` estable queda en `LATCHED` sin
+  aristas. La transición desde una comprobación a `LATCHED` da una **ráfaga**
+  de 3,5 s (`PRESENCE_EDGE_FLASH_MS`) y se apaga: es el «sigue alguien» de la
+  salida. Abrir la puerta mantiene su destello propio.
+- **Sin datos no hay aviso**: con `door_stale` y `presence_stale` a la vez, con
+  `OCCUPANCY_UNCERTAIN` antigua, `UNVERIFIABLE`, `SENSOR_STUCK`, acceso
+  pendiente sin puerta o sala sin dispositivos, no se enciende nada. Esas
+  salas se leen por el badge de salud y la ficha.
+- **Modelo**: `presenceMomentFor(view, now)` en `room-visual.js` (puro) y
+  `presence.kind | edges | until` en el resultado de `derive`; `presenceFor()`
+  queda como compatibilidad. `room-events.js` publica «Comprobando presencia al
+  entrar» / «Comprobando si queda alguien» y desaparece «Presencia dudosa».
+- **Verificación**: `room-visual.test.js` (114), `room-events.test.js` (20),
+  `demo-room.test.js`, E2E `room-effects.spec.js` y fase **27** de
+  `api/bin/verify-f149.sh`. Sin migración, sin endpoints, sin Tuya y sin
+  pollers.

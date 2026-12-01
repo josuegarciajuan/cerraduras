@@ -135,7 +135,7 @@ check(ringOccupied.presence.kind === 'LATCHED', 'OCCUPIED → presencia engancha
 check(ringOccupied.figure.kind === 'INSIDE', 'OCCUPIED → figura dentro');
 const ringUncertain = VV.derive(baseView({ occupancy: { state: 'OCCUPANCY_UNCERTAIN' } }), NOW);
 check(ringUncertain.ring.kind === 'none', 'incierto → sin anillo');
-check(ringUncertain.presence.kind === 'UNCERTAIN', 'incierto → presencia dudosa');
+check(ringUncertain.presence.kind === 'NONE', 'incierto antiguo ya no parpadea (F195)');
 const ringCountdown = VV.derive(baseView({ occupancy: { state: 'EXIT_VERIFY', deadline_at: '2026-11-23T12:00:05Z' } }), NOW);
 check(ringCountdown.ring.kind === 'countdown', 'EXIT_VERIFY → cuenta atrás');
 check(ringCountdown.ring.progress > 0.7 && ringCountdown.ring.progress < 1, 'la cuenta atrás avanza', String(ringCountdown.ring.progress));
@@ -272,7 +272,7 @@ const unverifiable = VV.derive(baseView({
 check(unverifiable.stateName === 'OCUPACION_SIN_CONFIRMAR', 'PRESENT caducado → ocupación sin confirmar');
 check(unverifiable.figure.kind === 'NONE', 'PRESENT caducado no pinta monigote dentro');
 check(unverifiable.monigote.pos === 'OUTSIDE', 'el monigote no se resuelve por el estado bruto OCCUPIED');
-check(unverifiable.presence.kind === 'UNCERTAIN', 'la presencia se muestra incierta');
+check(unverifiable.presence.kind === 'NONE', 'PRESENT caducado no enciende aristas (F195)');
 check(unverifiable.occupancyTruth.verdict === 'UNVERIFIABLE', 'el veredicto viaja al cliente');
 
 const contradiction = VV.derive(baseView({
@@ -305,6 +305,47 @@ const stuck = VV.derive(baseView({
   live: { door_state: 'OPEN', presence_state: 'ABSENT', door_stale: true, presence_stale: true },
 }), NOW);
 check(stuck.figure.kind === 'NONE', 'puerta atascada sin datos no pinta monigote');
+
+// ── F195: aristas rojas solo en los momentos clave ───────────────────
+const entryOpen = VV.derive(baseView({
+  occupancy: { state: 'DOOR_OPEN', deadline_at: null },
+  live: { door_state: 'OPEN', presence_state: 'ASSENT', door_stale: false, presence_stale: false, last_open_at: '2026-11-23T11:59:55Z' },
+}), NOW);
+check(entryOpen.presence.kind === 'VERIFYING_ENTRY', 'puerta abierta → comprobando entrada (parpadea)');
+check(entryOpen.presence.until === NOW + 15000, 'la ventana de entrada se acota al abrir', String(entryOpen.presence.until));
+
+const entryVerify = VV.derive(baseView({
+  occupancy: { state: 'ENTRY_VERIFY', deadline_at: '2026-11-23T12:00:10Z' },
+  live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(entryVerify.presence.kind === 'VERIFYING_ENTRY', 'ENTRY_VERIFY → comprobando entrada');
+check(entryVerify.presence.until === Date.parse('2026-11-23T12:00:10Z'), 'la ventana usa el deadline del motor');
+
+const exitVerify = VV.derive(baseView({
+  occupancy: { state: 'EXIT_VERIFY', deadline_at: '2026-11-23T12:00:12Z' },
+  live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: false, presence_stale: false, last_close_at: '2026-11-23T11:59:52Z' },
+}), NOW);
+check(exitVerify.presence.kind === 'VERIFYING_EXIT', 'puerta cerrada → comprobando si queda alguien');
+check(exitVerify.presence.edges === true, 'el momento clave enciende las aristas');
+
+const occupiedSteady = VV.derive(baseView({
+  occupancy: { state: 'OCCUPIED', deadline_at: null },
+  live: { door_state: 'CLOSED', presence_state: 'PRESENT', door_stale: false, presence_stale: false },
+}), NOW);
+check(occupiedSteady.presence.kind === 'LATCHED', 'ocupada estable → sin parpadeo permanente');
+check(occupiedSteady.presence.until === null, 'sin ventana de parpadeo en ocupada');
+
+const staleDoorOpen = VV.derive(baseView({
+  occupancy: { state: 'DOOR_OPEN', deadline_at: null },
+  live: { door_state: 'OPEN', presence_state: null, door_stale: true, presence_stale: true },
+}), NOW);
+check(staleDoorOpen.presence.kind === 'NONE', 'puerta abierta sin datos frescos no parpadea');
+
+const pendingOnly = VV.derive(baseView({ occupancy: { state: 'ACCESS_PENDING', deadline_at: null } }), NOW);
+check(pendingOnly.presence.kind === 'NONE', 'acceso pendiente sin puerta abierta no parpadea');
+
+const noDevicesEdges = VV.derive(baseView({ device_state: 'NO_DEVICES', occupancy: { state: 'DOOR_OPEN' }, live: { door_state: 'OPEN' } }), NOW);
+check(noDevicesEdges.presence.kind === 'NONE', 'sala sin dispositivos sin aristas');
 
 // ── Robustez ─────────────────────────────────────────────────────────
 check(VV.derive({}, NOW).code === undefined || VV.derive({}, NOW) !== null, 'vista vacía no rompe');

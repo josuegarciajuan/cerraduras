@@ -78,6 +78,27 @@ evts = Events.diff(p.prev, p.next);
 check(types(evts).includes('presence-on'), 'presencia confirmada → aviso');
 check(types(evts).includes('figure-inside'), 'figura dentro → aviso');
 
+// F195: los momentos clave avisan de la comprobación, no de «presencia dudosa».
+p = pair({}, {
+  occupancy: { state: 'EXIT_VERIFY', deadline_at: '2026-11-25T12:00:10Z' },
+  live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: false, presence_stale: false, last_close_at: '2026-11-25T11:59:55Z' },
+});
+evts = Events.diff(p.prev, p.next);
+check(types(evts).includes('presence-check-exit'), 'salida → aviso de comprobación');
+check(!types(evts).includes('presence-uncertain'), 'ya no se avisa de «presencia dudosa»');
+p = pair({}, {
+  occupancy: { state: 'DOOR_OPEN', deadline_at: null },
+  live: { door_state: 'OPEN', presence_state: 'PRESENT', door_stale: false, presence_stale: false, last_open_at: '2026-11-25T11:59:58Z' },
+});
+evts = Events.diff(p.prev, p.next);
+check(types(evts).includes('presence-check-entry'), 'entrada → aviso de comprobación');
+p = pair({ occupancy: { state: 'OCCUPANCY_UNCERTAIN' } }, {
+  occupancy: { state: 'OCCUPANCY_UNCERTAIN' },
+  live: { door_state: 'CLOSED', presence_state: 'ABSENT', door_stale: true, presence_stale: true },
+});
+evts = Events.diff(p.prev, p.next);
+check(!types(evts).includes('presence-uncertain'), 'ocupación incierta antigua no genera aviso');
+
 // Acceso OK.
 p = pair({ key_episode: { phase: 'none' } }, {
   key_episode: { phase: 'pending', occurred_at: '2026-11-25T11:59:50Z', credential_type: 'NFC' },
