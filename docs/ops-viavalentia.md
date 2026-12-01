@@ -718,3 +718,25 @@ npx playwright test room-effects --config tools/map3d-e2e/playwright.config.js
 ```
 
 Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
+### F196.1 — La ráfaga de aristas se apaga aunque llegue un estado «sin presencia»
+
+Detectado al correr el E2E `room-effects`: tras una ráfaga de «sigue alguien»
+(`LATCHED`), si llegaba un estado `NONE` dentro de la ventana de 3,5 s, las
+aristas rojas quedaban encendidas para siempre.
+
+- **Causa**: el ticker del plano solo animaba una sala si el estado **nuevo**
+  pedía animación (`presence.edges`, contadores, LUZ sin confirmar o anomalía).
+  Con `NONE` no había motivo y el bucle se detenía sin ejecutar el apagado.
+- **Arreglo**: `room-lantern.js` expone `needsTick(now)`, que dice si la ventana
+  de la ráfaga sigue viva (`now < edgesUntil`). El ticker de `main.js` lo suma a
+  sus motivos, así que la sala se sigue animando hasta que `setPresenceEdges`
+  oculta las aristas; después `needsTick` pasa a `false` y el bucle se detiene
+  como siempre.
+- **Sin cambios de comportamiento**: la ventana sigue siendo
+  `PRESENCE_EDGE_FLASH_MS` (3,5 s) y el apagado se hace con el mismo fundido.
+
+```bash
+node api/tests/Unit/lantern-flash-tick.test.js
+bash api/bin/verify-f149.sh --only=27
+```
