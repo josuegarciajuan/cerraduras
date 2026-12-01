@@ -6,8 +6,8 @@
  *     la sala desprende un halo; sin `PointLight` por habitación;
  *   - presencia enganchada → **aristas rojas** gruesas (barras finas, porque
  *     WebGL ignora `linewidth`); incierta → intermitentes;
- *   - anomalía → baliza magenta girando (antes cono rojo; el rojo ahora es la
- *     presencia);
+ *   - anomalía → **no** se pinta aquí: la tarjeta DOM muestra un triángulo
+ *     amarillo con «!» encima del nombre de la habitación (F196);
  *   - sin dispositivos → trama diagonal gris; hueco sin asignar → solo contorno
  *     discontinuo del suelo;
  *   - el rótulo pequeño de la puerta se mueve por encima del techo para no
@@ -25,7 +25,6 @@ const COLORS = {
   danger: 0xd64545,
   presence: 0xe11d48,
   reserved: 0xeab308,
-  anomaly: 0xd0008a,
   shellOff: 0xa9bcd6,
   shellNoDevices: 0x8b93a1,
   shellStale: 0x93a0b0,
@@ -179,35 +178,9 @@ export function createRoomLantern(room, materials) {
   ring.position.set(cx, 1.2, cz);
   group.add(ring);
 
-  // ── Baliza de anomalía (magenta) ──────────────────────────────────
-  const beacon = new THREE.Group();
-  beacon.name = 'room-beacon-' + room.code;
-  const mast = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.02, 0.02, 0.42, 8),
-    new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.6 })
-  );
-  mast.position.y = 0.21;
-  beacon.add(mast);
-  const lamp = new THREE.Mesh(
-    new THREE.SphereGeometry(0.09, 12, 10),
-    new THREE.MeshStandardMaterial({
-      color: COLORS.anomaly, emissive: COLORS.anomaly, emissiveIntensity: 1.8, roughness: 0.35,
-    })
-  );
-  lamp.position.y = 0.46;
-  beacon.add(lamp);
-  const beamCone = new THREE.Mesh(
-    new THREE.ConeGeometry(0.32, 0.7, 16, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: COLORS.anomaly, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false,
-    })
-  );
-  beamCone.position.y = 0.75;
-  beamCone.rotation.x = Math.PI;
-  beacon.add(beamCone);
-  beacon.position.set(cx, 1.14, cz);
-  beacon.visible = false;
-  group.add(beacon);
+  // F196: la anomalía ya no se pinta en la escena 3D. Se avisa con el
+  // triángulo amarillo de la tarjeta DOM (`room-card.js`), justo encima del
+  // rótulo con el nombre de la habitación.
 
   // Rótulo compacto (cuenta atrás / aviso), por encima del techo.
   const tag = label('', 'vv-room-tag');
@@ -366,14 +339,6 @@ export function createRoomLantern(room, materials) {
       ring.geometry = new THREE.RingGeometry(0.32, 0.42, 48, 1, -Math.PI / 2, Math.max(0.001, (1 - p) * Math.PI * 2));
     }
 
-    // Baliza de anomalía.
-    const hasAnomaly = Boolean(visual.flags && visual.flags.anomaly);
-    beacon.visible = hasAnomaly;
-    if (hasAnomaly) {
-      beamCone.rotation.y = ((now || Date.now()) / 900) % (Math.PI * 2);
-      lamp.material.emissiveIntensity = 1.2 + Math.sin(now / 260) * 0.7;
-    }
-
     // Rótulo compacto.
     let text = '';
     if (visual.countdown) {
@@ -393,7 +358,7 @@ export function createRoomLantern(room, materials) {
   }
 
   return {
-    group, shell, outline, fan, ring, beacon, tag,
+    group, shell, outline, fan, ring, tag,
     presenceEdges, interior,
     update, dispose,
     current: () => current,

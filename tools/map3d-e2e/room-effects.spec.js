@@ -1,7 +1,7 @@
 // room-effects.spec.js — F178: efectos de habitación.
 // Comprueba, sobre el plano real, que los datos nuevos se representan:
 // luz interior, aristas de presencia, figura dentro, reloj de arena, QR
-// flotante, nube de sensores, baliza de anomalía, avisos y denegado.
+// flotante, nube de sensores, triángulo de anomalía (F196), avisos y denegado.
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -149,17 +149,32 @@ test('sensores caídos y batería: nube con su lista', async () => {
   await page.keyboard.press('Escape');
 });
 
-test('anomalía: baliza magenta', async () => {
+test('anomalía: triángulo amarillo sobre la etiqueta', async () => {
   await page.evaluate((v) => window.__vv.applyState({ rooms: [v] }), view({
     anomalies_open: 1, anomalies: [{ type: 'A7', severity: 'HIGH', detected_at: iso(now - 60000) }],
   }));
   await page.waitForTimeout(300);
-  const visible = await page.evaluate(() => {
-    let v = null;
-    window.__vv.scene.traverse((o) => { if (o.name === 'room-beacon-201') v = o.visible; });
-    return v;
+  const badge = page.locator('.vv-anomaly-badge--on').first();
+  await expect(badge).toBeVisible();
+  // El icono es un triángulo amarillo con «!» negro.
+  await expect(badge.locator('svg path')).toHaveAttribute('fill', 'currentColor');
+  await expect(badge.locator('svg circle')).toHaveAttribute('fill', '#111');
+  const color = await badge.evaluate((el) => getComputedStyle(el).color);
+  expect(color).toMatch(/242,\s*176,\s*30|#f2b01e/i);
+  // Va justo encima del rótulo con el nombre de la habitación.
+  const above = await page.evaluate(() => {
+    const el = document.querySelector('.vv-anomaly-badge--on');
+    const label = el && el.nextElementSibling;
+    return Boolean(label && label.classList.contains('vv-label--room'));
   });
-  expect(visible).toBe(true);
+  expect(above).toBe(true);
+  // Ya no queda baliza 3D en la escena.
+  const beacon = await page.evaluate(() => {
+    let found = false;
+    window.__vv.scene.traverse((o) => { if (o.name === 'room-beacon-201') found = true; });
+    return found;
+  });
+  expect(beacon).toBe(false);
 });
 
 test('acceso denegado: aviso flotante y destello', async () => {

@@ -439,7 +439,7 @@ Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
 | Se pasó de hora | reloj naranja que late y gira | `stay.status = OVERSTAY` o `ends_at < ahora` |
 | Reserva con QR sin usar | tarjeta QR girando delante de la puerta | `qr.status = SCANNABLE` |
 | Acceso denegado | puerta tiembla + doble destello + aviso | `last_denied` (`access_events` DENIED / `key_access_events` FAIL) |
-| Anomalía abierta | baliza **magenta** girando con contador | `anomalies` abiertas (el rojo es ahora la presencia) |
+| Anomalía abierta | **triángulo amarillo con «!» negro** justo encima de la etiqueta | `anomalies_open` / `anomalies` (F196) |
 | Sensores caídos | nube gris con «?» | `devices[].online = false` (`DeviceLivenessService`) |
 | Batería baja | pila con % | `devices.battery_pct ≤ 20` (**hoy nunca se escribe**: ver nota) |
 | Hueco sin habitación | solo contorno discontinuo, sin figura | sin asignación en `map_slot_assignments` |
@@ -686,6 +686,35 @@ es un fallo del plano.
 node api/tests/Unit/room-visual.test.js
 node api/tests/Unit/room-events.test.js
 bash api/bin/verify-f149.sh --only=27
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
+### F196 — El aviso de anomalía es un triángulo sobre la etiqueta
+
+La baliza 3D anterior (mástil gris + esfera magenta + cono de haz) se leía como
+una farola y no como un aviso. Ahora la anomalía se marca con el símbolo
+universal de advertencia.
+
+- **Aspecto**: triángulo amarillo (`#f2b01e`) con borde oscuro y un «!» negro en
+  el centro (SVG, sin emojis ni imágenes externas).
+- **Posición**: en la tarjeta DOM de la habitación, **justo encima** del rótulo
+  con el nombre (`303`, `HOTEL2`, …). El orden de la tarjeta es: avisos
+  flotantes → insignias (reloj, salud) → **triángulo** → nombre.
+- **Cuándo aparece**: solo con alguna anomalía abierta (`flags.anomaly`). Al
+  resolverse o descartarse desaparece sin recargar.
+- **Accesibilidad**: `role="img"` y `aria-label` con el número de anomalías y su
+  código (`Anomalía abierta · A7`, `2 anomalías abiertas · A7 · A2`). El icono
+  no captura clics: el nombre sigue abriendo la ficha.
+- **Escena**: ya no hay objeto 3D de anomalía en `scene/room-lantern.js`; se
+  eliminaron el mástil, la esfera y el cono. La sala conserva su color, la luz,
+  las aristas y el resto de efectos.
+- **Demo 320**: usa la misma tarjeta, así que el triángulo aparece igual.
+
+```bash
+node api/tests/Unit/anomaly-badge.test.js
+bash api/bin/verify-f149.sh --only=28
+npx playwright test room-effects --config tools/map3d-e2e/playwright.config.js
 ```
 
 Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
