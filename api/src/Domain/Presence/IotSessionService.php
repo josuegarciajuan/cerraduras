@@ -1360,6 +1360,29 @@ final class IotSessionService
     }
 
     /**
+     * F191: decide si un evento de puerta debe abrir/registrar movimiento en
+     * las ocupaciones físicas (F143) y grabar evidencia de cámara (F141).
+     *
+     * Un reporte periódico del contacto repite el valor ya vigente; no es una
+     * apertura nueva y no debe crear una ocupación fantasma ni un clip con la
+     * puerta quieta. La primera apertura tras un cierre y las aperturas con
+     * credencial se siguen registrando.
+     */
+    public static function shouldRecordDoorMovement(
+        bool $simulated,
+        string $sensor,
+        string $value,
+        bool $doorRepeat,
+        bool $hasRawEvent
+    ): bool {
+        return !$simulated
+            && !$doorRepeat
+            && $hasRawEvent
+            && strtoupper($sensor) === PresenceEvent::SENSOR_PROXIMITY
+            && strtoupper($value) === PresenceEvent::VALUE_OPEN;
+    }
+
+    /**
      * Efectos externos del motor STANDARD, siempre fuera de la transacción.
      *
      * @param array<string,mixed> $result
@@ -1417,7 +1440,13 @@ final class IotSessionService
 
         $sensor = strtoupper((string) ($event['sensor'] ?? ''));
         $value = strtoupper((string) ($event['value'] ?? ''));
-        if (!$simulated && $sensor === PresenceEvent::SENSOR_PROXIMITY && $value === PresenceEvent::VALUE_OPEN && $rawEvent !== null) {
+        // F191: un `OPEN` repetido del contacto (reporte periódico del estado ya
+        // vigente, p. ej. el heartbeat horario del SNZB-04P) NO es una apertura
+        // nueva. Antes abría una ocupación `SENSORS` fantasma y grababa un clip
+        // de cámara con la puerta quieta (HOTEL2 2026-12-01). La primera
+        // apertura tras un cierre y las aperturas con credencial se registran
+        // igual.
+        if (self::shouldRecordDoorMovement($simulated, $sensor, $value, $doorRepeat, $rawEvent !== null)) {
             $movement = \App\Domain\RoomOccupations\RoomOccupationService::doorMovementSafe(
                 $room->id,
                 $evtUtc,

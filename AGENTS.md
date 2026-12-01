@@ -307,6 +307,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F187 Intercambio real del ESP entre packs** | **`DevicePackSwapTest` + BLOCK 119** | **Implementado: `DevicePackSwapService` (`swap`/`move`, solo `RPI`), transacción con `FOR UPDATE`, un ESP por pack (`409 pack_has_multiple_esp`), etiqueta reescrita solo desde el código del pack (`retagLabel`) y auditoría `device_pack_swap`; `POST /api/v1/devices/pack-swap` y `/pack-move` con dry-run por defecto, CLI `bin/device-pack-swap.php` y `PATCH /devices` ya no deja dos ESP en un pack; el listado de packs y la tarjeta de dispositivos publican `pack_code`/`declared_pack`/`pack_mismatch` y muestran «GRABADO …» aunque el ESP esté caído; sin migración, sin Tuya y sin pollers** |
 | **F188 Veracidad de ocupación en huecos asignados** | **`RoomOccupancyTruthTest`/`MapRoomViewBuilderTest`/`StayStateMachineTest`/`room-visual.test.js` + BLOCK 120** | **Implementado: veredicto único `RoomOccupancyTruth`, `occupancy_truth` aditivo en `/map/state`, el plano no pinta dentro sin evidencia, `exit-scan` y `exitDetected()` cubren `OVERSTAY`, CLI `bin/map-occupancy-audit.php` (dry-run/`--apply` con snapshot y auditoría); sin migración, sin Tuya y sin pollers** |
 | **F190 Veracidad de episodios de ocupación** | **`StandardOccupancyExitSilenceTest` (15)/`OccupationEpisodeAuditorTest` (15) + BLOCK F190** | **Implementado: la verificación de salida espera la ventana de ausencia por silencio antes de convertirse en incertidumbre, la cancelación guarda su motivo, `bin/occupation-audit.php` detecta y divide episodios físicos fusionados (credencial o apertura tras ≥5 min de vaciedad) con snapshot y rollback; 503 separada en 3 episodios y 11 ocupaciones más reparadas; sin migración, sin Tuya y sin pollers** |
+| **F191 Repetición del contacto no crea ocupación** | **`DoorRepeatOccupationTest` (15) + BLOCK 121** | **Implementado: `postStandardCommit` exige `door_repeat=false` antes de abrir ocupaciones F143 o clips F141; el heartbeat horario del SNZB-04P ya no genera fantasmas; `bin/occupation-door-repeat-audit.php` detecta y purga solo con `--apply`; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F187 — Intercambio real del ESP entre packs
@@ -3142,6 +3143,43 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   puerta cerrada y última lectura `ABSENT`. Si se quiere desactivar, poner
   `RADAR_SILENCE_ABSENCE_SECONDS=0` (vuelve al comportamiento anterior).
 - **Sin migración, sin Tuya y sin pollers.**
+
+### F191 — Repetición del contacto no crea ocupación
+
+- **Incidente (HOTEL2, 2026-12-01)**: el SNZB-04P `0x403802fffe02f33d` republica
+  su estado cacheado cada ~1 h. Con `door_state=OPEN` desde las 06:51 y sin
+  ningún `CLOSED`, cada `PROXIMITY=OPEN` repetido (06:52, 07:52, 08:51) abrió una
+  ocupación `SENSORS` de un solo `DOOR_MOVEMENT` que expiró con `ENTRY_TIMEOUT`
+  (`ENTRY_NOT_CONFIRMED`): fantasmas 608–611 (y 606) y un clip de cámara de 15 s
+  por cada uno con la puerta quieta.
+- **Causa**: `IotSessionService::postStandardCommit()` creaba la ocupación F143 y
+  la evidencia F141 con cualquier `PROXIMITY=OPEN`, sin mirar
+  `$result['door_repeat']`. El motor `StandardOccupancyEngine` sí lo calculaba y
+  la luz (F124/F180) ya lo respetaba; las ocupaciones y los clips no.
+- **Corrección**: `IotSessionService::shouldRecordDoorMovement()` (predicado puro)
+  exige `!$simulated`, `!$doorRepeat`, evento crudo y `PROXIMITY=OPEN`. La
+  primera apertura tras un cierre y las aperturas con credencial se siguen
+  registrando igual. `doorMovementSafe` y `HotelCameraRecordingService::movementSafe`
+  tienen un único llamador (ese `if`), así que no hay otra ruta sin proteger.
+- **Auditoría**: `php bin/occupation-door-repeat-audit.php [--room=CODE]
+  [--since=YYYY-MM-DD] [--json=PATH] [--apply] [--rollback=SNAPSHOT]`. Detecta
+  `SENSORS` + `ENTRY_NOT_CONFIRMED` con exactamente un `DOOR_MOVEMENT` (y
+  opcional `ENTRY_TIMEOUT`) cuyo `presence_event_id` repite un `PROXIMITY`
+  aplicado anterior dentro de 2 h sin `CLOSED` entre ambos. Dry-run por defecto;
+  `--apply` guarda snapshot en `api/run/`, borra ocupación, participantes,
+  eventos y las filas de `hotel_camera_events`/`hotel_camera_clips` en
+  transacción y audita `occupation_door_repeat_purged`. Los ficheros de vídeo no
+  se borran para que el snapshot sea reversible.
+- **Datos (2026-12-01)**: dry-run detecta 20 ocupaciones (HOTEL2 609/610/611,
+  PROTO2 341/602/603/604, HOTEL7 421/440/442/453/482/501/594/596/597/598/599 y
+  HOTEL2 513/516). **No** incluye 606/608: su `OPEN` sigue a un `CLOSED`
+  aplicado, así que son aperturas reales (sin presencia) y quedan para revisión
+  manual, no se purgan automáticamente.
+- **Verificación**: `php tests/Unit/DoorRepeatOccupationTest.php` (15) y BLOCK
+  121 del runner (unit, guard estático, único llamador, dry-run sin escrituras).
+- **Pendiente físico**: el sensor de HOTEL2 sigue reportando `OPEN` sin `CLOSED`
+  desde las 06:51; revisar montaje/polaridad. Sin migración, sin Tuya y sin
+  pollers.
 
 ### F149.11 — Listado de ocupaciones del plano de Vía Valentia
 
