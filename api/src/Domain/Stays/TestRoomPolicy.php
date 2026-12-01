@@ -6,7 +6,7 @@ namespace App\Domain\Stays;
 use InvalidArgumentException;
 
 /**
- * TestRoomPolicy — F193.
+ * TestRoomPolicy — F194.
  *
  * Política única de las salas que pueden recibir estancias de un script de
  * prueba, demo o simulador. Solo la sala sintética de la regresión, cuyo código

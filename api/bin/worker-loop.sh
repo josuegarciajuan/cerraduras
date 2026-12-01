@@ -33,6 +33,7 @@ case "$worker" in
   outbox-worker)   cmd=(php bin/outbox-worker.php);   tick=30 ;;
   anomaly-scanner) cmd=(php bin/anomaly-scanner.php); tick=5 ;;
   zigbee-transfers) cmd=(php bin/zigbee-transfer-worker.php); tick=2 ;;
+  hotel-clip-uploader) cmd=(php bin/hotel-clip-uploader.php); tick=2 ;;
   *)
     echo "[worker-loop] worker desconocido: '${worker}'" >&2
     exit 2

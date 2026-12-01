@@ -14,7 +14,7 @@ namespace App\Domain\Stays;
  *   a) sin ninguna referencia VB6 (emisión de QR de pruebas);
  *   b) `vb6_codtic=1` + `vb6_codcli=1` + `vb6_codalq IS NULL` (INSERT directo
  *      del runner en los bloques 21, 22, F41 y F42);
- *   c) F193: `vb6_codhab_raw = 'DEMO_F120'` (estancia creada por el fixture
+ *   c) F194: `vb6_codhab_raw = 'DEMO_F120'` (estancia creada por el fixture
  *      demo). Solo se aplica con `--demo-and-test-rooms`.
  *
  * Una estancia con `vb6_codalq` informado (reserva con datos reales) nunca
@@ -61,7 +61,7 @@ final class TestStaySignature
             return true;
         }
 
-        // F193: estancia del fixture demo (marca propia, sin reserva real).
+        // F194: estancia del fixture demo (marca propia, sin reserva real).
         return $codalq === null
             && (string) ($row['vb6_codhab_raw'] ?? '') === self::DEMO_ROOM_MARK;
     }

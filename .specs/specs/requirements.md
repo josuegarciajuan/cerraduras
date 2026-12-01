@@ -15923,26 +15923,75 @@ cliente: no hay datos, endpoints ni migraciones nuevos.
   sin hacer peticiones. Sin migración, sin endpoints nuevos, sin Tuya y sin
   pollers.
 
-## Fase F193 — Ningún script de prueba crea estancias en salas reales ni demo (RF-F193.1…RF-F193.4)
+# Fase 193 — Clips de las cámaras del hotel en el almacén remoto `mail`
 
-- **RF-F193.1.** Solo la sala sintética cuyo código empieza por `TST-` puede
+**Decisión del operador (2026-12-01).** Los vídeos que genera cada entrada o
+salida de una habitación con cámara se guardan en el nodo `mail`
+(reconocimientoFacial de producción, tailnet `100.106.48.118`), comprimidos y
+durante **30 días**. Siguen reproduciéndose desde el navegador con la misma URL
+y la misma autenticación: el navegador nunca habla con `mail`.
+
+- **RF-771.** Todo clip `SAVED` del hotel se sube al nodo de almacén y se sirve
+  desde allí. El disco de cerraduras no conserva copia del MP4 una vez
+  verificada la subida.
+- **RF-772.** La subida verifica **sha256 y tamaño**; el fichero local se borra
+  solo cuando el almacén confirma que los bytes guardados coinciden. Sin
+  verificación no hay borrado.
+- **RF-773.** Un clip que el recorder puede **ampliar** (segundo evento en la
+  misma cámara) no se sube hasta que lleva una ventana de gracia cerrada
+  (`HOTEL_CAMERA_CLIP_SECONDS + 5 s` desde el último `stop_after`). Nunca se
+  sube una cola de MP4 a medio escribir.
+- **RF-774.** Los clips se recomprimen en el nodo a **H.264 `slow`, CRF 30,
+  10 fps, sin audio, `+faststart`**. Se valida con `ffprobe` (duración ±1 s y al
+  menos un frame) y solo se sustituye el original si el nuevo es más pequeño.
+  El formato resultante lo reproduce cualquier navegador: no se usa HEVC ni AV1.
+- **RF-775.** Retención de **30 días** configurable (`HOTEL_CAMERA_RETENTION_DAYS`).
+  El borrado elimina el fichero remoto y marca la fila `DELETED` conservando la
+  auditoría. Una pasada nunca borra más del 20 % del total almacenado.
+- **RF-776.** `GET /api/v1/hotel-camera-clips/{id}/video` sirve el clip desde
+  donde esté (local o remoto) con soporte completo de `Range`, `ETag` y `416`,
+  de forma transparente para `/panel`, `/viavalentia` y las ocupaciones. El
+  póster y los metadatos siguen en local.
+- **RF-777.** Tres modos operativos: `local` (comportamiento anterior),
+  `shadow` (sube y verifica, no borra ni lee de remoto) y `remote` (borra local
+  tras verificar y sirve de remoto). Rollback inmediato con una variable.
+- **RF-778.** La subida es una cola con reintentos y espera exponencial. Si el
+  nodo no responde, los clips se acumulan en local sin perderse; `health/deep`
+  publica cola pendiente, fallos y espacio libre. Se avisa si la cola supera
+  `HOTEL_CAMERA_UPLOAD_MAX_QUEUE_MB`.
+- **RF-779.** Los clips históricos en local se migran con un CLI (dry-run por
+  defecto, reanudable). Los que ya superan la retención no se suben: se purgan.
+- **RF-780.** El nodo dispone de scripts versionados, instalador idempotente y
+  una batería `selftest.sh` que verifica el gate, la subida, la compresión y la
+  retención sin depender de la red.
+- **RF-781.** Seguridad del almacén: usuario sin privilegios, clave SSH
+  dedicada con `command=` restringido, sshd propio escuchando **solo** en el
+  tailnet y en loopback (puerto 2222), sin shell ni reenvíos. No se expone
+  ningún puerto público.
+- **RF-782.** Sin Tuya, sin MQTT nuevo, sin pollers de sistema y sin cambios en
+  grabación, cerradura, QR, ocupación o luz. La única dependencia nueva es el
+  nodo de almacén.
+
+## Fase F194 — Ningún script de prueba crea estancias en salas reales ni demo (RF-F194.1…RF-F194.4)
+
+- **RF-F194.1.** Solo la sala sintética cuyo código empieza por `TST-` puede
   recibir estancias de un script de prueba, demo o simulador. Quedan prohibidas
   las salas reales, las `DEMO-*` y cualquier otra sala sintética histórica
   (`F38-*`, `F96-*`, `F126-*`…). La política vive en un único lugar
   (`TestRoomPolicy`) y se aplica antes de escribir.
-- **RF-F193.2.** `bin/sim-scenario.php` sin `--room-id` no hace nada (SKIP con
+- **RF-F194.2.** `bin/sim-scenario.php` sin `--room-id` no hace nada (SKIP con
   exit 0) y no toca la base de datos; con `--room-id` solo acepta una sala
   `TST-*` y rechaza el resto con exit distinto de cero sin crear nada. Se
   elimina `--allow-real`. `bin/dev-create-stay.php` aplica la misma política y
   también pierde `--allow-real`.
-- **RF-F193.3.** El runner de regresión y los tests unitarios que escriben
+- **RF-F194.3.** El runner de regresión y los tests unitarios que escriben
   estancias usan exclusivamente la sala sintética `TST-*` que crean y borran
   (incluidas F126 y F188). Las claves de idempotencia de prueba se retiran al
   terminar. La guardia compara, al arrancar y al terminar, todas las estancias
   de salas cuyo código no empieza por `TST-` y falla si aparecen nuevas,
   listando `code`/`id`; avisa (sin fallar) si crecen las claves de idempotencia
   de prueba.
-- **RF-F193.4.** El fixture `panel-demo-fixture.php` deja de crear estancias
+- **RF-F194.4.** El fixture `panel-demo-fixture.php` deja de crear estancias
   (Opción A). El purgador incluye los prefijos de idempotencia reales
   (`test-qr-r2`, `test-validate-r1`, `tsk235`, `f59-real`, `sim-qr`, `e2e-f54`,
   `f127-code`, `test-close`) y una opción `--demo-and-test-rooms` que purga con

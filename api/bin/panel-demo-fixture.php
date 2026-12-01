@@ -13,7 +13,7 @@ declare(strict_types=1);
  *   - Solo toca salas marcadas con notes = 'DEMO_F120' y código DEMO-*.
  *   - No asigna packs, dispositivos ni automatizaciones físicas.
  *   - No crea ficheros de vídeo: las grabaciones demo son metadatos DISCARDED.
- *   - F193 (Opción A): no crea estancias, QR ni deudas. El fixture se apoya en
+ *   - F194 (Opción A): no crea estancias, QR ni deudas. El fixture se apoya en
  *     eventos de acceso y anomalías de la sala; el histórico queda limpio.
  *   - Idempotente: --create omite lo que ya existe; --purge borra solo lo marcado.
  *   - Cero llamadas a Tuya.
@@ -74,7 +74,7 @@ function createStandardDemo(PDO $pdo, int $roomId, string $mark): array
 {
     $created = [];
 
-    // F193 (Opción A): el fixture ya NO crea estancias, QR ni deudas. El panel
+    // F194 (Opción A): el fixture ya NO crea estancias, QR ni deudas. El panel
     // demo se apoya en la anomalía y el evento de acceso de la sala; las
     // estancias de demostración se eliminaron del fixture para no contaminar
     // el histórico con estancias fantasma.

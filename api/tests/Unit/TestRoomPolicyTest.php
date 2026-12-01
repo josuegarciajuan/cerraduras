@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * F193 — política única de sala de prueba.
+ * F194 — política única de sala de prueba.
  *
  * Solo las salas `TST-*` pueden recibir estancias de un script de prueba,
  * demo o simulador. Las salas reales, las `DEMO-*` y las sintéticas históricas
@@ -29,7 +29,7 @@ function check(string $label, bool $ok, string $detail = ''): void
     echo "  FAIL  {$label}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
 }
 
-echo "F193 — política de sala de prueba\n";
+echo "F194 — política de sala de prueba\n";
 
 foreach (['TST-1', 'TST-QR1-123', 'TST-F126-99', '  TST-X  '] as $code) {
     check("acepta '{$code}'", TestRoomPolicy::isSyntheticCode($code));

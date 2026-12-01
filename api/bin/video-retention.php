@@ -35,9 +35,11 @@ use App\Support\Config;
 
 Config::load(__DIR__ . '/../.env');
 
-$opts = getopt('', ['hours:', 'dry-run', 'help']);
+$opts = getopt('', ['hours:', 'hotel-days:', 'dry-run', 'help']);
 if (isset($opts['help'])) {
-    fwrite(STDOUT, "Uso: php bin/video-retention.php [--hours=24] [--dry-run]\n");
+    fwrite(STDOUT, "Uso: php bin/video-retention.php [--hours=24] [--hotel-days=30] [--dry-run]\n");
+    fwrite(STDOUT, "  --hours       retención de almacén y timbre (def. video.retention_hours o 24)\n");
+    fwrite(STDOUT, "  --hotel-days  retención de clips del hotel (def. HOTEL_CAMERA_RETENTION_DAYS o 30)\n");
     exit(0);
 }
 
@@ -155,14 +157,55 @@ if ($tableExists($pdo, 'camera_recordings')) {
     }
 }
 
-// 1b. hotel (hotel_camera_clips): fila DELETED, conserva auditoría.
+// 1b. hotel (hotel_camera_clips): F193, 30 días y borrado también en el nodo.
+//     La fila se marca DELETED (auditoría) solo cuando el fichero remoto ya no
+//     existe: si el nodo no responde, se reintenta en la siguiente pasada y la
+//     retención propia del nodo (30 d) actúa como red de seguridad.
 if ($tableExists($pdo, 'hotel_camera_clips')) {
+    $hotelDays = isset($opts['hotel-days'])
+        ? max(1, (int) $opts['hotel-days'])
+        : max(1, (int) ($setting($pdo, 'video.hotel_retention_days', 0)
+            ?: (int) (Config::get('HOTEL_CAMERA_RETENTION_DAYS', '30') ?? 30)));
+    $hotelCutoff = gmdate('Y-m-d H:i:s.v', time() - $hotelDays * 86400);
+    $store = null;
+    try {
+        $store = \App\Domain\HotelCameras\HotelClipStoreFactory::make($api);
+    } catch (Throwable $e) {
+        $store = null;
+    }
+
     $stmt = $pdo->prepare(
-        "SELECT id, file_path, poster_path FROM hotel_camera_clips
-          WHERE status='SAVED' AND stopped_at IS NOT NULL AND stopped_at < :cut"
+        "SELECT cl.id, cl.file_path, cl.poster_path, cl.storage_state, cl.remote_path,
+                c.code AS camera_code
+           FROM hotel_camera_clips cl
+           JOIN hotel_cameras c ON c.id = cl.camera_id
+          WHERE cl.status='SAVED'
+            AND COALESCE(cl.stopped_at, cl.stop_after) < :cut"
     );
-    $stmt->execute([':cut' => $cutoff]);
+    $stmt->execute([':cut' => $hotelCutoff]);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+        $state = (string) ($row['storage_state'] ?? 'LOCAL');
+        $remoteOk = true;
+        if (in_array($state, ['REMOTE', 'COMPRESSED', 'UPLOAD_FAILED'], true)) {
+            if ($store === null || $store->mode() === \App\Domain\HotelCameras\HotelClipStore::MODE_LOCAL) {
+                $remoteOk = false;
+            } else {
+                $clipRow = [
+                    'id' => (int) $row['id'],
+                    'camera_code' => (string) ($row['camera_code'] ?? ''),
+                ];
+                // La fecha del camino remoto sale de requested_at; se recupera
+                // de la propia ruta guardada para no depender de otra columna.
+                if (preg_match('#/(\d{4}-\d{2}-\d{2})/#', (string) ($row['remote_path'] ?? ''), $m)) {
+                    $clipRow['requested_at'] = $m[1];
+                }
+                $remoteOk = $dry ? true : $store->delete($clipRow);
+            }
+        }
+        if (!$remoteOk) {
+            fwrite(STDOUT, "[video-retention] clip {$row['id']}: el almacén no confirmó el borrado; se reintenta\n");
+            continue;
+        }
         $unlink($safePath($row['file_path'] ?? null));
         $unlink($safePath($row['poster_path'] ?? null));
         if (!$dry) {

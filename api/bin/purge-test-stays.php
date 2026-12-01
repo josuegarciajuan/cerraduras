@@ -38,7 +38,7 @@ declare(strict_types=1);
  *                          idempotencia de la regresión en cualquier sala.
  *
  * Las claves de idempotencia de prueba se borran siempre, aunque su estancia ya
- * no exista (F193).
+ * no exista (F194).
  *
  * Orden FK-safe:
  *   qr_credentials (RESTRICT) → debts (RESTRICT) →
@@ -83,7 +83,7 @@ foreach (array_slice($argv, 1) as $arg) {
         // regresión y de los simuladores, en cualquier sala.
         $fromIdempotency = true;
     } elseif ($arg === '--demo-and-test-rooms') {
-        // Salas DEMO-* con la misma firma + claves de idempotencia (F193).
+        // Salas DEMO-* con la misma firma + claves de idempotencia (F194).
         $demoAndTestRooms = true;
         $fromIdempotency = true;
     } else {
@@ -95,7 +95,7 @@ foreach (array_slice($argv, 1) as $arg) {
 if ($help) {
     $prefixList = implode(', ', TestStaySignature::idempotencyPrefixes());
     echo <<<TXT
-purge-test-stays.php — F192/F193
+purge-test-stays.php — F192/F194
 
   --rooms=101,102     códigos de habitación a purgar (def. 101,102)
   --demo-and-test-rooms  añade DEMO-* (misma firma) y claves de idempotencia
@@ -182,7 +182,7 @@ function insertRow(PDO $pdo, string $table, array $row): void
 
 $pdo = PdoFactory::make();
 $codes = roomCodesSql($rooms);
-// F193: --demo-and-test-rooms incluye las salas DEMO-* con la misma firma.
+// F194: --demo-and-test-rooms incluye las salas DEMO-* con la misma firma.
 $roomScope = $demoAndTestRooms
     ? "(r.code IN {$codes} OR r.code LIKE 'DEMO-%')"
     : "r.code IN {$codes}";

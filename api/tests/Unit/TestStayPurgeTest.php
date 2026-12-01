@@ -70,7 +70,7 @@ check(
 );
 
 check(
-    'la marca del fixture demo (DEMO_F120) es de prueba (F193)',
+    'la marca del fixture demo (DEMO_F120) es de prueba (F194)',
     TestStaySignature::matches(['vb6_codhab_raw' => 'DEMO_F120', 'vb6_codalq' => null])
 );
 
@@ -141,11 +141,11 @@ check(
     !preg_match('/-d \'\{"room_id":1,"duracion_minutos":60\}\'/', $runnerSrc)
 );
 check(
-    'el runner tiene la guardia global de estancias (F193)',
+    'el runner tiene la guardia global de estancias (F194)',
     str_contains($runnerSrc, '_assert_no_real_room_stays') && str_contains($runnerSrc, "_real_room_stay_list")
 );
 check(
-    'la guardia F193 ignora solo las salas TST-',
+    'la guardia F194 ignora solo las salas TST-',
     preg_match("/r.code NOT LIKE 'TST-%'/", $runnerSrc) === 1
 );
 check(

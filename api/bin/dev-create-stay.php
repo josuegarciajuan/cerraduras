@@ -7,7 +7,7 @@ declare(strict_types=1);
  * Dev helper: inserts a RESERVED stay directly in the DB so we can exercise
  * /stays endpoints before QR issuance is wired (TSK-061 onwards).
  *
- * F193: solo se permite la sala sintética `TST-*`. Una sala real o DEMO se
+ * F194: solo se permite la sala sintética `TST-*`. Una sala real o DEMO se
  * rechaza sin escribir.
  *
  * Usage:
@@ -30,7 +30,7 @@ $args = array_slice($argv, 1);
 $positional = [];
 foreach ($args as $arg) {
     if ($arg === '--allow-real') {
-        fwrite(STDERR, "refusing --allow-real (F193): solo salas TST-*\n");
+        fwrite(STDERR, "refusing --allow-real (F194): solo salas TST-*\n");
         exit(2);
     }
     $positional[] = $arg;
@@ -46,7 +46,7 @@ if ($roomId <= 0) {
 
 $pdo = PdoFactory::make();
 
-// F193: helper de desarrollo. No debe dejar estancias en salas reales ni DEMO.
+// F194: helper de desarrollo. No debe dejar estancias en salas reales ni DEMO.
 $codeStmt = $pdo->prepare('SELECT code FROM rooms WHERE id = :id LIMIT 1');
 $codeStmt->execute([':id' => $roomId]);
 $roomCode = (string) ($codeStmt->fetchColumn() ?: '');

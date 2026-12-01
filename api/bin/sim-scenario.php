@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * sim-scenario.php — F15 (TSK-161) · F193
+ * sim-scenario.php — F15 (TSK-161) · F194
  *
  * Executes a complete simulated stay flow:
  *   1. Use --room-id N (obligatorio; solo salas TST-*)
@@ -19,7 +19,7 @@ declare(strict_types=1);
  * Usage:
  *   php bin/sim-scenario.php --room-id N [--api-base http://127.0.0.1:8080]
  *
- * F193: este script crea una estancia. Solo se permite la sala sintética
+ * F194: este script crea una estancia. Solo se permite la sala sintética
  * `TST-*` que el runner crea y borra. Sin `--room-id` no hace nada (SKIP) y
  * una sala real o DEMO se rechaza con exit 2 sin escribir.
  *
@@ -56,12 +56,12 @@ foreach ($argv as $i => $arg) {
         $apiBase = rtrim(substr($arg, 11), '/');
     }
     if ($arg === '--allow-real') {
-        fwrite(STDERR, "[sim-scenario] --allow-real ya no existe (F193): solo salas TST-*.\n");
+        fwrite(STDERR, "[sim-scenario] --allow-real ya no existe (F194): solo salas TST-*.\n");
         exit(2);
     }
 }
 
-// F193: sin sala explícita no se hace nada. No se abren claves ni BD.
+// F194: sin sala explícita no se hace nada. No se abren claves ni BD.
 if ($roomId === null) {
     echo "[sim-scenario] SKIP: falta --room-id.\n";
     echo "[sim-scenario]       Solo el runner puede invocarlo con una sala TST-*:\n";
@@ -135,7 +135,7 @@ function apiRequest(
 
 echo "[sim-scenario] Starting simulated stay flow...\n";
 
-// --- Step 1: Resolve the room (F193) ---
+// --- Step 1: Resolve the room (F194) ---
 // Solo la sala sintética TST-* que crea el runner. El SKIP sin --room-id ya se
 // resolvió antes de cargar claves o abrir la BD.
 try {

@@ -12832,24 +12832,58 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   `demo-room.test.js`, Playwright `occupations.spec.js`, fase 26 de
   `verify-f149.sh` y documentación (`docs/ops-viavalentia.md`, `AGENTS.md`).
 
-## Fase F193 — Ningún script de prueba crea estancias en salas reales ni demo
+# Fase 193 — Clips del hotel en el almacén remoto `mail`
 
-- **TSK-F193-01.** (RF-F193.1) `App\Domain\Stays\TestRoomPolicy` puro con
+- [x] TSK-F193-01. (RF-780, RF-781) `ops/hotel-clip-store/`: gate, compresión,
+  retención, unidades systemd, sshd dedicado, instalador idempotente, selftest
+  y README de operación.
+- [ ] TSK-F193-02. (RF-777, RF-782) Migración `0173` y variables de entorno con
+  el modo `local` como defecto.
+- [ ] TSK-F193-03. (RF-771, RF-772, RF-781) `RemoteClipStore` + cliente del
+  gate (`HotelClipStore` con `put/stat/read/delete/df`), clave restringida y
+  `ControlMaster`.
+- [ ] TSK-F193-04. (RF-771, RF-772, RF-773) `HotelClipUploader`: ventana de
+  gracia, máquina de estados, verificación sha256/tamaño y borrado local solo
+  tras confirmar.
+- [ ] TSK-F193-05. (RF-778) Worker `bin/hotel-clip-uploader.php`, reintentos con
+  espera exponencial, tope de cola y arranque/parada en `start-all.sh`/`stop-all.sh`.
+- [ ] TSK-F193-06. (RF-776) Lectura remota con `Range` en
+  `HotelCameraRecordingController` y `503` con `Retry-After` si el almacén no
+  responde; `storage` aditivo en el clip.
+- [ ] TSK-F193-07. (RF-775) Retención de 30 días: remoto + local, marca
+  `DELETED`, guarda del 20 %.
+- [ ] TSK-F193-08. (RF-778) `checks.hotel_clip_storage` en `health/deep` y
+  worker en `system-status`.
+- [ ] TSK-F193-09. (RF-779) `bin/hotel-clip-migrate.php` y
+  `bin/hotel-clip-audit.php`.
+- [ ] TSK-F193-10. (RF-772…RF-778) Tests: `HotelClipStoreTest`,
+  `HotelClipUploaderTest`, `HotelClipRangeProxyTest`,
+  `HotelClipRetentionTest`, `HotelClipStorageContractTest`.
+- [ ] TSK-F193-11. (RF-771…RF-778) Bloque de integración en `run-tests.sh`:
+  grabar → subir → verificar → borrar local → leer remoto → comprimir → leer
+  comprimido, con el nodo caído y recuperado.
+- [ ] TSK-F193-12. (RF-776, RF-779, RF-782) E2E de reproducción, despliegue
+  `shadow → remote`, migración del histórico, regresión y documentación
+  (`AGENTS.md`, `docs/ops`, README del nodo).
+
+## Fase F194 — Ningún script de prueba crea estancias en salas reales ni demo
+
+- **TSK-F194-01.** (RF-F194.1) `App\Domain\Stays\TestRoomPolicy` puro con
   `isSyntheticCode`, `safeRoomCode` y `assertSafeRoom` (motivo
   `not_synthetic_room`); test `TestRoomPolicyTest`.
-- **TSK-F193-02.** (RF-F193.2) `sim-scenario.php` sin selección automática,
+- **TSK-F194-02.** (RF-F194.2) `sim-scenario.php` sin selección automática,
   SKIP sin `--room-id`, validación `TST-*` y sin `--allow-real`;
   `dev-create-stay.php` con la misma validación.
-- **TSK-F193-03.** (RF-F193.3) Runner: F126/F188 con salas `TST-*`, revisión de
+- **TSK-F194-03.** (RF-F194.3) Runner: F126/F188 con salas `TST-*`, revisión de
   los `INSERT INTO stays`, limpieza de claves de idempotencia en el `trap` y
   guardia global de estancias no `TST-*` con aviso de claves.
-- **TSK-F193-04.** (RF-F193.3) `QrTestControllerTest` y `RoomPackResetTest`
+- **TSK-F194-04.** (RF-F194.3) `QrTestControllerTest` y `RoomPackResetTest`
   sobre salas sintéticas con aserción explícita.
-- **TSK-F193-05.** (RF-F193.4) `panel-demo-fixture.php` sin estancias; ajuste de
+- **TSK-F194-05.** (RF-F194.4) `panel-demo-fixture.php` sin estancias; ajuste de
   `PanelV21Test`/BLOCK 89.
-- **TSK-F193-06.** (RF-F193.4) Prefijos completos en `TestStaySignature`,
+- **TSK-F194-06.** (RF-F194.4) Prefijos completos en `TestStaySignature`,
   `--demo-and-test-rooms`, purga de claves sin estancia y nuevos casos en
   `TestStayPurgeTest`.
-- **TSK-F193-07.** (RF-F193.1…RF-F193.4) Verificación: `php -l`, units
+- **TSK-F194-07.** (RF-F194.1…RF-F194.4) Verificación: `php -l`, units
   afectados, simuladores contra BD, `bash api/bin/run-tests.sh`, dry-run del
   purgador y documentación en `AGENTS.md`.

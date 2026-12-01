@@ -92,8 +92,8 @@ $mig = src('migrations/0146_room_type_normal_to_standard.sql');
 c(str_contains($mig, "DELETE FROM `room_types`") && str_contains($mig, 'worker_role_room_types'), 'fusión y borrado de TIPO_NORMAL');
 c(str_contains(src('bin/panel-demo-fixture.php'), 'DEMO_F120'), 'fixture demo marcado');
 c(str_contains(src('bin/panel-demo-fixture.php'), '--purge'), 'purga del fixture');
-// F193: el fixture ya no crea estancias (Opción A).
-c(!preg_match('/INSERT INTO stays/i', src('bin/panel-demo-fixture.php')), 'fixture demo sin estancias (F193)');
+// F194: el fixture ya no crea estancias (Opción A).
+c(!preg_match('/INSERT INTO stays/i', src('bin/panel-demo-fixture.php')), 'fixture demo sin estancias (F194)');
 c(str_contains($html, 'loadWorkerRoles()'), 'alta de trabajador carga roles');
 
 // ── Accesibilidad / móvil ────────────────────────────────────────────────

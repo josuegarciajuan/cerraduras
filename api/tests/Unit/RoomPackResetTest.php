@@ -79,7 +79,7 @@ $stmt = $pdo->prepare("SELECT id, status FROM rooms WHERE code = 'TST-PR-1' LIMI
 $stmt->execute();
 $testRoom = $stmt->fetch();
 if (!$testRoom) {
-    // Create a test room (F193: TST-* y con un room_type real existente).
+    // Create a test room (F194: TST-* y con un room_type real existente).
     $typeId = (int) ($pdo->query('SELECT id FROM room_types ORDER BY id ASC LIMIT 1')->fetchColumn() ?: 0);
     if ($typeId <= 0) {
         echo "  ⚠️  No hay room_types — tests saltados\n";
@@ -96,10 +96,10 @@ if (!$testRoom) {
         ->execute([':id' => $testRoomId]);
 }
 
-// F193: la sala de prueba es sintética (TST-*) y nunca una habitación real.
+// F194: la sala de prueba es sintética (TST-*) y nunca una habitación real.
 $testRoomCode = (string) $pdo->query("SELECT code FROM rooms WHERE id = {$testRoomId}")->fetchColumn();
 if (str_starts_with($testRoomCode, 'TST-')) {
-    pass('sala de prueba sintética TST-PR (F193)');
+    pass('sala de prueba sintética TST-PR (F194)');
 } else {
     fail("la sala de prueba no es sintética (got {$testRoomCode})");
 }
