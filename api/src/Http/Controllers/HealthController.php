@@ -302,6 +302,68 @@ final class HealthController
             $checks['hotel_cameras'] = ['status' => 'unknown', 'message' => $e->getMessage()];
         }
 
+        // F192: almacén remoto de clips. Solo lectura: una consulta local y una
+        // llamada `df` al nodo (misma conexión SSH que usa la API).
+        $checks['hotel_clip_storage'] = (function () use ($pdo): array {
+            $mode = \App\Domain\HotelCameras\HotelClipStoreFactory::mode();
+            $out = [
+                'mode' => $mode,
+                'status' => 'ok',
+                'reachable' => null,
+                'queued_clips' => 0,
+                'queued_bytes' => 0,
+                'failed' => 0,
+                'remote_clips' => 0,
+                'compressed_clips' => 0,
+                'free_bytes' => null,
+                'total_bytes' => null,
+                'last_upload_at' => null,
+                'last_compress_at' => null,
+                'degraded' => false,
+            ];
+            try {
+                $summary = (new \App\Domain\HotelCameras\HotelCameraRepository($pdo))->storageSummary();
+                foreach (['queued_clips', 'queued_bytes', 'failed', 'remote', 'compressed'] as $k) {
+                    $map = ['remote' => 'remote_clips', 'compressed' => 'compressed_clips'];
+                    $out[$map[$k] ?? $k] = (int) ($summary[$k] ?? 0);
+                }
+                $out['last_upload_at'] = $summary['last_upload_at'] ?? null;
+                $out['last_compress_at'] = $summary['last_compress_at'] ?? null;
+            } catch (\Throwable $e) {
+                $out['status'] = 'unknown';
+                $out['error'] = $e->getMessage();
+                return $out;
+            }
+            if ($mode === \App\Domain\HotelCameras\HotelClipStore::MODE_LOCAL) {
+                $out['status'] = 'disabled';
+                return $out;
+            }
+            $df = \App\Domain\HotelCameras\HotelClipStoreFactory::make(dirname(__DIR__, 2))->df();
+            $out['reachable'] = $df !== null;
+            if ($df !== null) {
+                $out['free_bytes'] = $df['free_bytes'];
+                $out['total_bytes'] = $df['total_bytes'];
+                if ($df['total_bytes'] > 0 && ($df['free_bytes'] / $df['total_bytes']) < 0.15) {
+                    $out['status'] = 'warning';
+                    $out['reason'] = 'low_disk';
+                }
+            } else {
+                $out['status'] = 'warning';
+                $out['reason'] = 'store_unreachable';
+            }
+            $maxQueueMb = Config::getInt('HOTEL_CAMERA_UPLOAD_MAX_QUEUE_MB', 2048) ?? 2048;
+            if ($out['queued_bytes'] > $maxQueueMb * 1024 * 1024) {
+                $out['status'] = 'warning';
+                $out['reason'] = 'upload_queue_over_limit';
+            }
+            if ($out['failed'] > 0) {
+                $out['status'] = 'warning';
+                $out['reason'] = $out['reason'] ?? 'upload_failed';
+            }
+            $out['degraded'] = $out['status'] !== 'ok';
+            return $out;
+        })();
+
         $httpStatus = 200;  // Always 200 — the 'status' field carries healthy/degraded
         return Response::json($httpStatus, [            'status' => $allOk ? 'healthy' : 'degraded',
             'time'   => Clock::nowIsoUtcMillis(),

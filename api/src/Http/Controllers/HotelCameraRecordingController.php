@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Domain\HotelCameras\HotelCameraRepository;
+use App\Domain\HotelCameras\HotelClipRange;
+use App\Domain\HotelCameras\HotelClipStore;
+use App\Domain\HotelCameras\HotelClipStoreFactory;
 use App\Http\Request;
 use App\Http\Response;
 use App\Support\Errors\NotFoundException;
@@ -14,18 +17,25 @@ use PDO;
  *
  * Eventos y clips del hotel. Sirve el MP4 con soporte de Range (necesario para
  * buscar dentro del vídeo) y el póster. El borrado manual está disponible; los
- * clips caducados se purgan con `bin/video-retention.php` (24 h, timer horario).
+ * clips caducados se purgan con `bin/video-retention.php`.
+ *
+ * F192: el clip puede vivir en el almacén remoto (`mail`). Si el fichero local
+ * no existe, se sirve por el gate con la misma semántica de Range. El navegador
+ * nunca habla con el nodo.
  */
 final class HotelCameraRecordingController
 {
     private string $storageRoot;
+    private ?HotelClipStore $store;
 
     public function __construct(
         private PDO $pdo,
         private HotelCameraRepository $repo,
-        ?string $storageRoot = null
+        ?string $storageRoot = null,
+        ?HotelClipStore $store = null
     ) {
         $this->storageRoot = $storageRoot ?? (dirname(__DIR__, 3) . '/data/hotel-cameras');
+        $this->store = $store;
     }
 
     public function events(Request $request): Response
@@ -86,11 +96,21 @@ final class HotelCameraRecordingController
         if ((string) $clip['status'] !== 'SAVED') {
             return Response::json(404, ['error' => 'not_found']);
         }
+
+        // F192: mientras exista el fichero local se sirve desde aquí (modo local,
+        // modo shadow y subidas pendientes). Es la ruta más rápida y no depende
+        // del nodo.
         $abs = $this->resolveSafe((string) ($clip['file_path'] ?? ''));
-        if ($abs === null || !is_file($abs)) {
-            return Response::json(404, ['error' => 'not_found']);
+        if ($abs !== null && is_file($abs)) {
+            return $this->streamFile($abs, 'video/mp4');
         }
-        return $this->streamFile($abs, 'video/mp4');
+
+        $state = (string) ($clip['storage_state'] ?? 'LOCAL');
+        if (in_array($state, ['REMOTE', 'COMPRESSED'], true)) {
+            return $this->streamRemote($clip);
+        }
+
+        return Response::json(404, ['error' => 'not_found']);
     }
 
     public function poster(Request $request): Response
@@ -121,6 +141,12 @@ final class HotelCameraRecordingController
             if ($abs !== null && is_file($abs)) {
                 @unlink($abs);
             }
+        }
+        // F192: si el clip vive en el almacén, se borra también allí. Un fallo
+        // del nodo no impide marcar la fila: la retención lo barrerá después.
+        $state = (string) ($clip['storage_state'] ?? 'LOCAL');
+        if (in_array($state, ['REMOTE', 'COMPRESSED', 'UPLOAD_FAILED'], true)) {
+            $this->store()->delete($clip);
         }
         $this->repo->markClipDeleted((int) $clip['id']);
         return Response::json(200, ['ok' => true]);
@@ -174,7 +200,84 @@ final class HotelCameraRecordingController
             'poster_url' => $playable && !empty($clip['poster_path'])
                 ? '/api/v1/hotel-camera-clips/' . $id . '/poster'
                 : null,
+            // F192: dónde vive el clip (aditivo; los clientes actuales lo ignoran).
+            'storage' => [
+                'state' => (string) ($clip['storage_state'] ?? 'LOCAL'),
+                'node' => $clip['remote_node'] ?? null,
+                'remote' => in_array((string) ($clip['storage_state'] ?? ''), ['REMOTE', 'COMPRESSED'], true),
+                'bytes_original' => isset($clip['bytes_original']) ? (int) $clip['bytes_original'] : null,
+                'bytes_final' => isset($clip['bytes_final']) ? (int) $clip['bytes_final'] : null,
+                'compressed' => (string) ($clip['storage_state'] ?? '') === 'COMPRESSED',
+            ],
         ];
+    }
+
+    private function store(): HotelClipStore
+    {
+        return $this->store ??= HotelClipStoreFactory::make(dirname(__DIR__, 3));
+    }
+
+    /**
+     * Sirve un clip que vive en el almacén remoto con la misma semántica que un
+     * fichero local: `Range`, `ETag`, `206`, `304` y `416`.
+     *
+     * @param array<string,mixed> $clip
+     */
+    private function streamRemote(array $clip): Response
+    {
+        $store = $this->store();
+        $meta = $store->stat($clip);
+        if ($meta === null) {
+            // El nodo no contesta o el fichero no está: nunca un 404 falso,
+            // porque el clip existe en la base y el fallo es del almacén.
+            return new Response(503, [
+                'Retry-After' => '10',
+                'Cache-Control' => 'no-store',
+            ], json_encode(['error' => 'storage_unavailable'], JSON_UNESCAPED_SLASHES) ?: '');
+        }
+
+        $size = (int) $meta['bytes'];
+        $etag = '"' . $meta['sha256'] . '"';
+        $headers = [
+            'Content-Type' => 'video/mp4',
+            'Accept-Ranges' => 'bytes',
+            'ETag' => $etag,
+            'Cache-Control' => 'private, max-age=3600',
+        ];
+
+        if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+            return new Response(304, $headers, '');
+        }
+
+        $range = HotelClipRange::parse($_SERVER['HTTP_RANGE'] ?? null, $size);
+        if (($range['type'] ?? 'none') === 'invalid') {
+            return new Response(416, $headers + ['Content-Range' => "bytes */{$size}"], '');
+        }
+        if (($range['type'] ?? 'none') === 'range') {
+            $start = (int) $range['start'];
+            $end = (int) $range['end'];
+            $length = (int) $range['length'];
+            $body = $store->readRange($clip, $start, $length);
+            if ($body === null) {
+                return new Response(503, [
+                    'Retry-After' => '10',
+                    'Cache-Control' => 'no-store',
+                ], json_encode(['error' => 'storage_unavailable'], JSON_UNESCAPED_SLASHES) ?: '');
+            }
+            return new Response(206, $headers + [
+                'Content-Range' => "bytes {$start}-{$end}/{$size}",
+                'Content-Length' => (string) $length,
+            ], $body);
+        }
+
+        $body = $store->readRange($clip, 0, $size);
+        if ($body === null) {
+            return new Response(503, [
+                'Retry-After' => '10',
+                'Cache-Control' => 'no-store',
+            ], json_encode(['error' => 'storage_unavailable'], JSON_UNESCAPED_SLASHES) ?: '');
+        }
+        return new Response(200, $headers + ['Content-Length' => (string) $size], $body);
     }
 
     private function resolveSafe(string $rel): ?string
@@ -208,20 +311,14 @@ final class HotelCameraRecordingController
         if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
             return new Response(304, $headers, '');
         }
-        $range = (string) ($_SERVER['HTTP_RANGE'] ?? '');
-        if ($range !== '' && preg_match('/bytes=(\d*)-(\d*)/', $range, $m)) {
-            $start = $m[1] === '' ? null : (int) $m[1];
-            $end = $m[2] === '' ? null : (int) $m[2];
-            if ($start === null && $end !== null) {
-                $start = max(0, $size - $end);
-                $end = $size - 1;
-            }
-            $start = $start ?? 0;
-            $end = ($end === null || $end >= $size) ? $size - 1 : $end;
-            if ($start > $end || $start >= $size) {
-                return new Response(416, $headers + ['Content-Range' => "bytes */{$size}"], '');
-            }
-            $length = $end - $start + 1;
+        $range = HotelClipRange::parse($_SERVER['HTTP_RANGE'] ?? null, $size);
+        if (($range['type'] ?? 'none') === 'invalid') {
+            return new Response(416, $headers + ['Content-Range' => "bytes */{$size}"], '');
+        }
+        if (($range['type'] ?? 'none') === 'range') {
+            $start = (int) $range['start'];
+            $end = (int) $range['end'];
+            $length = (int) $range['length'];
             $fp = fopen($file, 'rb');
             if ($fp === false) {
                 return Response::json(500, ['error' => 'file_error']);

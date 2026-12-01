@@ -106,6 +106,11 @@ case "$op" in
         printf 'OK %s %s\n' "$((free * 1024))" "$((total * 1024))"
         ;;
 
+    list)
+        # Inventario para auditoría: «<cam>/<fecha>/<id>.mp4 <bytes>» por línea.
+        find "$PAYLOAD" -type f -name '*.mp4' -printf '%P %s\n' 2>/dev/null | sort
+        ;;
+
     put)
         [[ ${#argv[@]} -ge 5 ]] || fail usage
         cam=$(sanitize_cam "${argv[1]}")
@@ -139,8 +144,7 @@ case "$op" in
         ;;
 
     stat)
-        [[ ${#argv[@]} -eq 4 ]] || fail usage
-        cam=$(sanitize_cam "${argv[1]}")
+        [[ ${#argv[@]} -eq 4 ]] || fail usage        cam=$(sanitize_cam "${argv[1]}")
         date=$(sanitize_date "${argv[2]}")
         id=$(sanitize_id "${argv[3]}")
         f=$(clip_path "$cam" "$date" "$id")
