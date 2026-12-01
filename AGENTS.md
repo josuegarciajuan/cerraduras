@@ -308,6 +308,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F188 Veracidad de ocupación en huecos asignados** | **`RoomOccupancyTruthTest`/`MapRoomViewBuilderTest`/`StayStateMachineTest`/`room-visual.test.js` + BLOCK 120** | **Implementado: veredicto único `RoomOccupancyTruth`, `occupancy_truth` aditivo en `/map/state`, el plano no pinta dentro sin evidencia, `exit-scan` y `exitDetected()` cubren `OVERSTAY`, CLI `bin/map-occupancy-audit.php` (dry-run/`--apply` con snapshot y auditoría); sin migración, sin Tuya y sin pollers** |
 | **F190 Veracidad de episodios de ocupación** | **`StandardOccupancyExitSilenceTest` (15)/`OccupationEpisodeAuditorTest` (15) + BLOCK F190** | **Implementado: la verificación de salida espera la ventana de ausencia por silencio antes de convertirse en incertidumbre, la cancelación guarda su motivo, `bin/occupation-audit.php` detecta y divide episodios físicos fusionados (credencial o apertura tras ≥5 min de vaciedad) con snapshot y rollback; 503 separada en 3 episodios y 11 ocupaciones más reparadas; sin migración, sin Tuya y sin pollers** |
 | **F191 Repetición del contacto no crea ocupación** | **`DoorRepeatOccupationTest` (15) + BLOCK 121** | **Implementado: `postStandardCommit` exige `door_repeat=false` antes de abrir ocupaciones F143 o clips F141; el heartbeat horario del SNZB-04P ya no genera fantasmas; `bin/occupation-door-repeat-audit.php` detecta y purga solo con `--apply`; sin migración, sin Tuya y sin pollers** |
+| **F192 Clips del hotel en el almacén remoto `mail`** | **`HotelClipPathTest`/`HotelClipRangeTest`/`HotelClipStoreTest`/`HotelClipUploaderTest`/`HotelClipStorageContractTest` + BLOCK 122** | **Implementado: los MP4 de entrada/salida se suben comprimidos al nodo `mail` (H.264 CRF 30 a 10 fps, −80 %), retención de 30 días y lectura por el mismo endpoint con `Range`; verificación sha256 antes de borrar el local; modo `shadow` previo al corte; gate SSH con sshd dedicado en el tailnet (2222) y sin abrir puertos; migración 0173; sin Tuya y sin pollers nuevos** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F187 — Intercambio real del ESP entre packs
@@ -347,6 +348,60 @@ hasta el momento (regresión completa). Debe ejecutarse:
 - **Verificación**: `php tests/Unit/DevicePackSwapTest.php` y BLOCK 119 del
   runner (dry-run, apply, move idempotente, conflictos, auditoría y listados).
   Sin migración, sin Tuya y sin pollers.
+
+### F192 — Clips del hotel en el almacén remoto `mail`
+
+- **Motivo**: los vídeos de entrada y salida de cada habitación se acumulaban en
+  cerraduras con retención de 24 h. Se mueven al nodo `mail`
+  (reconocimientoFacial prod, tailnet `100.106.48.118`), comprimidos y durante
+  30 días, sin cambiar la URL ni la autenticación del navegador.
+- **Topología**: `hotel-clip-uploader` sube cada clip cerrado por SSH al gate
+  del nodo; `GET /api/v1/hotel-camera-clips/{id}/video` sirve desde local si el
+  fichero existe y, si no, hace proxy `Range` al almacén. **El navegador nunca
+  habla con `mail`** y no se abre ningún puerto público.
+- **Gate** (`ops/hotel-clip-store/gate.sh`): `ping`, `df`, `put`, `stat`,
+  `read`, `delete`, `list`. Valida el código de cámara (`^[a-z0-9][a-z0-9_-]{0,63}$`),
+  fecha ISO e id numérico, rechaza metacaracteres y comprueba que el fichero es
+  regular y no un symlink bajo `store/`. Un hash distinto no escribe nada.
+- **sshd dedicado**: Tailscale SSH intercepta el puerto 22 e **ignora**
+  `authorized_keys`; por eso el almacén usa
+  `cerraduras-hotel-clip-sshd.service` en el 2222, solo en la IP del tailnet y
+  loopback, con `AllowUsers hotelclips` y `ForceCommand`. ufw solo permite 2222
+  `in on tailscale0`.
+- **Subida**: `HotelClipUploader` solo toma clips `SAVED` con
+  `stop_after <= now - (CLIP_SECONDS + 5)` (nunca una cola de MP4 a medio
+  escribir), reclama con `UPDATE … WHERE storage_state='LOCAL'`, calcula sha256,
+  sube, **verifica con `stat`** y solo entonces marca `REMOTE` y borra el local
+  (en modo `remote`). Los `UPLOADING` huérfanos vuelven a `LOCAL` a los 10 min.
+- **Compresión** (`compress.sh`, timer 03:00): H.264 `slow` CRF 30, 10 fps, sin
+  audio, `+faststart`, con `nice 19`, `ionice -c3` y `CPUQuota=30%`. Valida con
+  `ffprobe` (duración ±1 s, ≥1 frame) y solo sustituye si pesa menos. Medido:
+  **2.556.458 → 512.422 bytes (−80 %)** en 5 s de CPU.
+- **Retención** (`retention.sh` en el nodo, timer 04:00, y `video-retention.php`
+  en cerraduras): 30 días (`HOTEL_CAMERA_RETENTION_DAYS`), tope del 20 % por
+  pasada en el nodo. En cerraduras la fila se marca `DELETED` solo si el nodo
+  confirma el borrado; si no, se reintenta.
+- **Modos**: `HOTEL_CAMERA_STORAGE_MODE=local|shadow|remote`. `shadow` sube y
+  verifica sin borrar el local; `remote` borra tras verificar y sirve del nodo.
+  Al pasar a `remote`, `purgeVerifiedLocals()` retira los MP4 que dejó `shadow`
+  comprobando el hash. Un modo desconocido cae en `local`.
+- **Datos**: migración `0173` (columnas aditivas en `hotel_camera_clips`:
+  `storage_state`, `remote_node`, `remote_path`, `sha256`, `bytes_original`,
+  `bytes_final`, `uploaded_at`, `upload_attempts`, `last_upload_error`,
+  `compressed_at`). Las filas existentes quedan `LOCAL`.
+- **CLI**: `bin/hotel-clip-uploader.php [--once] [--mode=] [--clip-id=]`,
+  `bin/hotel-clip-migrate.php [--apply]`, `bin/hotel-clip-audit.php [--json]
+  [--sync-meta]`, `php bin/video-retention.php --hotel-days=30`.
+- **Salud**: `health/deep` → `checks.hotel_clip_storage` (modo, alcance, cola,
+  fallos, espacio, última subida y compresión). `system-status` incluye el
+  worker `hotel-clip-uploader`.
+- **Operación**: `ops/hotel-clip-store/README.md` (instalación idempotente,
+  `selftest.sh` del nodo, verificación y reglas). **No publicar** ningún puerto
+  público ni reutilizar el sshd principal.
+- **Verificación**: `HotelClipPathTest` (9), `HotelClipRangeTest` (12),
+  `HotelClipStoreTest` (21), `HotelClipUploaderTest` (16),
+  `HotelClipStorageContractTest` (78) y BLOCK 122 (integración real con el nodo,
+  con SKIP si no está configurado o no responde).
 
 ### F100 — Actualización remota de firmware (OTA)
 
