@@ -1,43 +1,285 @@
 {
-  "version": 2,
-  "devices": {
-    "zigbee2mqtt/almacen-zb-puerta": {
-      "external_id": "0xc09b9efffef431fb",
-      "entities": {
-        "contact": {
-          "sensor": "PROXIMITY",
-          "values": {
-            "true": "OPEN",
-            "false": "CLOSED"
-          }
+    "version": 2,
+    "devices": {
+        "zigbee2mqtt/almacen-zb-puerta": {
+            "external_id": "0xc09b9efffef431fb",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/almacen-zb-presencia": {
+            "external_id": "0xa4c138b2a3c49dbe",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "zy-m100",
+            "radar_profile": "zy-m100"
+        },
+        "zigbee2mqtt/almacen-zb-luz": {
+            "external_id": "0xf044d3fffecd9e8e",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel6-zb-presencia": {
+            "external_id": "0xa4c138ebb32e256f",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
+        },
+        "zigbee2mqtt/hotel6-zb-puerta": {
+            "external_id": "0x403802fffe19c268",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel6-zb-luz": {
+            "external_id": "0xf044d3fffe5cfa1d",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel7-zb-presencia": {
+            "external_id": "0xa4c1387c34887431",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
+        },
+        "zigbee2mqtt/hotel7-zb-puerta": {
+            "external_id": "0x403802fffe041235",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel7-zb-luz": {
+            "external_id": "0xf044d3fffe500c7b",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel5-zb-presencia": {
+            "external_id": "0xa4c138b4da48d4f7",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
+        },
+        "zigbee2mqtt/hotel5-zb-puerta": {
+            "external_id": "0x403802fffe03b8a9",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel5-zb-luz": {
+            "external_id": "0xf044d3fffe500c7c",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel3-zb-presencia": {
+            "external_id": "0xa4c138a8ac9af583",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
+        },
+        "zigbee2mqtt/hotel3-zb-puerta": {
+            "external_id": "0xc09b9efffef2e5f1",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel3-zb-luz": {
+            "external_id": "0xf044d3fffe5cfa41",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel2-zb-presencia": {
+            "external_id": "0xa4c1389fb9b6362c",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
+        },
+        "zigbee2mqtt/hotel2-zb-puerta": {
+            "external_id": "0x403802fffe02f33d",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel2-zb-luz": {
+            "external_id": "0xf044d3fffecd90a7",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel1-zb-presencia": {
+            "external_id": "0xa4c1388a2b7269af",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
+        },
+        "zigbee2mqtt/hotel1-zb-luz": {
+            "external_id": "0xf044d3fffe5dada9",
+            "entities": {
+                "state": {
+                    "sensor": "SWITCH",
+                    "values": {
+                        "ON": "ON",
+                        "OFF": "OFF"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel1-zb-puerta": {
+            "external_id": "0x983268fffe99107b",
+            "entities": {
+                "contact": {
+                    "sensor": "PROXIMITY",
+                    "values": {
+                        "true": "OPEN",
+                        "false": "CLOSED"
+                    }
+                }
+            }
+        },
+        "zigbee2mqtt/hotel4-zb-presencia": {
+            "external_id": "0xa4c138a9c5817d45",
+            "entities": {
+                "presence": {
+                    "sensor": "PRESENCE",
+                    "values": {
+                        "true": "PRESENT",
+                        "false": "ABSENT"
+                    }
+                }
+            },
+            "radar_model": "wz-m100",
+            "radar_profile": "wz-m100"
         }
-      }
-    },
-    "zigbee2mqtt/almacen-zb-presencia": {
-      "external_id": "0xa4c138b2a3c49dbe",
-      "entities": {
-        "presence": {
-          "sensor": "PRESENCE",
-          "values": {
-            "true": "PRESENT",
-            "false": "ABSENT"
-          }
-        }
-      },
-      "radar_model": "zy-m100",
-      "radar_profile": "zy-m100"
-    },
-    "zigbee2mqtt/almacen-zb-luz": {
-      "external_id": "0xf044d3fffecd9e8e",
-      "entities": {
-        "state": {
-          "sensor": "SWITCH",
-          "values": {
-            "ON": "ON",
-            "OFF": "OFF"
-          }
-        }
-      }
     }
-  }
 }

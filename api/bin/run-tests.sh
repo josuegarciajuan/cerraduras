@@ -3789,7 +3789,7 @@ else
     F50_SW_RES=$(echo "$F50_SW" | python3 -c "
 import sys,json
 d=json.load(sys.stdin); s=d.get('switch_state')
-ok = isinstance(s,dict) and 'state' in s and 'state_at' in s and s.get('state') in ('ON','OFF','UNKNOWN')
+ok = isinstance(s,dict) and 'state' in s and 'state_at' in s and s.get('state') in ('ON','OFF',None) and 'verification_status' in s
 print(('OK ' if ok else 'FAIL ')+('switch_state=%s'%(json.dumps(s)[:160])))
 " 2>/dev/null)
     case "$F50_SW_RES" in
@@ -14027,7 +14027,7 @@ fi
 block "BLOCK 123 — F197: estado verídico de la luz"
 
 F197_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/SwitchStateTruthTest.php 2>&1)
-if [ $? -eq 0 ] && printf '%s' "$F197_UNIT" | grep -q 'failed=0'; then
+if [ $? -eq 0 ] && printf '%s' "$F197_UNIT" | grep -Eq '[^0-9]0 failed'; then
     pass "F197: proyección pura (SwitchStateTruthTest)"
 else
     fail "F197: falla SwitchStateTruthTest" "$(printf '%s' "$F197_UNIT" | tail -4)"
