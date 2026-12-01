@@ -65,7 +65,7 @@ $remoteRows = $pdo->query(
        FROM (SELECT cl.*, c.code AS camera_code
                FROM hotel_camera_clips cl
                JOIN hotel_cameras c ON c.id = cl.camera_id
-              WHERE cl.storage_state IN ('REMOTE','COMPRESSED','UPLOADING')
+              WHERE cl.storage_state IN ('REMOTE','COMPRESSED')
               ORDER BY cl.id DESC
               LIMIT {$limit}) cl"
 )->fetchAll(PDO::FETCH_ASSOC) ?: [];

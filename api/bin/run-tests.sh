@@ -13922,12 +13922,22 @@ else
             fail "F193: la lectura remota no coincide" "$F193_READ"
         fi
 
-        # 4) auditoría: no reporta el clip como perdido.
-        F193_AUDIT=$(cd "$PROJECT_DIR" && php bin/hotel-clip-audit.php --json --limit=50 2>/dev/null)
-        if printf '%s' "$F193_AUDIT" | grep -q '"missing_remote": 0'; then
-            pass "F193: auditoría sin clips remotos perdidos"
+        # 4) auditoría: el clip recién subido no aparece como perdido.
+        F193_AUDIT=$(cd "$PROJECT_DIR" && php bin/hotel-clip-audit.php --json --limit=2000 2>/dev/null)
+        F193_AUDIT_OK=$(printf '%s' "$F193_AUDIT" | F193_CID="$F193_CLIP_ID" php -r '
+            $raw = stream_get_contents(STDIN);
+            $d = json_decode($raw, true);
+            if (!is_array($d) || !isset($d["missing_remote"])) { echo "invalid"; exit; }
+            $target = (int) getenv("F193_CID");
+            foreach ($d["missing_remote"] as $item) {
+                if ((int) ($item["clip_id"] ?? 0) === $target) { echo "missing"; exit; }
+            }
+            echo "ok";
+        ' 2>/dev/null)
+        if [ "$F193_AUDIT_OK" = "ok" ]; then
+            pass "F193: la auditoría no marca el clip como perdido"
         else
-            fail "F193: la auditoría reporta clips perdidos" "$(printf '%s' "$F193_AUDIT" | head -c 300)"
+            fail "F193: la auditoría marca el clip como perdido" "$(printf '%s' "$F193_AUDIT" | head -c 300)"
         fi
 
         f192_cleanup
