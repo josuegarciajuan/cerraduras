@@ -144,7 +144,8 @@ case "$op" in
         ;;
 
     stat)
-        [[ ${#argv[@]} -eq 4 ]] || fail usage        cam=$(sanitize_cam "${argv[1]}")
+        [[ ${#argv[@]} -eq 4 ]] || fail usage
+        cam=$(sanitize_cam "${argv[1]}")
         date=$(sanitize_date "${argv[2]}")
         id=$(sanitize_id "${argv[3]}")
         f=$(clip_path "$cam" "$date" "$id")
