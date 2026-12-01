@@ -24,13 +24,21 @@ declare(strict_types=1);
  * se tocan: se listan como excluidas para revisión manual.
  *
  * Uso:
- *   php bin/purge-test-stays.php [--rooms=101,102] [--dry-run] [--apply]
+ *   php bin/purge-test-stays.php [--rooms=101,102] [--demo-and-test-rooms]
+ *                               [--from-idempotency] [--dry-run] [--apply]
  *                               [--json=PATH] [--rollback=PATH]
  *
  *   --dry-run    (por defecto) solo cuenta y lista una muestra.
  *   --apply      borra en una transacción y escribe el snapshot.
  *   --json=PATH  fichero de snapshot (por defecto api/run/test-stays-purge-<ts>.json).
  *   --rollback=PATH restaura estancias y dependencias desde el snapshot.
+ *   --demo-and-test-rooms  añade las salas DEMO-* con la misma firma y las
+ *                          claves de idempotencia de prueba.
+ *   --from-idempotency     añade las estancias referenciadas por las claves de
+ *                          idempotencia de la regresión en cualquier sala.
+ *
+ * Las claves de idempotencia de prueba se borran siempre, aunque su estancia ya
+ * no exista (F193).
  *
  * Orden FK-safe:
  *   qr_credentials (RESTRICT) → debts (RESTRICT) →
@@ -55,6 +63,7 @@ $jsonPath = null;
 $rollbackPath = null;
 $help = false;
 $fromIdempotency = false;
+$demoAndTestRooms = false;
 
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--apply') {
@@ -73,6 +82,10 @@ foreach (array_slice($argv, 1) as $arg) {
         // Incluye estancias referenciadas por claves de idempotencia de la
         // regresión y de los simuladores, en cualquier sala.
         $fromIdempotency = true;
+    } elseif ($arg === '--demo-and-test-rooms') {
+        // Salas DEMO-* con la misma firma + claves de idempotencia (F193).
+        $demoAndTestRooms = true;
+        $fromIdempotency = true;
     } else {
         fwrite(STDERR, "Argumento no reconocido: {$arg}\n");
         exit(2);
@@ -80,17 +93,21 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 
 if ($help) {
+    $prefixList = implode(', ', TestStaySignature::idempotencyPrefixes());
     echo <<<TXT
-purge-test-stays.php — F192
+purge-test-stays.php — F192/F193
 
   --rooms=101,102     códigos de habitación a purgar (def. 101,102)
+  --demo-and-test-rooms  añade DEMO-* (misma firma) y claves de idempotencia
   --dry-run           solo informa (por defecto)
   --apply             borra y escribe snapshot
   --json=PATH         ruta del snapshot
   --rollback=PATH     restaura desde un snapshot anterior
   --from-idempotency  añade las estancias emitidas por la regresión y los
-                      simuladores (sim-qr-*, e2e-f54-*, test-qr-r2-*,
-                      test-validate-r1-*, tsk235-*, f59-real-*) en cualquier sala
+                      simuladores en cualquier sala
+
+Prefijos de idempotencia ({$prefixList}): se borran siempre, aunque su estancia
+ya no exista.
 
 Criterio de sala: estancias de esas salas sin referencias VB6 (todas NULL) o con
 vb6_codtic=1 + vb6_codcli=1 + vb6_codalq NULL. Las que tengan referencias
@@ -165,6 +182,10 @@ function insertRow(PDO $pdo, string $table, array $row): void
 
 $pdo = PdoFactory::make();
 $codes = roomCodesSql($rooms);
+// F193: --demo-and-test-rooms incluye las salas DEMO-* con la misma firma.
+$roomScope = $demoAndTestRooms
+    ? "(r.code IN {$codes} OR r.code LIKE 'DEMO-%')"
+    : "r.code IN {$codes}";
 
 // ---------------------------------------------------------------------------
 // Rollback
@@ -228,7 +249,7 @@ $testStays = fetchAll(
     "SELECT s.*, r.code AS room_code
        FROM stays s
        JOIN rooms r ON r.id = s.room_id
-      WHERE r.code IN {$codes} AND " . TEST_SIGNATURE . '
+      WHERE {$roomScope} AND " . TEST_SIGNATURE . '
       ORDER BY s.id'
 );
 
@@ -272,7 +293,7 @@ $excluded = fetchAll(
             s.vb6_codcli, s.vb6_codhab_raw, s.created_at
        FROM stays s
        JOIN rooms r ON r.id = s.room_id
-      WHERE r.code IN {$codes} AND NOT " . TEST_SIGNATURE . '
+      WHERE {$roomScope} AND NOT " . TEST_SIGNATURE . '
       ORDER BY s.id'
 );
 
@@ -383,7 +404,7 @@ try {
     exit(1);
 }
 
-$remaining = fetchInt($pdo, "SELECT COUNT(*) FROM stays s JOIN rooms r ON r.id = s.room_id WHERE r.code IN {$codes}");
+$remaining = fetchInt($pdo, "SELECT COUNT(*) FROM stays s JOIN rooms r ON r.id = s.room_id WHERE {$roomScope}");
 echo "  ✅ estancias eliminadas: " . count($testStays) . "\n";
 echo "  estancias restantes en esas salas: {$remaining}\n";
 exit(0);
