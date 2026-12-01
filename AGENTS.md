@@ -3471,10 +3471,12 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Causa**: el ticker de `main.js` solo animaba la sala si el estado **nuevo**
   pedía animación (`presence.edges`, contadores, luz sin confirmar o anomalía).
   Con `NONE` no había motivo y el bucle se paraba sin ejecutar el apagado.
-- **Arreglo**: `room-lantern.js` expone `needsTick(now)` (`now < edgesUntil`) y
-  el ticker lo suma a sus motivos. La sala se anima hasta que
-  `setPresenceEdges` oculta las aristas; después `needsTick` da `false` y el
-  bucle se detiene como antes. La ventana y el fundido no cambian.
+- **Arreglo**: `room-lantern.js` expone `needsTick(now)`, que pide frame
+  mientras la ventana siga viva **o** las aristas sigan visibles. El ticker lo
+  suma a sus motivos, así que la sala se anima hasta que `setPresenceEdges`
+  oculta las aristas; después `needsTick` da `false` y el bucle se detiene como
+  antes. (Solo con la ventana no bastaba: el frame que caía justo al vencer el
+  plazo se saltaba el `update()` que apaga.) La ventana y el fundido no cambian.
 - **E2E**: en headless la escena puede correr a ~1 fps, así que el test de F195
   en `room-effects.spec.js` **sondea** (`expect.poll`, 20 s) en lugar de esperar
   4,2 s fijos; antes fallaba por tiempo, no por el apagado.

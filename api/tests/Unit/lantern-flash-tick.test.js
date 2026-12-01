@@ -29,7 +29,9 @@ console.log('='.repeat(60) + '\n');
 
 // ── La linterna expone si la ráfaga sigue viva ───────────────────────
 check(/needsTick:\s*\(now\)\s*=>/.test(LANTERN), 'la linterna expone needsTick');
-check(/needsTick:[\s\S]{0,120}edgesUntil/.test(LANTERN), 'needsTick usa la ventana de la ráfaga');
+check(/needsTick:[\s\S]{0,160}presenceEdges\.visible/.test(LANTERN),
+  'needsTick sigue pidiendo frames mientras las aristas estén visibles');
+check(/needsTick:[\s\S]{0,160}edgesUntil/.test(LANTERN), 'needsTick usa la ventana de la ráfaga');
 check(/edgesUntil = Math\.max\(edgesUntil, now \+ PRESENCE_EDGE_FLASH_MS\)/.test(LANTERN),
   'flashEdges amplía la ventana (no la acorta)');
 
