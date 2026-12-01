@@ -13592,6 +13592,68 @@ else
 fi
 
 # =============================================================================
+# BLOCK 121 — F191: repetición de puerta no crea ocupación
+# Trazabilidad: F191 (corrección de la fuente + auditoría de fantasmas)
+# =============================================================================
+block "BLOCK 121 — F191: repetición de puerta no crea ocupación"
+
+F191_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/DoorRepeatOccupationTest.php 2>&1)
+if [ $? -eq 0 ] && printf '%s' "$F191_UNIT" | grep -q 'failed=0'; then
+    pass "F191: repetido no crea ocupación y transición sí (DoorRepeatOccupationTest)"
+else
+    fail "F191: falla DoorRepeatOccupationTest" "$(printf '%s' "$F191_UNIT" | tail -4)"
+fi
+
+# Estático: la condición del post-commit exige door_repeat y el predicado existe.
+if grep -q 'shouldRecordDoorMovement(\$simulated, \$sensor, \$value, \$doorRepeat, \$rawEvent !== null)' \
+        "$PROJECT_DIR/src/Domain/Presence/IotSessionService.php" \
+   && grep -q 'public static function shouldRecordDoorMovement' \
+        "$PROJECT_DIR/src/Domain/Presence/IotSessionService.php"; then
+    pass "F191: postStandardCommit protege ocupaciones y clips con door_repeat"
+else
+    fail "F191: la condición de postStandardCommit no usa door_repeat"
+fi
+
+# El único punto que crea ocupaciones/clips de puerta es IotSessionService.
+F191_CALLERS=$(grep -rl --include='*.php' '::doorMovementSafe(' "$PROJECT_DIR/src" 2>/dev/null | wc -l | tr -d ' ')
+F191_CALLER=$(grep -rl --include='*.php' '::doorMovementSafe(' "$PROJECT_DIR/src" 2>/dev/null | head -1)
+if [ "$F191_CALLERS" = "1" ] && printf '%s' "$F191_CALLER" | grep -q 'Domain/Presence/IotSessionService.php'; then
+    pass "F191: doorMovementSafe solo se llama desde IotSessionService"
+else
+    fail "F191: hay otros llamadores sin protección" "callers=$F191_CALLERS"
+fi
+
+# Auditoría disponible y dry-run sin escrituras.
+if [ -f "$PROJECT_DIR/bin/occupation-door-repeat-audit.php" ] \
+   && php "$PROJECT_DIR/bin/occupation-door-repeat-audit.php" --help >/dev/null 2>&1; then
+    pass "F191: comando de auditoría disponible"
+else
+    fail "F191: falta bin/occupation-door-repeat-audit.php"
+fi
+
+F191_BEFORE=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupations" 2>/dev/null | head -1)
+F191_JSON_FILE=$(mktemp /tmp/f191-dryrun.XXXXXX.json)
+F191_JSON=$(cd "$PROJECT_DIR" && php bin/occupation-door-repeat-audit.php --json="$F191_JSON_FILE" 2>&1)
+F191_AFTER=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupations" 2>/dev/null | head -1)
+F191_VALID=$(cat "$F191_JSON_FILE" 2>/dev/null | php -r '
+    $raw = stream_get_contents(STDIN);
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !isset($data["detected"])) { echo "invalid"; exit; }
+    echo "count=" . count($data["detected"]);
+' 2>/dev/null)
+rm -f "$F191_JSON_FILE"
+if printf '%s' "$F191_VALID" | grep -q '^count='; then
+    pass "F191: el dry-run clasifica las ocupaciones ($F191_VALID)"
+else
+    fail "F191: el dry-run no devuelve JSON válido" "$(printf '%s' "$F191_JSON" | head -c 300)"
+fi
+if [ -n "$F191_BEFORE" ] && [ "$F191_BEFORE" = "$F191_AFTER" ]; then
+    pass "F191: el dry-run no crea ni borra ocupaciones"
+else
+    fail "F191: el dry-run modificó ocupaciones" "antes=$F191_BEFORE después=$F191_AFTER"
+fi
+
+# =============================================================================
 # RESUMEN
 # =============================================================================
 echo ""
