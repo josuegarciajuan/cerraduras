@@ -1375,11 +1375,53 @@ final class IotSessionService
         bool $doorRepeat,
         bool $hasRawEvent
     ): bool {
+        return self::shouldRecordDoorState(
+            $simulated,
+            $sensor,
+            $value,
+            $doorRepeat,
+            $hasRawEvent,
+            PresenceEvent::VALUE_OPEN
+        );
+    }
+
+    /**
+     * F199: un cierre real de la puerta también es evidencia física. Se exige
+     * el mismo guard que la apertura (sin SIMULATED, sin repetición cacheada del
+     * contacto y con evento persistido); el servicio solo lo adjunta a una
+     * ocupación activa y nunca crea una.
+     */
+    public static function shouldRecordDoorClose(
+        bool $simulated,
+        string $sensor,
+        string $value,
+        bool $doorRepeat,
+        bool $hasRawEvent
+    ): bool {
+        return self::shouldRecordDoorState(
+            $simulated,
+            $sensor,
+            $value,
+            $doorRepeat,
+            $hasRawEvent,
+            PresenceEvent::VALUE_CLOSED
+        );
+    }
+
+    /** Predicado único de transiciones de puerta (F191/F199). */
+    public static function shouldRecordDoorState(
+        bool $simulated,
+        string $sensor,
+        string $value,
+        bool $doorRepeat,
+        bool $hasRawEvent,
+        string $state
+    ): bool {
         return !$simulated
             && !$doorRepeat
             && $hasRawEvent
             && strtoupper($sensor) === PresenceEvent::SENSOR_PROXIMITY
-            && strtoupper($value) === PresenceEvent::VALUE_OPEN;
+            && strtoupper($value) === strtoupper($state);
     }
 
     /**
@@ -1459,6 +1501,18 @@ final class IotSessionService
                 $evtUtc,
                 $movement['occupation_id'],
                 $movement['event_id']
+            );
+        }
+
+        // F199: el cierre se registra con su estado real. No graba clip ni
+        // abre ocupación: si no hay una ocupación activa, no se escribe nada.
+        if (self::shouldRecordDoorClose($simulated, $sensor, $value, $doorRepeat, $rawEvent !== null)) {
+            \App\Domain\RoomOccupations\RoomOccupationService::doorStateSafe(
+                $room->id,
+                $evtUtc,
+                'CLOSED',
+                'pe:' . $rawEvent->id,
+                $rawEvent->id
             );
         }
 

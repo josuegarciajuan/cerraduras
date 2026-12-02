@@ -63,6 +63,9 @@
   var EVENT_LABELS = {
     CREDENTIAL_ACCEPTED: 'Credencial aceptada',
     ENTRY_CONFIRMED: 'Entrada confirmada',
+    // F199: el evento de puerta dice su estado físico real.
+    DOOR_OPENED: 'Puerta abierta',
+    DOOR_CLOSED: 'Puerta cerrada',
     DOOR_MOVEMENT: 'Movimiento de puerta',
     PRESENCE_CONFIRMED: 'Presencia confirmada',
     VACANCY_VERIFY_STARTED: 'Verificación de vacío iniciada',

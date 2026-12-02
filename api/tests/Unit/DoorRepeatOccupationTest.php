@@ -179,12 +179,15 @@ foreach ($dir as $file) {
         continue;
     }
     $text = (string) file_get_contents($file->getPathname());
-    if (str_contains($text, '::doorMovementSafe(') || str_contains($text, 'HotelCameraRecordingService::movementSafe(')) {
+    if (str_contains($text, '::doorMovementSafe(')
+        || str_contains($text, '::doorStateSafe(')
+        || str_contains($text, 'HotelCameraRecordingService::movementSafe(')
+    ) {
         $callers[] = $file->getPathname();
     }
 }
 check(
-    '5. doorMovementSafe/movementSafe solo se llaman desde IotSessionService',
+    '5. doorMovementSafe/doorStateSafe/movementSafe solo se llaman desde IotSessionService',
     count($callers) === 1 && str_ends_with($callers[0], 'Domain/Presence/IotSessionService.php'),
     implode(', ', array_map('basename', $callers))
 );

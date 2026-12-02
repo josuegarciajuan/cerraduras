@@ -147,9 +147,15 @@ $detect = static function (PDO $pdo, array $opts): array {
         $eventsStmt->execute([':id' => (int) $occupation['id']]);
         $events = $eventsStmt->fetchAll();
 
+        // F199: las aperturas nuevas se guardan como `DOOR_OPENED`; las
+        // históricas como `DOOR_MOVEMENT`. Ambas son la misma evidencia.
         $doorEvents = array_values(array_filter(
             $events,
-            static fn(array $e): bool => strtoupper((string) $e['event_type']) === 'DOOR_MOVEMENT'
+            static fn(array $e): bool => in_array(
+                strtoupper((string) $e['event_type']),
+                ['DOOR_MOVEMENT', 'DOOR_OPENED'],
+                true
+            )
         ));
         $timeoutEvents = array_values(array_filter(
             $events,

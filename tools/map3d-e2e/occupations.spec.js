@@ -116,7 +116,8 @@ test.beforeAll(async ({ browser }) => {
           participants: [{ display_label: 'Huésped' }],
           events: [
             { event_type: 'CREDENTIAL_ACCEPTED', occurred_at: '2026-11-29T09:00:00Z', clips: [] },
-            { event_type: 'DOOR_MOVEMENT', direction: 'ENTRY', occurred_at: '2026-11-29T09:00:02Z', clips: [] },
+            { event_type: 'DOOR_OPENED', occurred_at: '2026-11-29T09:00:02Z', clips: [] },
+            { event_type: 'DOOR_CLOSED', occurred_at: '2026-11-29T09:00:09Z', clips: [] },
             {
               event_type: 'ENTRY_CONFIRMED',
               direction: 'ENTRY',
