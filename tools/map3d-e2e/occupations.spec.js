@@ -124,6 +124,9 @@ test.beforeAll(async ({ browser }) => {
               occurred_at: '2026-11-29T09:00:05Z',
               clips: [{ id: 1, camera_label: 'CH 01', duration_s: 15, video_url: '/api/v1/hotel-camera-clips/1/video', poster_url: null }],
             },
+            // F200: dos reportes idénticos consecutivos se muestran en una fila.
+            { event_type: 'PRESENCE_CONFIRMED', direction: 'ENTRY', confidence: 'HIGH', occurred_at: '2026-11-29T09:00:06Z', clips: [] },
+            { event_type: 'PRESENCE_CONFIRMED', direction: 'ENTRY', confidence: 'HIGH', occurred_at: '2026-11-29T09:20:00Z', clips: [] },
             { event_type: 'VACANCY_CONFIRMED', occurred_at: '2026-11-29T09:30:00Z', clips: [] },
           ],
           legacy_events: [
@@ -241,8 +244,15 @@ test('el detalle expande la cronología y reproduce los clips dentro', async () 
   const body = page.locator('.vv-occ__body').first();
   await expect(body).toBeVisible();
   await expect(body).toContainText(/Credencial aceptada/);
-  await expect(body).toContainText(/Movimiento de puerta · entrada/);
+  // F199: el evento de puerta declara su estado físico, no una dirección inventada.
+  await expect(body).toContainText(/Puerta abierta/);
+  await expect(body).toContainText(/Puerta cerrada/);
   await expect(body).toContainText(/Entrada confirmada/);
+  // F200: dos reportes idénticos consecutivos ocupan una sola fila con su rango.
+  await expect(body).toContainText(/Presencia confirmada · entrada · 2 veces/);
+  await expect(body.locator('.vv-ev--group')).toHaveCount(1);
+  const grouped = body.locator('.vv-ev--group').first();
+  await expect(grouped).toContainText(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2} → \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/);
   await expect(body).toContainText(/anteriores al agrupado/);
   const video = body.locator('video');
   await expect(video).toHaveCount(1);
