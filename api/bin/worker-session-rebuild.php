@@ -391,7 +391,14 @@ function reassignScans(PDO $pdo, array $aeIds, int $targetId): void
     $upd = $pdo->prepare("UPDATE access_events SET worker_session_id = ? WHERE id IN ($in)");
     $upd->execute(array_merge([$targetId], $aeIds));
 
+    // Move every event sharing the scan's correlation (QR_VALIDATE + OPEN and
+    // any other kind) so the visit is internally consistent.
     foreach ($correlations as $corr) {
+        try {
+            $pdo->prepare('UPDATE access_events SET worker_session_id = :sid WHERE correlation_id = :c')
+                ->execute([':sid' => $targetId, ':c' => $corr]);
+        } catch (\Throwable $e) {
+        }
         foreach (['key_access_events', 'warehouse_visits', 'room_occupation_participants'] as $table) {
             try {
                 $u = $pdo->prepare("UPDATE $table SET worker_session_id = :sid WHERE correlation_id = :c");
