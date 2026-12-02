@@ -3574,7 +3574,6 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `occupation-events.test.js` (45),
   `RoomOccupationContractTest` (guardias de uso compartido), fase 26 de
   `verify-f149.sh` y `docs/ops-viavalentia.md` §F200.
-
 ### F201 — Ciclo físico de entrada y unión de ocupaciones partidas
 
 - **Motivo**: PROTO2, 2026-12-01 20:53:33 local. La puerta abrió, el radar
@@ -3617,3 +3616,33 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `tests/Integration/F201RoomOccupationCycleTest.php` (30) y BLOCK 124.
   Regresión completa pendiente de la corrida de esta sesión. Sin Tuya y sin
   pollers.
+
+### F199.1 — El histórico de puerta también dice si se abrió o se cerró
+
+- **Motivo**: F199 solo escribía el estado físico en las filas **nuevas**.
+  Las 1.476 filas históricas seguían como `DOOR_MOVEMENT` y, al retirar el
+  texto genérico, la cronología de `/panel → 👥 Ocupaciones` se quedaba sin
+  nada para ellas. La evidencia del estado ya estaba en el `presence_events`
+  vinculado (`PROXIMITY` = `OPEN`/`CLOSED`), solo no se usaba.
+- **Lectura (RF-F199.1.1)**: `RoomOccupationService::doorStateOf()` deriva el
+  estado de los tipos nuevos o del evento de presencia (`LEFT JOIN` en
+  `eventsWithClips`), y el detalle publica `door_state` de forma aditiva. Sin
+  evidencia devuelve `null` y no se inventa nada.
+- **UI (RF-F199.1.2)**: `panel-v2.js` y `viavalentia/js/model/occupation-list.js`
+  rotulan con el evento completo: `DOOR_OPENED`/`DOOR_CLOSED` o, en filas
+  históricas, su `door_state` («Puerta abierta/cerrada»). `DOOR_MOVEMENT` sin
+  evidencia sigue «Movimiento de puerta».
+- **Relleno (RF-F199.1.3)**: `bin/occupation-door-state-backfill.php`
+  (`--dry-run` por defecto, `--apply`, `--room=CODE`, `--json`, `--rollback`)
+  normaliza `DOOR_MOVEMENT` → `DOOR_OPENED`/`DOOR_CLOSED` según la presencia y
+  guarda `meta.door_state`. Planificador puro `OccupationDoorStatePlanner`,
+  snapshot en `api/run/` y `audit_log`
+  (`occupation_door_state_backfilled`). Idempotente; no toca filas sin
+  evidencia.
+- **Datos (2026-12-02)**: dry-run sobre producción → **1.476 filas, todas
+  aperturas** (0 cierres; ninguna sin evento de presencia). Ninguna fila se
+  toca sin evidencia.
+- **Verificación**: `php tests/Unit/DoorStateOccupationTest.php` (37),
+  `occupation-list.test.js` (82), `RoomOccupationContractTest` (106) y BLOCK
+  110 ampliado (fila histórica con `door_state`, detección dry-run,
+  normalización y rollback en la sala `TST-*`). Sin Tuya y sin pollers.

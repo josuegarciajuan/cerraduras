@@ -26,7 +26,9 @@ require __DIR__ . '/../../src/Support/Autoload.php';
 
 use App\Domain\Presence\IotSessionService;
 use App\Domain\Presence\PresenceEvent;
+use App\Domain\RoomOccupations\OccupationDoorStatePlanner;
 use App\Domain\RoomOccupations\OccupationEventType;
+use App\Domain\RoomOccupations\RoomOccupationService;
 
 $passed = 0;
 $failed = 0;
@@ -130,9 +132,60 @@ $panel = srcOf('public/panel/assets/panel-v2.js');
 check('el panel etiqueta la apertura', str_contains($panel, "DOOR_OPENED: 'Puerta abierta'"));
 check('el panel etiqueta el cierre', str_contains($panel, "DOOR_CLOSED: 'Puerta cerrada'"));
 check('el panel ya no inventa la dirección', !str_contains($panel, 'Dirección desconocida'));
+check('el panel recibe el evento completo', str_contains($panel, 'this.occupationEventLabel(ev)'));
 $plan = srcOf('public/assets/viavalentia/js/model/occupation-list.js');
 check('el plano etiqueta la apertura', str_contains($plan, "DOOR_OPENED: 'Puerta abierta'"));
 check('el plano etiqueta el cierre', str_contains($plan, "DOOR_CLOSED: 'Puerta cerrada'"));
+check('el plano usa door_state en filas históricas', str_contains($plan, 'event.door_state'));
+
+// ─── 5. Estado físico de una fila histórica ────────────────────────────────
+echo "\n5. Estado físico de una fila histórica\n";
+check(
+    'DOOR_OPENED declara apertura',
+    RoomOccupationService::doorStateOf('DOOR_OPENED', null, null) === 'OPEN'
+);
+check(
+    'DOOR_CLOSED declara cierre',
+    RoomOccupationService::doorStateOf('DOOR_CLOSED', null, null) === 'CLOSED'
+);
+check(
+    'un DOOR_MOVEMENT con presencia OPEN es apertura',
+    RoomOccupationService::doorStateOf('DOOR_MOVEMENT', 'PROXIMITY', 'OPEN') === 'OPEN'
+);
+check(
+    'un DOOR_MOVEMENT con presencia CLOSED es cierre',
+    RoomOccupationService::doorStateOf('DOOR_MOVEMENT', 'PROXIMITY', 'CLOSED') === 'CLOSED'
+);
+check(
+    'sin evidencia de presencia no se inventa el estado',
+    RoomOccupationService::doorStateOf('DOOR_MOVEMENT', null, null) === null
+        && RoomOccupationService::doorStateOf('DOOR_MOVEMENT', 'PRESENCE', 'PRESENT') === null
+);
+check(
+    'un evento que no es de puerta no declara estado',
+    RoomOccupationService::doorStateOf('PRESENCE_CONFIRMED', 'PROXIMITY', 'OPEN') === null
+);
+
+// ─── 6. Planificador del relleno histórico ─────────────────────────────────
+echo "\n6. Planificador del relleno histórico\n";
+check('sin evidencia no se planifica', OccupationDoorStatePlanner::targetFor('PRESENCE', 'PRESENT') === null);
+check('OPEN planifica apertura', OccupationDoorStatePlanner::targetFor('PROXIMITY', 'OPEN') === 'DOOR_OPENED');
+check('CLOSED planifica cierre', OccupationDoorStatePlanner::targetFor('PROXIMITY', 'CLOSED') === 'DOOR_CLOSED');
+$planned = OccupationDoorStatePlanner::plan([
+    ['id' => 1, 'event_type' => 'DOOR_MOVEMENT', 'presence_sensor' => 'PROXIMITY', 'presence_value' => 'OPEN'],
+    ['id' => 2, 'event_type' => 'DOOR_MOVEMENT', 'presence_sensor' => 'PROXIMITY', 'presence_value' => 'CLOSED'],
+    ['id' => 3, 'event_type' => 'DOOR_MOVEMENT', 'presence_sensor' => null, 'presence_value' => null],
+    ['id' => 4, 'event_type' => 'DOOR_OPENED', 'presence_sensor' => 'PROXIMITY', 'presence_value' => 'OPEN'],
+]);
+$summary = OccupationDoorStatePlanner::summary($planned);
+check(
+    'el plan solo toca DOOR_MOVEMENT con evidencia',
+    count($planned) === 2 && $planned[0]['to'] === 'DOOR_OPENED' && $planned[1]['to'] === 'DOOR_CLOSED'
+);
+check(
+    'el resumen separa aperturas y cierres',
+    $summary['total'] === 2 && $summary['opened'] === 1 && $summary['closed'] === 1
+);
 
 echo "\n" . str_repeat('=', 60) . "\n";
 echo "passed={$passed} failed={$failed}\n";

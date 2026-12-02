@@ -1636,7 +1636,12 @@
       return ({ CREDENTIAL: 'Credencial', SENSORS: 'Sensores', MANUAL: 'Manual' })[origin] || origin || '—';
     };
 
-    o.occupationEventLabel = function (type) {
+    o.occupationEventLabel = function (ev) {
+      // F199.1: acepta el evento (no solo el tipo) para que una fila histórica
+      // `DOOR_MOVEMENT` use el estado físico de su evento de presencia
+      // vinculado (`door_state`) en lugar de quedarse sin información.
+      var type = typeof ev === 'string' ? ev : (ev && ev.event_type);
+      var state = ev && typeof ev === 'object' ? String(ev.door_state || '').toUpperCase() : '';
       var map = {
         CREDENTIAL_ACCEPTED: 'Credencial aceptada',
         ENTRY_CONFIRMED: 'Entrada confirmada',
@@ -1644,7 +1649,7 @@
         // sentido (entrada/salida) es lo que el sensor no puede demostrar.
         DOOR_OPENED: 'Puerta abierta',
         DOOR_CLOSED: 'Puerta cerrada',
-        // Filas históricas: solo se registraba la apertura sin su estado.
+        // Sin `door_state` no se inventa: solo se registraba el movimiento.
         DOOR_MOVEMENT: 'Movimiento de puerta',
         PRESENCE_CONFIRMED: 'Presencia confirmada',
         VACANCY_VERIFY_STARTED: 'Verificación de vacío iniciada',
@@ -1653,6 +1658,9 @@
         ENTRY_TIMEOUT: 'Ventana de entrada vencida',
         MANUAL_CLOSE: 'Cierre manual'
       };
+      if (type === 'DOOR_MOVEMENT' && (state === 'OPEN' || state === 'CLOSED')) {
+        return map[state === 'OPEN' ? 'DOOR_OPENED' : 'DOOR_CLOSED'];
+      }
       return map[type] || type || '—';
     };
 
@@ -1865,7 +1873,7 @@
           : F.dateTime(ev.occurred_at);
         var extra = row.grouped ? [dir, conf, row.count + ' veces'] : [dir, conf];
         var meta = [when].concat(extra).filter(function (x) { return !!x; }).join(' · ');
-        return '<li class="occ-event' + (row.grouped ? ' occ-event--group' : '') + '"><div class="occ-event-head"><strong>' + F.escape(this.occupationEventLabel(ev.event_type)) + '</strong>'
+        return '<li class="occ-event' + (row.grouped ? ' occ-event--group' : '') + '"><div class="occ-event-head"><strong>' + F.escape(this.occupationEventLabel(ev)) + '</strong>'
           + '<small>' + F.escape(meta) + '</small></div>'
           + (row.grouped ? '' : (clips ? '<div class="occ-clips">' + clips + '</div>' : '<div class="small muted">Sin vídeo asociado</div>'))
           + '</li>';
