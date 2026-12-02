@@ -12911,3 +12911,26 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   `RoomControlTest`/`PanelV2UiTest` y `panel-light-truth.test.js`.
 - **TSK-F197-10.** (RF-F197.10) BLOCK 123 con sala `TST-*`, regresión y
   comprobación en vivo de HOTEL7 sin enviar órdenes.
+
+## Fase F198 — Estancias reales de empleados sin reutilización
+
+- **TSK-F198-01.** (RF-F198.1…RF-F198.12) Requisitos, diseño y contratos de la
+  fase.
+- **TSK-F198-02.** (RF-F198.1, RF-F198.2) `WorkerVisitPolicy` pura con `NEW`,
+  `RETRY` y `CLOSE_AND_NEW` y ventana inclusiva de 120 s.
+- **TSK-F198-03.** (RF-F198.12) `WorkerVisitService` transaccional con bloqueo
+  `FOR UPDATE`, `lastAttemptAt` desde `access_events` y auditoría `WORKER_EXIT`.
+- **TSK-F198-04.** (RF-F198.3, RF-F198.6) `AccessKeyService` delega en el
+  servicio solo tras apertura correcta; QR de llave y NFC.
+- **TSK-F198-05.** (RF-F198.5, RF-F198.7) `WorkerQrService` sin `already_inside`
+  y mismo servicio; `TIMBRADO` excluido.
+- **TSK-F198-06.** (RF-F198.4) Cierres físicos intactos y compatibles con
+  `NEXT_ACCESS`.
+- **TSK-F198-07.** (RF-F198.8, RF-F198.11) Analítica con solapamiento,
+  `exit_kind`, `exit_confidence`, `attempt_count` y horas de intento.
+- **TSK-F198-08.** (RF-F198.11) Panel: etiquetas de salida confirmada/inferida
+  y detalle de intentos.
+- **TSK-F198-09.** (RF-F198.9, RF-F198.10) `bin/worker-session-rebuild.php`
+  con dry-run, snapshot, `--apply`, `--rollback`, reasignación y auditoría.
+- **TSK-F198-10.** Tests F198: unidad de política y servicio, unidad de
+  reconstrucción y regresión.

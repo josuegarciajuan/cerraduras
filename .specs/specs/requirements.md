@@ -16032,3 +16032,32 @@ y la misma autenticación: el navegador nunca habla con `mail`.
 - **RF-F197.10.** Sin Tuya, sin consultas activas periódicas al dispositivo, sin
   pollers nuevos y sin modificar automáticamente ninguna luz real durante el
   despliegue. Las pruebas usan exclusivamente salas `TST-*`.
+
+## Fase F198 — Estancias reales de empleados sin reutilización
+
+- **RF-F198.1.** Cada acceso personal aceptado y con apertura confirmada debe
+  pertenecer a una visita individual. Una visita no se reutiliza para accesos
+  separados por más de la ventana de reintento.
+- **RF-F198.2.** La ventana de reintento es de 120 segundos, inclusiva, contada
+  entre accesos consecutivos de la misma visita. `delta <= 120 s` es reintento;
+  `delta > 120 s` abre una visita nueva.
+- **RF-F198.3.** Una credencial válida cuya apertura de cerradura falla se
+  audita como intento, pero no crea ni modifica ninguna visita.
+- **RF-F198.4.** Un cierre físico consolidado por el dominio (sensor, regla de
+  salida o evento de puerta) conserva su hora real y cierra la visita activa.
+- **RF-F198.5.** Si la visita anterior sigue abierta y llega un acceso pasado el
+  intervalo, se cierra en la hora de ese acceso con `exit_kind=NEXT_ACCESS`
+  (salida inferida) y se abre la nueva visita.
+- **RF-F198.6.** La regla es única para QR de llave, ficha NFC y QR maestro.
+- **RF-F198.7.** `TIMBRADO` queda excluido: no crea visitas y conserva sus
+  movimientos propios.
+- **RF-F198.8.** El listado de Estancias incluye las visitas que se solapan con
+  el periodo consultado, no solo las que empiezan dentro.
+- **RF-F198.9.** Se reconstruye el histórico afectado desde el 10/11/2026 en
+  todas las habitaciones salvo `TIMBRADO`, con las mismas reglas.
+- **RF-F198.10.** La reconstrucción histórica es reversible, idempotente, deja
+  snapshot y no pierde ninguna referencia de forma silenciosa.
+- **RF-F198.11.** El contrato expone de forma aditiva el tipo de salida, la
+  confianza de salida y el número de intentos de cada visita.
+- **RF-F198.12.** La creación y cierre de visitas es segura ante accesos
+  concurrentes: nunca duplica una visita para el mismo acceso.

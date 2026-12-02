@@ -2129,6 +2129,8 @@ $nfcCardRepo         = new \App\Domain\AccessKeys\NfcCardRepository($pdo);
 $nfcCardService      = new \App\Domain\AccessKeys\NfcCardService($nfcCardRepo);
 $nfcCardController   = new NfcCardController($nfcCardService);
 $keyDeskController   = new KeyDeskController($nfcCardRepo);
+// F198: autoridad única de visitas de empleado (retry 120 s / nueva visita).
+$workerVisitService  = new \App\Domain\Workers\WorkerVisitService($pdo, $accessEventRepo);
 $accessKeyService    = new \App\Domain\AccessKeys\AccessKeyService(
     $accessKeyRepo,
     $nfcCardRepo,
@@ -2142,7 +2144,8 @@ $accessKeyService    = new \App\Domain\AccessKeys\AccessKeyService(
     $qrTokenizer,
     $pdo,
     $warehouseRecordingService,
-    $switchService
+    $switchService,
+    $workerVisitService
 );
 $accessKeyController = new AccessKeyController($accessKeyService);
 $workerQrService     = new \App\Domain\Workers\WorkerQrService(
@@ -2155,7 +2158,8 @@ $workerQrService     = new \App\Domain\Workers\WorkerQrService(
     $accessEventRepo,
     $warehouseAccessPolicy,
     $warehouseRecordingService,
-    $switchService
+    $switchService,
+    $workerVisitService
 );
 $workerQrController  = new WorkerQrController($workerQrService, $accessKeyService, $qrTokenizer);
 

@@ -1112,7 +1112,9 @@ final class AnalyticsController
                    s.closed_at AS closed_at,
                    CASE WHEN EXISTS (SELECT 1 FROM qr_credentials q WHERE q.stay_id = s.id)
                         THEN 'QR_STAY' ELSE 'UNKNOWN' END AS access_medium,
-                   COALESCE(s.first_entry_at, s.reserved_at, s.created_at) AS sort_at
+                   COALESCE(s.first_entry_at, s.reserved_at, s.created_at) AS sort_at,
+                   NULL AS exit_kind, NULL AS exit_confidence, NULL AS attempt_count,
+                   NULL AS first_attempt_at, NULL AS last_attempt_at
             FROM stays s
             LEFT JOIN rooms r ON r.id = s.room_id
             LEFT JOIN room_types rt ON rt.id = r.room_type_id
@@ -1133,12 +1135,19 @@ final class AnalyticsController
                        WHEN EXISTS (SELECT 1 FROM key_access_events k WHERE k.worker_session_id = ws.id AND k.result = 'OK' AND k.credential_type = 'QR') THEN 'QR_KEY'
                        WHEN EXISTS (SELECT 1 FROM access_events ae WHERE ae.worker_session_id = ws.id) THEN 'WORKER_QR'
                        ELSE 'UNKNOWN' END AS access_medium,
-                   ws.entered_at AS sort_at
+                   ws.entered_at AS sort_at,
+                   ws.exit_kind AS exit_kind,
+                   CASE WHEN ws.exited_at IS NULL THEN 'OPEN'
+                        WHEN ws.exit_kind = 'NEXT_ACCESS' THEN 'INFERRED'
+                        ELSE 'CONFIRMED' END AS exit_confidence,
+                   (SELECT COUNT(*) FROM access_events ae2 WHERE ae2.worker_session_id = ws.id AND ae2.kind = 'QR_VALIDATE' AND ae2.result = 'OK') AS attempt_count,
+                   (SELECT MIN(ae3.occurred_at) FROM access_events ae3 WHERE ae3.worker_session_id = ws.id AND ae3.kind = 'QR_VALIDATE' AND ae3.result = 'OK') AS first_attempt_at,
+                   (SELECT MAX(ae4.occurred_at) FROM access_events ae4 WHERE ae4.worker_session_id = ws.id AND ae4.kind = 'QR_VALIDATE' AND ae4.result = 'OK') AS last_attempt_at
             FROM worker_sessions ws
             JOIN workers w ON w.id = ws.worker_id
             LEFT JOIN rooms r ON r.id = ws.room_id
             LEFT JOIN room_types rt ON rt.id = r.room_type_id
-            WHERE ws.entered_at BETWEEN :from2 AND :to2
+            WHERE ws.entered_at < :to2 AND (ws.exited_at IS NULL OR ws.exited_at >= :from2)
         ) x WHERE 1=1";
 
         $params = [':from1' => $from, ':to1' => $to, ':from2' => $from, ':to2' => $to];

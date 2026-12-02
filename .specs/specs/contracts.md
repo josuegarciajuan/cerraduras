@@ -18840,3 +18840,37 @@ Aplica a `GET /api/v1/rooms/controls`, `GET /api/v1/rooms/{id}/status`,
   `state`, `verification_status`, `pending_confirmation` y `command_id`.
 - `502` si la publicación falló o el switch está bloqueado por inalcanzable
   (con `error.code`).
+
+## Fase F198 — Contrato de Estancias de empleado
+
+### `GET /api/v1/analytics/occupations`
+
+Elementos de empleado (`kind="worker"`):
+
+```json
+{
+  "kind": "worker",
+  "id": 1549,
+  "room_code": "HOTEL7",
+  "worker_name": "Josue",
+  "status": "OUTSIDE",
+  "exit_kind": "NEXT_ACCESS",
+  "exit_confidence": "INFERRED",
+  "attempt_count": 3,
+  "first_attempt_at": "2026-12-01T17:00:09.000Z",
+  "last_attempt_at": "2026-12-01T17:00:26.000Z",
+  "entered_at": "2026-12-01T17:00:09.000Z",
+  "exited_at": "2026-12-01T19:34:48.000Z"
+}
+```
+
+- `exit_kind`: `NEXT_ACCESS` para salida inferida; el resto son los tipos ya
+  existentes (`DOOR_EVENT`, `EXIT_RULE`, `AUTO`, `QR_SCAN`). Los huéspedes lo
+  reciben como `null`.
+- `exit_confidence`: `OPEN` sin salida, `INFERRED` si `exit_kind=NEXT_ACCESS`,
+  `CONFIRMED` en el resto.
+- `attempt_count`: accesos `QR_VALIDATE OK` asociados a la visita.
+- `first_attempt_at`/`last_attempt_at`: primer y último intento registrado.
+- Filtro temporal por solapamiento:
+  `entered_at < :to AND (exited_at IS NULL OR exited_at >= :from)`.
+- Los campos existentes no se eliminan ni cambian de tipo.

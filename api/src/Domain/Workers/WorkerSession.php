@@ -14,15 +14,18 @@ namespace App\Domain\Workers;
  *   EXIT_RULE   — exit rule fired (absence sustained)
  *   DOOR_EVENT  — door closed while presence still detected
  *   AUTO        — system-forced closure (e.g. deactivation)
+ *   NEXT_ACCESS — F198: previous visit closed when a new access arrives after
+ *                 the retry window and no physical exit was recorded.
  *
- * See RF-W5, design.md F38 §1.
+ * See RF-W5, design.md F38 §1, design.md F198.
  */
 final class WorkerSession
 {
-    public const EXIT_KIND_QR_SCAN    = 'QR_SCAN';
-    public const EXIT_KIND_EXIT_RULE  = 'EXIT_RULE';
-    public const EXIT_KIND_DOOR_EVENT = 'DOOR_EVENT';
-    public const EXIT_KIND_AUTO       = 'AUTO';
+    public const EXIT_KIND_QR_SCAN     = 'QR_SCAN';
+    public const EXIT_KIND_EXIT_RULE   = 'EXIT_RULE';
+    public const EXIT_KIND_DOOR_EVENT  = 'DOOR_EVENT';
+    public const EXIT_KIND_AUTO        = 'AUTO';
+    public const EXIT_KIND_NEXT_ACCESS = 'NEXT_ACCESS';
 
     public int $id;
     public int $workerId;
