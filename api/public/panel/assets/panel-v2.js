@@ -2498,15 +2498,28 @@
         var person = o.kind === 'worker' ? F.escape(o.worker_name || '—') : '<span class="muted">Huésped</span>';
         var reserved = o.kind === 'worker' ? '<span class="muted">No aplica</span>' : F.duration(o.reserved_minutes);
         var real = o.real_minutes == null ? '<span class="muted">—</span>' : F.duration(o.real_minutes);
+        var exitCell;
+        if (o.kind === 'worker') {
+          if (o.exit_confidence === 'OPEN') {
+            exitCell = '<span class="badge badge-live"><i></i>Dentro</span>';
+          } else if (o.exit_confidence === 'INFERRED') {
+            exitCell = (o.exited_at ? F.dateTime(o.exited_at) : '—') + '<div class="small muted">inferida · siguiente acceso</div>';
+          } else {
+            exitCell = (o.exited_at ? F.dateTime(o.exited_at) : '—') + '<div class="small muted">confirmada · sensor</div>';
+          }
+        } else {
+          exitCell = o.exited_at ? F.dateTime(o.exited_at) : (o.status === 'INSIDE' ? '<span class="badge badge-live"><i></i>Dentro</span>' : '—');
+        }
+        var personCell = person + (o.kind === 'worker' && o.attempt_count ? '<div class="small muted">' + o.attempt_count + ' intento(s)</div>' : '');
         return '<tr><td>' + kindBadge + '<div class="small muted">#' + o.id + '</div></td>'
           + '<td><button class="link-cell" @click="openRoomDrawer(' + o.room_id + ')"><strong>' + F.escape(o.room_code || '—') + '</strong></button>'
           + '<div class="small muted">' + F.escape(o.room_type || '') + '</div></td>'
-          + '<td>' + person + '</td>'
+          + '<td>' + personCell + '</td>'
           + '<td>' + F.badge(o.status, AI.stateLabel(o.status)) + '</td>'
           + '<td><span class="entity-chip">' + F.escape(this.accessMediumLabel(o.access_medium)) + '</span></td>'
           + '<td><div class="duration-pair"><span>Reservada: ' + reserved + '</span><small>Real: ' + real + '</small></div></td>'
           + '<td class="small">' + F.dateTime(o.entered_at || o.reserved_at) + '</td>'
-          + '<td class="small">' + (o.exited_at ? F.dateTime(o.exited_at) : (o.status === 'INSIDE' ? '<span class="badge badge-live"><i></i>Dentro</span>' : '—')) + '</td>'
+          + '<td class="small">' + exitCell + '</td>'
           + '<td><div class="row-actions"><button class="btn btn-o btn-sm" @click="openOccupationDrawer(\'' + o.kind + '\',' + o.id + ')">Expediente</button>'
           + (o.kind === 'stay' && o.status !== 'CLOSED' && o.status !== 'CANCELED' ? ' <button class="btn btn-o btn-sm" @click="closeStayV2(' + o.id + ')">Cerrar</button>' : '')
           + '</div></td></tr>';
