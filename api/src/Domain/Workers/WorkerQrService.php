@@ -9,6 +9,7 @@ use App\Domain\Locks\AccessEvent;
 use App\Domain\Locks\AccessEventRepositoryInterface;
 use App\Domain\Rooms\RoomRepositoryInterface;
 use App\Domain\Rooms\RoomTypeRepositoryInterface;
+use App\Domain\Workers\WorkerVisitService;
 use App\Infrastructure\Gateways\Lock\LockGatewayFactory;
 use App\Support\Clock;
 use App\Support\Errors\ApiException;
@@ -49,7 +50,8 @@ final class WorkerQrService
         AccessEventRepositoryInterface $accessEvents,
         ?WarehouseAccessPolicyInterface $accessPolicy = null,
         ?\App\Domain\Warehouse\WarehouseRecordingServiceInterface $warehouseRecorder = null,
-        ?SwitchService $switchService = null
+        ?SwitchService $switchService = null,
+        private ?WorkerVisitService $visitService = null
     ) {
         $this->tokenizer    = $tokenizer;
         $this->workerRepo   = $workerRepo;
@@ -140,33 +142,12 @@ final class WorkerQrService
             );
         }
 
-        // 6. Check worker doesn't already have active session in this room.
-        //    F117/RF-303: TIMBRADO no crea ni bloquea sesiones de trabajador.
+        // F117/RF-303: TIMBRADO no crea ni bloquea sesiones de trabajador.
         $trackWorkerSession = WorkerSessionPolicy::tracksSessions($roomType?->code);
-        if ($trackWorkerSession) {
-            $activeSessions = $this->sessionRepo->findActiveForWorker($workerId);
-            foreach ($activeSessions as $as) {
-                if ($as->roomId === $roomId) {
-                    // F123/RF-341: el 409 del QR maestro también debe quedar
-                    // auditado (RF-171.3); antes solo se veía en el log.
-                    $this->writeDenied(
-                        $roomId,
-                        null,
-                        'already_inside',
-                        $provider,
-                        $correlationId,
-                        ['worker_id' => $workerId, 'worker_session_id' => $as->id, 'device_id' => $deviceId],
-                        $as->id
-                    );
-                    throw new ApiException(
-                        409,
-                        'already_inside',
-                        'Worker already has an active session in this room',
-                        ['worker_id' => $workerId, 'room_id' => $roomId, 'worker_session_id' => $as->id]
-                    );
-                }
-            }
-        }
+
+        // F198: el QR maestro ya no devuelve `already_inside`. La visita se
+        // resuelve después de abrir; un acceso dentro de la ventana de 120 s
+        // es un reintento y uno posterior crea una visita nueva.
 
         // F143: ocupación física por credencial aceptada.
         $occupation = ['occupation_id' => null, 'event_id' => null];
@@ -200,13 +181,25 @@ final class WorkerQrService
             $this->switchService->turnOnForCredentialOpen($roomId, $roomType?->code);
         }
 
-        // 8. Create worker session (never for TIMBRADO).
+        // 8. F198: crear visita solo si la cerradura abre y la sala las
+        //    registra (nunca TIMBRADO). Reintento dentro de 120 s = misma
+        //    visita; fuera de la ventana = visita nueva con cierre inferido.
         $workerSessionId = null;
-        if ($trackWorkerSession) {
-            $now             = Clock::nowUtc();
-            $nowStr          = $now->format('Y-m-d H:i:s.v');
-            $session         = new WorkerSession(0, $workerId, $roomId, $nowStr, null, null, $correlationId, '', '');
-            $workerSessionId = $this->sessionRepo->insert($session);
+        if ($trackWorkerSession && !empty($openResult['ok'])) {
+            if ($this->visitService !== null) {
+                $visit = $this->visitService->resolveForOpen(
+                    $workerId,
+                    $roomId,
+                    $correlationId,
+                    (string) $gwProvider
+                );
+                $workerSessionId = (int) $visit['worker_session_id'];
+            } else {
+                $now             = Clock::nowUtc();
+                $nowStr          = $now->format('Y-m-d H:i:s.v');
+                $session         = new WorkerSession(0, $workerId, $roomId, $nowStr, null, null, $correlationId, '', '');
+                $workerSessionId = $this->sessionRepo->insert($session);
+            }
         }
 
         // 9. Write QR_VALIDATE access event

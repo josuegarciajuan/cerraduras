@@ -15,6 +15,7 @@ use App\Domain\Workers\WorkerRepositoryInterface;
 use App\Domain\Workers\WorkerRoleRepositoryInterface;
 use App\Domain\Workers\WorkerSession;
 use App\Domain\Workers\WorkerSessionRepositoryInterface;
+use App\Domain\Workers\WorkerVisitService;
 use App\Infrastructure\Gateways\Lock\LockGatewayFactory;
 use App\Support\Clock;
 use App\Support\Config;
@@ -52,7 +53,8 @@ final class AccessKeyService
         private QrTokenizer $tokenizer,
         private PDO $pdo,
         private ?WarehouseRecordingServiceInterface $warehouseRecorder = null,
-        private ?SwitchService $switchService = null
+        private ?SwitchService $switchService = null,
+        private ?WorkerVisitService $visitService = null
     ) {
     }
 
@@ -684,38 +686,10 @@ final class AccessKeyService
         // trabajador; el movimiento del timbrado es la auditoría.
         $trackWorkerSession = WorkerSessionPolicy::tracksSessions($roomType?->code);
 
-        // F123/RF-338: las llaves de acceso nunca devuelven `already_inside`.
-        // Si el trabajador ya está dentro, se reutiliza su sesión; si la sesión
-        // es demasiado antigua, se cierra como AUTO y se abre una nueva.
+        // F198: las llaves de acceso nunca devuelven `already_inside`. La
+        // visita se resuelve DESPUÉS de abrir (ver más abajo), para no crear
+        // visitas cuando la cerradura falla.
         $gateway = LockGatewayFactory::make($room);
-        $reusedSession = null;
-        if ($key['owner_type'] === 'WORKER' && $trackWorkerSession) {
-            $staleSeconds = Config::getInt(
-                'WORKER_SESSION_STALE_SECONDS',
-                WorkerSessionReusePolicy::DEFAULT_STALE_SECONDS
-            ) ?? WorkerSessionReusePolicy::DEFAULT_STALE_SECONDS;
-            $decision = WorkerSessionReusePolicy::decide(
-                $this->sessions->findActiveForWorker((int) $key['worker_id']),
-                $room->id,
-                time(),
-                $staleSeconds
-            );
-            $reusedSession = $decision['session'];
-
-            if ($decision['action'] === 'stale' && $reusedSession !== null) {
-                $staleSession = $reusedSession;
-                $reusedSession = null;
-                $staleCloseAt = Clock::nowUtc()->format('Y-m-d H:i:s.v');
-                $this->sessions->close($staleSession->id, WorkerSession::EXIT_KIND_AUTO, $staleCloseAt);
-                $this->writeWorkerExitEvent(
-                    $room->id,
-                    $staleSession,
-                    'stale',
-                    $gateway->getProvider(),
-                    $correlationId
-                );
-            }
-        }
 
         // F143: ocupación física y participante. Una llave de rol nunca se
         // atribuye a una persona concreta.
@@ -762,10 +736,18 @@ final class AccessKeyService
 
         $workerSessionId = null;
         $sessionReused  = false;
-        if ($key['owner_type'] === 'WORKER' && $trackWorkerSession) {
-            if ($reusedSession !== null) {
-                $workerSessionId = $reusedSession->id;
-                $sessionReused  = true;
+        // F198: una visita solo nace de una apertura confirmada; si la
+        // cerradura falla se audita el intento pero no se crea visita.
+        if ($key['owner_type'] === 'WORKER' && $trackWorkerSession && !empty($openResult['ok'])) {
+            if ($this->visitService !== null) {
+                $visit = $this->visitService->resolveForOpen(
+                    (int) $key['worker_id'],
+                    $room->id,
+                    $correlationId,
+                    (string) $gwProvider
+                );
+                $workerSessionId = (int) $visit['worker_session_id'];
+                $sessionReused   = !empty($visit['session_reused']);
             } else {
                 $nowStr = Clock::nowUtc()->format('Y-m-d H:i:s.v');
                 $workerSessionId = $this->sessions->insert(new WorkerSession(
@@ -872,37 +854,6 @@ final class AccessKeyService
             'action'       => 'open',
             'reason'       => null,
         ];
-    }
-
-    /**
-     * F123/RF-339: audit the automatic closure of a stale worker session.
-     */
-    private function writeWorkerExitEvent(
-        int $roomId,
-        WorkerSession $session,
-        string $reason,
-        string $provider,
-        string $correlationId
-    ): void {
-        try {
-            $this->accessEvents->insert(
-                $roomId,
-                null,
-                AccessEvent::KIND_WORKER_EXIT,
-                AccessEvent::RESULT_OK,
-                null,
-                $provider,
-                $correlationId,
-                [
-                    'exit_kind' => WorkerSession::EXIT_KIND_AUTO,
-                    'worker_id' => $session->workerId,
-                    'reason'    => $reason,
-                ],
-                $session->id
-            );
-        } catch (\Throwable $e) {
-            error_log('[AccessKeyService] worker exit event failed: ' . $e->getMessage());
-        }
     }
 
     /** @return array<string,mixed> */
