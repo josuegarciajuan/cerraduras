@@ -14180,6 +14180,73 @@ if [ -n "$F197_ROOM_ID" ]; then
 fi
 
 # =============================================================================
+# BLOCK 124 — F201: ciclo de entrada y unión de ocupaciones partidas
+# Trazabilidad: RF-F201.1…RF-F201.10, TSK-F201-01…TSK-F201-12
+# =============================================================================
+block "BLOCK 124 — F201: ciclo de entrada y unión de ocupaciones"
+
+for F201_UNIT in EntryCyclePolicyTest OccupationLostEntryAuditorTest OccupationMergePlannerTest; do
+    F201_OUT=$(cd "$PROJECT_DIR" && php "tests/Unit/${F201_UNIT}.php" 2>&1)
+    if [ $? -eq 0 ] && printf '%s' "$F201_OUT" | grep -Eq '0 failed'; then
+        pass "F201: ${F201_UNIT}"
+    else
+        fail "F201: falla ${F201_UNIT}" "$(printf '%s' "$F201_OUT" | tail -5)"
+    fi
+done
+
+if [ -f "$PROJECT_DIR/tests/Integration/F201RoomOccupationCycleTest.php" ]; then
+    F201_INT=$(cd "$PROJECT_DIR" && php tests/Integration/F201RoomOccupationCycleTest.php 2>&1)
+    if [ $? -eq 0 ] && printf '%s' "$F201_INT" | grep -Eq '0 failed'; then
+        pass "F201: integración de ciclo y unión (salas TST-*)"
+    else
+        fail "F201: integración de ciclo y unión" "$(printf '%s' "$F201_INT" | tail -8)"
+    fi
+else
+    skip "F201: falta la integración F201RoomOccupationCycleTest"
+fi
+
+if [ -f "$PROJECT_DIR/migrations/0174_room_occupation_entry_cycle.sql" ] \
+   && grep -q 'entry_cycle_state' "$PROJECT_DIR/migrations/0174_room_occupation_entry_cycle.sql" \
+   && grep -q 'entry_cycle_started_at' "$PROJECT_DIR/migrations/0174_room_occupation_entry_cycle.sql"; then
+    pass "F201: migración 0174 aditiva"
+else
+    fail "F201: falta la migración 0174 o sus columnas"
+fi
+
+if grep -q 'EntryCyclePolicy::initialForDoorOpen' "$PROJECT_DIR/src/Domain/RoomOccupations/RoomOccupationService.php" \
+   && grep -q 'confirmEntryCycle' "$PROJECT_DIR/src/Domain/RoomOccupations/RoomOccupationService.php" \
+   && grep -q 'EntryCyclePolicy::onDoorClose' "$PROJECT_DIR/src/Domain/RoomOccupations/RoomOccupationService.php"; then
+    pass "F201: el servicio usa el ciclo físico"
+else
+    fail "F201: el servicio no conecta el ciclo físico"
+fi
+
+if [ -f "$PROJECT_DIR/bin/occupation-merge.php" ] \
+   && grep -q 'OccupationLostEntryAuditor' "$PROJECT_DIR/bin/occupation-merge.php" \
+   && grep -q 'OccupationMergeService' "$PROJECT_DIR/bin/occupation-merge.php"; then
+    pass "F201: CLI de unión con auditor y servicio"
+else
+    fail "F201: falta el CLI de unión"
+fi
+
+F201_REPORT="/tmp/opencode/f201-runner-report.json"
+mkdir -p /tmp/opencode
+F201_CLI=$(cd "$PROJECT_DIR" && php bin/occupation-merge.php --days=1 --json="$F201_REPORT" 2>&1)
+if [ $? -eq 0 ] && [ -f "$F201_REPORT" ] \
+   && php -r '$d=json_decode((string)file_get_contents($argv[1]),true); exit(is_array($d)&&isset($d["counts"],$d["pairs"])?0:1);' "$F201_REPORT"; then
+    pass "F201: dry-run del CLI con informe JSON"
+else
+    fail "F201: el dry-run del CLI falla" "$(printf '%s' "$F201_CLI" | tail -5)"
+fi
+
+if ! grep -q 'Tuya\|tuya' "$PROJECT_DIR/src/Domain/RoomOccupations/RoomOccupationService.php" \
+   && ! grep -q 'setInterval' "$PROJECT_DIR/src/Domain/RoomOccupations/EntryCyclePolicy.php"; then
+    pass "F201: sin Tuya y sin pollers"
+else
+    fail "F201: se ha introducido Tuya o un poller"
+fi
+
+# =============================================================================
 # F192: guardia de salas reales
 # =============================================================================
 # Si algún bloque futuro vuelve a emitir QR o insertar estancias en 101/102,

@@ -16061,3 +16061,40 @@ y la misma autenticación: el navegador nunca habla con `mail`.
   confianza de salida y el número de intentos de cada visita.
 - **RF-F198.12.** La creación y cierre de visitas es segura ante accesos
   concurrentes: nunca duplica una visita para el mismo acceso.
+
+## Fase F201 — Ciclo físico de entrada y unión de ocupaciones partidas
+
+- **RF-F201.1.** Una ocupación provisional creada por una apertura de puerta no
+  caducará mientras la puerta siga físicamente abierta, hasta el tope
+  configurado. El plazo no se renovará con heartbeats del radar.
+- **RF-F201.2.** Una credencial aceptada abrirá una espera acotada (10 min por
+  defecto) para que la puerta abra. La primera apertura real reutilizará la misma
+  ocupación.
+- **RF-F201.3.** Un cierre real fijará una guarda corta (60 s por defecto, nunca
+  menor que la ventana de verificación de entrada del motor) para que la
+  ocupación no desaparezca antes de la confirmación.
+- **RF-F201.4.** Cuando el motor confirme la entrada, reutilizará la ocupación
+  provisional existente y conservará `opened_at` en la primera evidencia
+  (apertura o credencial). No se creará una segunda ocupación.
+- **RF-F201.5.** Si la puerta sigue abierta al vencer el tope, la ocupación se
+  cerrará como `ENTRY_NOT_CONFIRMED` con motivo `open_cycle_expired`. Una visita
+  posterior creará una ocupación nueva con su propia hora, nunca con la apertura
+  abandonada.
+- **RF-F201.6.** Los motivos de cierre distinguirán `credential_not_used`,
+  `open_cycle_expired` y `entry_not_confirmed_after_close`.
+- **RF-F201.7.** Un auditor de solo lectura detectará parejas formadas por una
+  ocupación `ENTRY_NOT_CONFIRMED` y la ocupación posterior que confirmó la misma
+  entrada. Clasificará cada pareja como `high`, `medium` o `reject` usando
+  presencia, cierre correlacionado, aperturas intermedias y credenciales nuevas.
+- **RF-F201.8.** La unión de una pareja de alta confianza conservará la fila
+  destino, fijará `opened_at` al inicio más antiguo, ajustará `origin` al origen
+  más antiguo y moverá eventos, participantes y vínculos de cámara. El
+  `ENTRY_TIMEOUT` artificial se eliminará.
+- **RF-F201.9.** La unión será transaccional, con snapshot previo, auditoría y
+  rollback. Sin `--apply` no escribirá nada.
+- **RF-F201.10.** `ROOM_OCCUPATION_CYCLE_ENABLED=false` devolverá el
+  comportamiento anterior sin revertir el código.
+- **RF-F201.11.** Sin Tuya, sin pollers y sin consultas activas a dispositivos.
+  Las pruebas usarán exclusivamente salas `TST-*`.
+- **RF-F201.12.** Los valores iniciales serán 600 s de espera de credencial,
+  600 s de tope de apertura y 60 s de guarda de cierre, ajustables por entorno.

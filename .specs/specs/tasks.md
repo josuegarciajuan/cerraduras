@@ -12934,3 +12934,30 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   con dry-run, snapshot, `--apply`, `--rollback`, reasignación y auditoría.
 - **TSK-F198-10.** Tests F198: unidad de política y servicio, unidad de
   reconstrucción y regresión.
+
+## Fase F201 — Ciclo físico de entrada y unión de ocupaciones partidas
+
+- **TSK-F201-01.** (RF-F201.1…RF-F201.12) Requisitos, diseño y contratos de la
+  fase.
+- **TSK-F201-02.** (RF-F201.10) Migración aditiva `0174` con el estado y las
+  marcas del ciclo.
+- **TSK-F201-03.** (RF-F201.1…RF-F201.3) `RoomOccupationConfig` y
+  `EntryCyclePolicy` puros: espera de credencial, tope de apertura y guarda de
+  cierre.
+- **TSK-F201-04.** (RF-F201.1…RF-F201.6) `RoomOccupationService`: apertura,
+  cierre, confirmación, vencimiento y motivos. Bandera de rollback.
+- **TSK-F201-05.** (RF-F201.1…RF-F201.6) Unitarios del ciclo y del caso real.
+- **TSK-F201-06.** (RF-F201.7) `OccupationLostEntryAuditor` y repositorio de
+  lectura con clasificación high/medium/reject.
+- **TSK-F201-07.** (RF-F201.8) `OccupationMergePlanner` y
+  `OccupationMergeService` con movimiento de eventos, participantes y cámara.
+- **TSK-F201-08.** (RF-F201.9) Snapshot, auditoría, rollback y manifiesto de
+  lote.
+- **TSK-F201-09.** (RF-F201.7, RF-F201.9) CLI `bin/occupation-merge.php` con
+  dry-run por defecto y `--apply` solo para alta confianza.
+- **TSK-F201-10.** (RF-F201.11) Integración con salas `TST-*`: SENSORS,
+  CREDENTIAL, vencimientos y unión/rollback.
+- **TSK-F201-11.** (RF-F201.11) BLOCK 124 del runner y guardias estáticas.
+- **TSK-F201-12.** (RF-F201.12) Dry-run sobre datos reales, aplicación de las
+  19 parejas de alta confianza, verificación de integridad y prueba física en
+  PROTO2.

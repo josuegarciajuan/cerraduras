@@ -3574,3 +3574,46 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Verificación**: `occupation-events.test.js` (45),
   `RoomOccupationContractTest` (guardias de uso compartido), fase 26 de
   `verify-f149.sh` y `docs/ops-viavalentia.md` §F200.
+
+### F201 — Ciclo físico de entrada y unión de ocupaciones partidas
+
+- **Motivo**: PROTO2, 2026-12-01 20:53:33 local. La puerta abrió, el radar
+  detectó presencia 169 ms después, pero la ocupación provisional caducó a los
+  20 s mientras la puerta seguía abierta. Al cerrar (20:54:11) el motor confirmó
+  la entrada y creó una segunda ocupación. El radar no llegó tarde: el plazo fijo
+  ignoraba el ciclo físico.
+- **Ciclo**: `room_occupations.entry_cycle_state` recorre
+  `AWAITING_DOOR → OPEN → CLOSED → CONFIRMED/EXPIRED`. La ocupación no caduca
+  mientras la puerta está abierta (tope absoluto de 10 min, no renovable con
+  heartbeats). Al cerrar queda una guarda de 60 s para que el motor confirme la
+  **misma** ocupación. Una credencial espera 10 min a que la puerta abra.
+- **Valores**: `ROOM_OCCUPATION_CREDENTIAL_WAIT_SECONDS=600`,
+  `ROOM_OCCUPATION_OPEN_CAP_SECONDS=600`,
+  `ROOM_OCCUPATION_CLOSE_GUARD_SECONDS=60`,
+  `ROOM_OCCUPATION_CYCLE_ENABLED=true` (rollback sin revertir código).
+- **Motivos**: `credential_not_used`, `open_cycle_expired`,
+  `entry_not_confirmed_after_close`. `expirePending` revalida el plazo bajo
+  bloqueo para no cerrar una fila ampliada por otra transacción.
+- **Auditor**: `OccupationLostEntryAuditor` (puro) clasifica parejas
+  `ENTRY_NOT_CONFIRMED → OCCUPIED/COMPLETED` con presencia, cierre
+  correlacionado, sin apertura intermedia ni credencial nueva en el destino.
+- **Unión**: `OccupationMergePlanner` agrupa por destino y conserva el inicio
+  más antiguo; `OccupationMergeService` mueve eventos, participantes y vínculos
+  de cámara, elimina el `ENTRY_TIMEOUT` artificial, borra el origen y verifica
+  integridad. Snapshot + auditoría + rollback; `--apply` solo alta confianza.
+- **CLI**: `php bin/occupation-merge.php [--days=30] [--from=] [--to=]
+  [--room=] [--include-medium] [--json=] [--apply] [--rollback=]`.
+- **Datos (2026-12-02)**: el dry-run encontró **19 parejas de alta confianza**
+  (15 por credencial, 4 por sensores) y **3 medias** (HOTEL4 388/389→575 sin
+  cierre correlacionado y HOTEL7 397→398). Se aplicaron **18 operaciones** que
+  absorbieron las 19 parejas (474 y 475 → 476); después el dry-run queda con
+  **0 altas, 3 medias y 0 operaciones**. PROTO2 680→681 queda como una sola
+  ocupación 681 con `opened_at=2026-12-01 19:53:33.972` y
+  `confirmed_at=2026-12-01 19:54:11.944`.
+- **Integridad**: 0 eventos huérfanos, 0 salas con dos activas, 0 fallos de
+  unión. Snapshots y manifiesto en `api/run/`.
+- **Verificación**: `EntryCyclePolicyTest` (20),
+  `OccupationLostEntryAuditorTest` (16), `OccupationMergePlannerTest` (9),
+  `tests/Integration/F201RoomOccupationCycleTest.php` (30) y BLOCK 124.
+  Regresión completa pendiente de la corrida de esta sesión. Sin Tuya y sin
+  pollers.
