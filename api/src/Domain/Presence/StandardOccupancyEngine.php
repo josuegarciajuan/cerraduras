@@ -181,10 +181,11 @@ final class StandardOccupancyEngine
         // sostenida o distancia nueva en zona). Una república cacheada no crea
         // actividad por sí sola.
         if ($sensor === PresenceEvent::SENSOR_PRESENCE) {
-            $radarLevel = is_array($event['radar'] ?? null) ? (string) ($event['radar']['level'] ?? '') : '';
-            $activity = $value === PresenceEvent::VALUE_PRESENT
-                || (!$outOfRange && in_array($radarLevel, ['probable', 'confirmed'], true));
-            if ($activity) {
+            // F202: solo un PRESENT es actividad. El nivel del radar en una
+            // trama ABSENT es el eco de la presencia que acaba de terminar
+            // (ventana de 5 s); marcarlo como actividad cancelaba la salida
+            // ~4 min después (PROTO2 2026-12-01).
+            if ($value === PresenceEvent::VALUE_PRESENT) {
                 $session->lastActivityAt = $evtUtc;
             }
         }
@@ -240,6 +241,7 @@ final class StandardOccupancyEngine
             'door_trusted' => $doorTrusted,
             'risk_high' => $riskHigh,
             'door_open_suspect_ms' => StandardOccupancyConfig::doorOpenSuspectSeconds() * 1000,
+            'door_open_vacancy_ms' => StandardOccupancyConfig::doorOpenVacancySeconds() * 1000,
         ];
         $decision = StandardOccupancyPolicy::decide($input);
 
@@ -253,7 +255,12 @@ final class StandardOccupancyEngine
             $session->lastDoorValue = $value;
             if ($value === PresenceEvent::VALUE_OPEN) {
                 $session->doorState = IotSession::DOOR_OPEN;
-                $session->lastOpenAt = $evtUtc;
+                // F202: una república cacheada del contacto no reinicia el
+                // reloj de «puerta abierta demasiado tiempo». Si no, el sensor
+                // que repite OPEN cada hora impide el auto-saneo de 3 h.
+                if (!$doorRepeat) {
+                    $session->lastOpenAt = $evtUtc;
+                }
             } elseif ($value === PresenceEvent::VALUE_CLOSED) {
                 $session->doorState = IotSession::DOOR_CLOSED;
                 $session->lastCloseAt = $evtUtc;

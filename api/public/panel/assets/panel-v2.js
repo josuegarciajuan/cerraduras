@@ -1656,6 +1656,21 @@
       return map[type] || type || '—';
     };
 
+    /** F202: motivos de cierre legibles. */
+    o.closeReasonLabel = function (reason) {
+      var map = {
+        vacancy_confirmed: 'Vacío confirmado',
+        door_open_long_absence: 'Vacío por ausencia con la puerta abierta',
+        vacancy_audit_split: 'División por auditoría',
+        backfill_split: 'División histórica',
+        manual: 'Cierre manual',
+        reset: 'Reset de la sala',
+        exit_without_entry: 'Salida sin entrada',
+        entry_timeout: 'Ventana de entrada vencida'
+      };
+      return map[reason] || reason || '—';
+    };
+
     /**
      * F200 — filas de la cronología. Los eventos consecutivos idénticos (tipo,
      * sentido y confianza) sin vídeo se muestran una sola vez con su rango y el
@@ -1886,7 +1901,7 @@
         + '<div class="small muted" style="margin-bottom:8px">'
         + 'Duración: ' + F.seconds(d.duration_seconds) + ' · Origen: ' + F.escape(this.occupationOriginLabel(d.origin))
         + (d.confirmed_at ? ' · Confirmada: ' + F.dateTime(d.confirmed_at) : '')
-        + (d.close_reason ? ' · Motivo: ' + F.escape(d.close_reason) : '')
+        + (d.close_reason ? ' · Motivo: ' + F.escape(o.closeReasonLabel(d.close_reason)) : '')
         + '</div>'
         + '<ol class="occ-timeline">' + (events || '<li class="muted small">Sin eventos.</li>') + '</ol>'
         + (legacy ? '<details class="occ-legacy"><summary>Eventos anteriores sin agrupar (' + (d.legacy_events || []).length + ')</summary><ol class="occ-timeline">' + legacy + '</ol></details>' : '')

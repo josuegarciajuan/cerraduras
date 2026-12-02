@@ -79,6 +79,9 @@ final class StandardOccupancyPolicy
     // F180: el sensor repitió el valor de puerta (rebote/república cacheada).
     // No es una transición y no puede cambiar el sentido del ciclo.
     public const REASON_DOOR_REPEAT              = 'door_repeat_ignored';
+    // F202: puerta abierta durante mucho tiempo con ausencia sostenida del
+    // radar. La sala está vacía aunque no haya ciclo de puerta.
+    public const REASON_DOOR_OPEN_LONG_ABSENCE   = 'door_open_long_absence';
 
     /**
      * @param array<string,mixed> $in
@@ -328,7 +331,9 @@ final class StandardOccupancyPolicy
         $cycle = strtolower((string) ($in['cycle_kind'] ?? ''));
         $activeStay = (bool) ($in['active_stay'] ?? false);
         $accessContext = (bool) ($in['access_context'] ?? false);
+        $accessPending = (bool) ($in['access_pending'] ?? false);
         $recentOpen = (bool) ($in['recent_open'] ?? false);
+        $doorOpenAbsenceMs = max(0, (int) ($in['door_open_vacancy_ms'] ?? 0));
         $lastCloseMs = self::nullableInt($in['last_close_ms'] ?? null);
         $lastOpenMs = self::nullableInt($in['last_open_ms'] ?? null);
         $lastActivityMs = self::nullableInt($in['last_activity_ms'] ?? null);
@@ -519,6 +524,42 @@ final class StandardOccupancyPolicy
                 $out['light'] = self::LIGHT_ON;
                 $out['reason'] = self::REASON_ENTRY_ABSENT_PENDING;
                 return $out;
+            }
+            // F202: puerta abierta con ausencia sostenida. Si el radar está sano
+            // y no hay presencia ni actividad reciente, la sala está vacía
+            // aunque no haya ciclo de puerta. Sin estancia activa ni acceso
+            // pendiente: un huésped dormido con radar ciego queda protegido.
+            if ($door === IotSession::DOOR_OPEN
+                && $presence !== IotSession::PRESENCE_PRESENT
+                && !$activeStay
+                && !$accessPending
+                && $health === self::HEALTH_OK
+                && $doorOpenAbsenceMs > 0
+            ) {
+                $base = max($lastActivityMs ?? 0, $lastOpenMs ?? 0);
+                if ($base > 0) {
+                    $reviewAt = $base + $doorOpenAbsenceMs;
+                    if ($now >= $reviewAt) {
+                        $out['state'] = self::STATE_VACANT_CONFIRMED;
+                        $out['entry_deadline_ms'] = null;
+                        $out['vacancy_deadline_ms'] = null;
+                        $out['light'] = self::LIGHT_OFF;
+                        $out['confirmed_exit'] = true;
+                        $out['vacated_ms'] = $now;
+                        $out['reason'] = self::REASON_DOOR_OPEN_LONG_ABSENCE;
+                        return $out;
+                    }
+                    if ($vacancyDue === null || $vacancyDue > $reviewAt) {
+                        $out['vacancy_deadline_ms'] = $reviewAt;
+                        $out['light'] = self::LIGHT_ON;
+                        return $out;
+                    }
+                }
+            }
+            if ($vacancyDue !== null && $now >= $vacancyDue) {
+                // La revisión venció pero no se pudo confirmar: no repetir cada
+                // tick; se reintenta en un minuto.
+                $out['vacancy_deadline_ms'] = $now + 60_000;
             }
             $out['light'] = self::LIGHT_ON;
             return $out;
@@ -900,6 +941,7 @@ final class StandardOccupancyPolicy
         $exitCloseMs = self::nullableInt($in['exit_close_ms'] ?? null);
         $entryWindowMs = max(1000, (int) ($in['entry_window_ms'] ?? 30000));
         $doorSuspectMs = max(600000, (int) ($in['door_open_suspect_ms'] ?? 10800000));
+        $doorOpenAbsenceMs = max(0, (int) ($in['door_open_vacancy_ms'] ?? 0));
         $recheckMs = max(5000, (int) ($in['exit_recheck_ms'] ?? 15000));
         $accessPending = (bool) ($in['access_pending'] ?? false);
         $doorTrusted = (bool) ($in['door_trusted'] ?? true);
@@ -922,6 +964,15 @@ final class StandardOccupancyPolicy
         $activityAfterClose = $lastActivityMs !== null
             && $lastCloseMs !== null
             && $lastActivityMs >= ($lastCloseMs + $grace);
+        // F202: la actividad solo cancela la salida si ocurrió DENTRO de la
+        // calma. La presencia que se cierra con el propio ABSENT (ventana de
+        // 5 s del radar) dejaba «actividad después del cierre» y cancelaba la
+        // salida 20 min después; la espera de calma ya la cubría.
+        $quietStartMs = $vacancyDue !== null ? ($vacancyDue - $quiet) : null;
+        $activityInQuiet = $activityAfterClose
+            && $quietStartMs !== null
+            && $lastActivityMs !== null
+            && $lastActivityMs > $quietStartMs;
 
         if ($state === self::STATE_ENTRY_VERIFY) {
             if ($entryDue === null || $now < $entryDue) {
@@ -1039,7 +1090,7 @@ final class StandardOccupancyPolicy
                 $out['reason'] = self::REASON_PRESENT;
                 return $out;
             }
-            if ($activityAfterClose) {
+            if ($activityInQuiet) {
                 $out['state'] = self::STATE_OCCUPIED;
                 $out['vacancy_deadline_ms'] = null;
                 $out['exit_phase'] = null;
@@ -1158,24 +1209,65 @@ final class StandardOccupancyPolicy
         }
 
         if ($state === self::STATE_DOOR_OPEN) {
-            // Autocuración: una puerta «abierta» durante horas sin reporte de
-            // cierre es un sensor que pudo perder el evento. No se vacía; se
-            // pasa a incertidumbre protegida y la puerta deja de ser fiable.
-            $openReviewDue = $vacancyDue !== null && $now >= $vacancyDue;
+            // F202: puerta abierta con ausencia sostenida. Si el radar está
+            // sano y no hay presencia ni actividad reciente, la sala está vacía
+            // aunque no haya ciclo de puerta. Sin estancia activa ni acceso
+            // pendiente: un huésped dormido con radar ciego queda protegido.
+            // La revisión se programa una sola vez en `vacancy_deadline`.
+            $absenceBase = max($lastActivityMs ?? 0, $lastOpenMs ?? 0);
+            $absenceDue = ($doorOpenAbsenceMs > 0 && $absenceBase > 0)
+                ? ($absenceBase + $doorOpenAbsenceMs) : null;
+            $suspectDue = $lastOpenMs !== null ? ($lastOpenMs + $doorSuspectMs) : null;
+            $absenceDueNow = $absenceDue !== null && $now >= $absenceDue;
+            $suspectDueNow = $suspectDue !== null && $now >= $suspectDue;
+
             if ($door === IotSession::DOOR_OPEN
-                && ($openReviewDue
-                    || ($lastOpenMs !== null && ($now - $lastOpenMs) > $doorSuspectMs))) {
+                && $absenceDueNow
+                && $presence !== IotSession::PRESENCE_PRESENT
+                && !$activeStay
+                && !$accessPending
+                && $health === self::HEALTH_OK
+            ) {
+                $out['state'] = self::STATE_VACANT_CONFIRMED;
+                $out['entry_deadline_ms'] = null;
+                $out['vacancy_deadline_ms'] = null;
+                $out['light'] = self::LIGHT_OFF;
+                $out['confirmed_exit'] = true;
+                $out['vacated_ms'] = $now;
+                $out['reason'] = self::REASON_DOOR_OPEN_LONG_ABSENCE;
+                return $out;
+            }
+
+            // Autocuración: una puerta «abierta» durante horas sin reporte de
+            // cierre es un sensor que pudo perder el evento. No se vacía; pasa
+            // a incertidumbre protegida.
+            if ($door === IotSession::DOOR_OPEN
+                && ($suspectDueNow
+                    || ($absenceDue === null && $vacancyDue !== null && $now >= $vacancyDue))
+            ) {
                 $out['state'] = self::STATE_OCCUPANCY_UNCERTAIN;
                 $out['uncertain_since_ms'] = $uncertainSince ?? $now;
                 $out['light'] = self::LIGHT_ON;
                 $out['reason'] = self::REASON_DEGRADED_DOOR;
                 return $out;
             }
-            if ($door === IotSession::DOOR_OPEN
-                && $vacancyDue === null
-                && $lastOpenMs !== null) {
-                // Programa la revisión pendiente una sola vez.
-                $out['vacancy_deadline_ms'] = $lastOpenMs + $doorSuspectMs;
+
+            if ($door === IotSession::DOOR_OPEN) {
+                // Programa la revisión más cercana, o reintenta en un minuto si
+                // la revisión venció sin poder confirmar (radar no sano,
+                // estancia activa…).
+                $nextReview = null;
+                if ($absenceDue !== null) {
+                    // Si venció sin confirmarse (radar no sano, estancia…), se
+                    // reintenta en un minuto en lugar de esperar al sospechoso.
+                    $nextReview = $absenceDueNow ? ($now + 60_000) : $absenceDue;
+                }
+                if ($suspectDue !== null) {
+                    $nextReview = $nextReview === null ? $suspectDue : min($nextReview, $suspectDue);
+                }
+                if ($nextReview !== null && $vacancyDue !== $nextReview) {
+                    $out['vacancy_deadline_ms'] = $nextReview;
+                }
                 $out['light'] = self::LIGHT_ON;
                 return $out;
             }

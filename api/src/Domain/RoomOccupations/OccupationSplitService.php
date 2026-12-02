@@ -46,7 +46,10 @@ final class OccupationSplitService
         array $evidence = [],
         bool $apply = true,
         ?string $actor = 'system',
-        ?string $snapshotDir = null
+        ?string $snapshotDir = null,
+        ?string $openAt = null,
+        array $reasonsByIndex = [],
+        array $dropEventIds = []
     ): array {
         $cuts = array_values(array_filter(array_map('trim', $cuts), static fn(string $c): bool => $c !== ''));
         if ($cuts === []) {
@@ -75,7 +78,31 @@ final class OccupationSplitService
                 'SELECT * FROM room_occupation_events WHERE occupation_id = :id ORDER BY occurred_at ASC, id ASC'
             );
             $stmt->execute([':id' => $occupationId]);
-            $events = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $eventsAll = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            if ($eventsAll === []) {
+                throw new RuntimeException('occupation_without_events');
+            }
+
+            // F202: artefactos que se retiran del episodio antes de dividir
+            // (p. ej. las republicaciones cacheadas de la puerta, que no son
+            // movimientos reales). Se borran en la misma transacción y se
+            // guardan en el snapshot para poder revertirlas.
+            $dropSet = array_flip(array_map('intval', $dropEventIds));
+            $droppedEvents = [];
+            $droppedCameraEventIds = [];
+            foreach ($eventsAll as $ev) {
+                if (!isset($dropSet[(int) $ev['id']])) {
+                    continue;
+                }
+                $droppedEvents[] = $ev;
+                if (!empty($ev['hotel_camera_event_id'])) {
+                    $droppedCameraEventIds[] = (int) $ev['hotel_camera_event_id'];
+                }
+            }
+            $events = array_values(array_filter(
+                $eventsAll,
+                static fn(array $ev): bool => !isset($dropSet[(int) $ev['id']])
+            ));
             if ($events === []) {
                 throw new RuntimeException('occupation_without_events');
             }
@@ -94,9 +121,23 @@ final class OccupationSplitService
                 'SELECT * FROM hotel_camera_events WHERE occupation_id = :id ORDER BY occurred_at ASC, id ASC'
             );
             $stmt->execute([':id' => $occupationId]);
-            $cameraEvents = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $cameraEventsAll = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            $droppedCameraSet = array_flip($droppedCameraEventIds);
+            $cameraEvents = [];
+            foreach ($cameraEventsAll as $cameraEvent) {
+                $ceId = (int) $cameraEvent['id'];
+                $occEventId = (int) ($cameraEvent['occupation_event_id'] ?? 0);
+                if (isset($droppedCameraSet[$ceId]) || ($occEventId > 0 && isset($dropSet[$occEventId]))) {
+                    if (!isset($droppedCameraSet[$ceId])) {
+                        $droppedCameraEventIds[] = $ceId;
+                        $droppedCameraSet[$ceId] = true;
+                    }
+                    continue;
+                }
+                $cameraEvents[] = $cameraEvent;
+            }
 
-            $plan = OccupationBackfillPlanner::planWithSummary($occupation, $events, $cuts);
+            $plan = OccupationBackfillPlanner::planWithSummary($occupation, $events, $cuts, $openAt);
             if ($plan['errors'] !== []) {
                 throw new RuntimeException('plan_invalid: ' . implode('; ', $plan['errors']));
             }
@@ -116,11 +157,15 @@ final class OccupationSplitService
                 'reason' => $reason,
                 'actor' => $actor,
                 'cuts' => $cuts,
+                'open_at' => $openAt,
+                'reasons_by_index' => $reasonsByIndex,
                 'evidence' => $evidence,
                 'occupation' => $occupation,
-                'events' => $events,
+                'events' => $eventsAll,
                 'participants' => $participants,
-                'camera_events' => $cameraEvents,
+                'camera_events' => $cameraEventsAll,
+                'dropped_events' => $droppedEvents,
+                'dropped_camera_event_ids' => array_values(array_unique($droppedCameraEventIds)),
                 'plan' => $plan,
             ];
             $snapshotPath = null;
@@ -138,6 +183,24 @@ final class OccupationSplitService
             $snapshot['snapshot_path'] = $snapshotPath;
 
             $newIds = [];
+            if ($apply && $droppedEvents !== []) {
+                $droppedIds = array_map(static fn(array $e): int => (int) $e['id'], $droppedEvents);
+                $dropIn = implode(',', $droppedIds);
+                $cameraIds = array_values(array_unique($droppedCameraEventIds));
+                if ($cameraIds !== []) {
+                    $camIn = implode(',', array_map('intval', $cameraIds));
+                    $clipIds = $this->pdo->query(
+                        "SELECT DISTINCT clip_id FROM hotel_camera_event_targets WHERE event_id IN ({$camIn})"
+                    )->fetchAll(PDO::FETCH_COLUMN) ?: [];
+                    $this->pdo->exec("DELETE FROM hotel_camera_event_targets WHERE event_id IN ({$camIn})");
+                    if ($clipIds !== []) {
+                        $clipIn = implode(',', array_map('intval', $clipIds));
+                        $this->pdo->exec("DELETE FROM hotel_camera_clips WHERE id IN ({$clipIn})");
+                    }
+                    $this->pdo->exec("DELETE FROM hotel_camera_events WHERE id IN ({$camIn})");
+                }
+                $this->pdo->exec("DELETE FROM room_occupation_events WHERE id IN ({$dropIn})");
+            }
             if ($apply) {
                 for ($i = 0; $i < count($episodes); $i++) {
                     if ($i === $originalIndex) {
@@ -145,6 +208,7 @@ final class OccupationSplitService
                         continue;
                     }
                     $ep = $episodes[$i];
+                    $epReason = $reasonsByIndex[$i] ?? $reason;
                     $insert = $this->pdo->prepare(
                         'INSERT INTO room_occupations
                             (room_id, status, origin, opened_at, confirmed_at, vacancy_started_at,
@@ -160,7 +224,7 @@ final class OccupationSplitService
                         ':confirmed' => $ep['confirmed_at'],
                         ':vacancy' => (string) $ep['vacancy_started_at'],
                         ':closed' => (string) $ep['closed_at'],
-                        ':reason' => $reason,
+                        ':reason' => $epReason,
                     ]);
                     $newIds[$i] = (int) $this->pdo->lastInsertId();
                 }
@@ -201,7 +265,7 @@ final class OccupationSplitService
                         ':status' => OccupationStatus::COMPLETED,
                         ':closed' => (string) $epOriginal['closed_at'],
                         ':vacancy' => (string) $epOriginal['vacancy_started_at'],
-                        ':reason' => $reason,
+                        ':reason' => $reasonsByIndex[$originalIndex] ?? $reason,
                         ':id' => $occupationId,
                     ]);
                 }
@@ -363,7 +427,7 @@ final class OccupationSplitService
                         ':skey' => $sourceKey,
                         ':at' => (string) $ep['closed_at'],
                         ':meta' => json_encode([
-                            'reason' => $reason,
+                            'reason' => $reasonsByIndex[$i] ?? $reason,
                             'backfill' => true,
                             'actor' => $actor,
                             'evidence' => $evidence,

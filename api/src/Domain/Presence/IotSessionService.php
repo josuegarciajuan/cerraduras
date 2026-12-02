@@ -1734,6 +1734,7 @@ final class IotSessionService
                         && $this->mysqlToMs($session->accessPendingUntil) > $nowMs,
                     'door_trusted' => ($occData['door_trusted'] ?? true) !== false,
                     'door_open_suspect_ms' => StandardOccupancyConfig::doorOpenSuspectSeconds() * 1000,
+                    'door_open_vacancy_ms' => StandardOccupancyConfig::doorOpenVacancySeconds() * 1000,
                     'risk_high' => $this->mysqlToMs($session->lastAccessAt) !== null
                         && (($occData['vacated_ms'] ?? null) === null
                             || $this->mysqlToMs($session->lastAccessAt) > (int) $occData['vacated_ms']),
@@ -1879,6 +1880,37 @@ final class IotSessionService
                     );
                 }
 
+                // F202: una confirmación de vacío sin ciclo de salida (puerta
+                // abierta + ausencia sostenida) también cierra la ocupación
+                // física. En la salida normal el cierre ya se hizo arriba; la
+                // clave es la misma y `recordVacancyConfirmed` es idempotente.
+                if ($session->occupancyState === StandardOccupancyPolicy::STATE_VACANT_CONFIRMED
+                    && $previousState !== StandardOccupancyPolicy::STATE_VACANT_CONFIRMED
+                ) {
+                    $vacReason = (string) ($decision['reason'] ?? '');
+                    $closeReason = $vacReason === StandardOccupancyPolicy::REASON_DOOR_OPEN_LONG_ABSENCE
+                        ? 'door_open_long_absence'
+                        : 'vacancy_confirmed';
+                    $vacKey = $this->hotelExitCycleKey($session);
+                    if ($vacKey === '') {
+                        $vacMs = is_numeric($decision['vacated_ms'] ?? null)
+                            ? (int) $decision['vacated_ms']
+                            : $nowMs;
+                        $vacKey = 'c' . $vacMs;
+                    }
+                    try {
+                        (new \App\Domain\RoomOccupations\RoomOccupationService())
+                            ->recordVacancyConfirmed(
+                                $roomId,
+                                $vacKey,
+                                $now->format('Y-m-d H:i:s.v'),
+                                $closeReason
+                            );
+                    } catch (\Throwable $e) {
+                        error_log('[room-occupations] vacancy close failed: ' . $e->getMessage());
+                    }
+                }
+
                 return [
                     'result' => $previousState !== $session->occupancyState ? 'applied' : 'maintained',
                     'occupancy_state' => $session->occupancyState,
@@ -1940,11 +1972,10 @@ final class IotSessionService
         } elseif ($sensor === PresenceEvent::SENSOR_PRESENCE) {
             $session->lastPresenceEventAt = $evtUtc;
             $session->lastPresenceValue   = $value;
-            // F139: la actividad la aporta la evaluación única del radar.
-            $radar = is_array($event['radar'] ?? null) ? $event['radar'] : [];
-            if (($radar['level'] ?? 'none') !== 'none' && ($radar['level'] ?? '') !== 'unknown') {
-                $session->lastActivityAt = $evtUtc;
-            }
+            // F202: solo un PRESENT es actividad. El nivel del radar en una
+            // trama ABSENT es el eco de la presencia que acaba de terminar y no
+            // debe contar como actividad posterior (mismo fallo que PROTO2
+            // 2026-12-01 en el motor STANDARD).
             if ($value === PresenceEvent::VALUE_PRESENT) {
                 $session->lastActivityAt = $evtUtc;
             }
