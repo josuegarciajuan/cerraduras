@@ -809,16 +809,30 @@ final class RoomOccupationService
     /** @return list<array<string,mixed>> */
     private function eventsWithClips(int $occupationId): array
     {
+        // F199.1: el estado físico de la puerta se toma también del evento de
+        // presencia vinculado, para que una fila histórica `DOOR_MOVEMENT`
+        // pueda decir «Puerta abierta/cerrada» aunque no se haya migrado.
         $stmt = $this->pdo->prepare(
-            'SELECT id, participant_id, event_type, direction, source, confidence,
+            'SELECT e.id, participant_id, event_type, direction, source, confidence,
                     source_key, access_event_id, key_access_event_id, presence_event_id,
-                    hotel_camera_event_id, correlation_id, occurred_at, meta_json
-               FROM room_occupation_events
-              WHERE occupation_id = :id
-              ORDER BY occurred_at ASC, id ASC'
+                    hotel_camera_event_id, correlation_id, e.occurred_at, e.meta_json,
+                    pe.sensor AS presence_sensor, pe.value AS presence_value
+               FROM room_occupation_events e
+               LEFT JOIN presence_events pe ON pe.id = e.presence_event_id
+              WHERE e.occupation_id = :id
+              ORDER BY e.occurred_at ASC, e.id ASC'
         );
         $stmt->execute([':id' => $occupationId]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        foreach ($rows as &$src) {
+            $src['door_state'] = self::doorStateOf(
+                (string) $src['event_type'],
+                isset($src['presence_sensor']) ? (string) $src['presence_sensor'] : null,
+                isset($src['presence_value']) ? (string) $src['presence_value'] : null
+            );
+            unset($src['presence_sensor'], $src['presence_value']);
+        }
+        unset($src);
         $cameraIds = array_values(array_filter(array_map(
             static fn(array $r): int => (int) ($r['hotel_camera_event_id'] ?? 0),
             $rows
@@ -842,6 +856,33 @@ final class RoomOccupationService
         }
         unset($row);
         return $rows;
+    }
+
+    /**
+     * F199.1 — estado físico que declara un evento de puerta.
+     *
+     * Los tipos nuevos lo llevan implícito. Las filas históricas
+     * (`DOOR_MOVEMENT`) lo sacan del evento de presencia vinculado, que es la
+     * misma evidencia que usó el motor para decidir. Si no hay evidencia,
+     * `null`: nunca se inventa el estado.
+     */
+    public static function doorStateOf(string $eventType, ?string $presenceSensor, ?string $presenceValue): ?string
+    {
+        $type = strtoupper($eventType);
+        if ($type === OccupationEventType::DOOR_OPENED) {
+            return 'OPEN';
+        }
+        if ($type === OccupationEventType::DOOR_CLOSED) {
+            return 'CLOSED';
+        }
+        if ($type !== OccupationEventType::DOOR_MOVEMENT) {
+            return null;
+        }
+        if (strtoupper((string) $presenceSensor) !== 'PROXIMITY') {
+            return null;
+        }
+        $value = strtoupper((string) $presenceValue);
+        return in_array($value, ['OPEN', 'CLOSED'], true) ? $value : null;
     }
 
     /**

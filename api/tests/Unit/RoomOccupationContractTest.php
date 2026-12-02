@@ -48,6 +48,14 @@ c(str_contains($service, 'credentialSafe') && str_contains($service, 'doorMoveme
 c(str_contains($service, 'DIRECTION_UNKNOWN'), 'sentido de entrada/salida no demostrable');
 // F199: el estado físico de la puerta sí es demostrable y va en el tipo.
 c(str_contains($service, 'function recordDoorState') && str_contains($service, 'function doorStateSafe'), 'estado físico de la puerta');
+// F199.1: la cronología publica el estado físico también en filas históricas.
+c(str_contains($service, 'LEFT JOIN presence_events'), 'la cronología vincula el evento de presencia');
+c(str_contains($service, "'door_state' => self::doorStateOf") || str_contains($service, 'door_state'), 'la cronología publica door_state');
+c(str_contains($service, 'function doorStateOf'), 'estado físico derivado del evento de presencia');
+$planner = src('src/Domain/RoomOccupations/OccupationDoorStatePlanner.php');
+c(str_contains($planner, 'class OccupationDoorStatePlanner'), 'planificador del relleno histórico');
+$backfill = src('bin/occupation-door-state-backfill.php');
+c(str_contains($backfill, '--rollback') && str_contains($backfill, 'OccupationDoorStatePlanner'), 'CLI de relleno con rollback');
 $eventTypes = src('src/Domain/RoomOccupations/OccupationEventType.php');
 c(str_contains($eventTypes, 'DOOR_OPENED') && str_contains($eventTypes, 'DOOR_CLOSED'), 'apertura y cierre como tipos propios');
 c(str_contains($service, 'entry_timeout'), 'vencimiento de entrada');
@@ -70,6 +78,9 @@ $routes = src('public/index.php');
 c(str_contains($routes, "/api/v1/rooms/{id}/occupations"), 'ruta de listado por sala');
 c(str_contains($routes, "/api/v1/room-occupations/{id}"), 'ruta de detalle');
 c(str_contains($routes, 'RoomOccupationController'), 'controlador registrado');
+
+$panelSrc = src('public/panel/assets/panel-v2.js');
+c(str_contains($panelSrc, 'door_state'), 'el panel usa el estado del evento de puerta');
 
 $controller = src('src/Http/Controllers/RoomOccupationController.php');
 c(str_contains($controller, 'function index') && str_contains($controller, 'function show'), 'controlador list/show');

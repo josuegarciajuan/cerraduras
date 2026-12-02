@@ -110,6 +110,10 @@ check(OL.eventLabel({ event_type: 'DOOR_MOVEMENT' }) === 'Movimiento de puerta',
 // F199: el evento de puerta dice su estado físico, no una dirección inventada.
 check(OL.eventLabel({ event_type: 'DOOR_OPENED' }) === 'Puerta abierta', 'la apertura se rotula con su estado');
 check(OL.eventLabel({ event_type: 'DOOR_CLOSED' }) === 'Puerta cerrada', 'el cierre se rotula con su estado');
+// F199.1: una fila histórica usa el estado de su evento de presencia vinculado.
+check(OL.eventLabel({ event_type: 'DOOR_MOVEMENT', door_state: 'OPEN' }) === 'Puerta abierta', 'la fila histórica de apertura se rotula');
+check(OL.eventLabel({ event_type: 'DOOR_MOVEMENT', door_state: 'CLOSED' }) === 'Puerta cerrada', 'la fila histórica de cierre se rotula');
+check(OL.eventLabel({ event_type: 'DOOR_MOVEMENT', door_state: null }) === 'Movimiento de puerta', 'sin evidencia no se inventa el estado');
 check(OL.eventLabel({ event_type: 'PRESENCE_CONFIRMED', direction: 'ENTRY' }) === 'Presencia confirmada', 'presencia confirmada con sentido');
 check(OL.eventLabel({ event_type: 'ACCESS_DENIED' }) === 'Access denied', 'un tipo nuevo se humaniza');
 check(OL.eventLabel({ event_type: 'ENTRY' }) === 'Entrada', 'los eventos de cámara previos al agrupado se traducen');

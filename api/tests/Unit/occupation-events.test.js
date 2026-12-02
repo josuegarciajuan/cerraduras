@@ -154,9 +154,15 @@ check(mixed[0].firstAt === '2026-11-30T09:00:00Z' && mixed[0].lastAt === '2026-1
 check(OE.hasVideo({ clips: clip }) === true, 'hasVideo detecta clips');
 check(OE.hasVideo({ clips: [] }) === false, 'un array vacío no es vídeo');
 check(OE.hasVideo({}) === false, 'sin clips no hay vídeo');
-check(OE.keyOf(ev('DOOR_OPENED', 'x')) === 'DOOR_OPENED||', 'la clave incluye tipo y dimensiones vacías');
+check(OE.keyOf(ev('DOOR_OPENED', 'x')) === 'DOOR_OPENED|||', 'la clave incluye tipo y dimensiones vacías');
 check(OE.keyOf(ev('DOOR_OPENED', 'x', { clips: clip })) === '', 'un evento con vídeo no es agrupable');
 check(OE.keyOf({}) === '', 'un evento sin tipo no es agrupable');
+// F199.1: el estado físico de la puerta forma parte de la serie.
+check(
+  OE.keyOf({ event_type: 'DOOR_MOVEMENT', direction: 'UNKNOWN', confidence: 'UNKNOWN', door_state: 'OPEN' })
+    !== OE.keyOf({ event_type: 'DOOR_MOVEMENT', direction: 'UNKNOWN', confidence: 'UNKNOWN', door_state: 'CLOSED' }),
+  'una apertura y un cierre históricos no se agrupan'
+);
 
 console.log('\nPassed: ' + passed + ' | Failed: ' + failed);
 process.exit(failed === 0 ? 0 : 1);

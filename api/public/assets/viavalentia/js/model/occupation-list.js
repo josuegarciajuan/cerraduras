@@ -278,6 +278,13 @@
    */
   function eventLabel(event) {
     var key = eventType(event);
+    // F199.1: una fila histórica `DOOR_MOVEMENT` usa el estado físico de su
+    // evento de presencia vinculado; sin evidencia no se inventa nada.
+    if (key === 'DOOR_MOVEMENT' && event && typeof event === 'object') {
+      var state = str(event.door_state).toUpperCase();
+      if (state === 'OPEN') return EVENT_LABELS.DOOR_OPENED;
+      if (state === 'CLOSED') return EVENT_LABELS.DOOR_CLOSED;
+    }
     if (EVENT_LABELS[key]) return EVENT_LABELS[key];
     if (!key) return '—';
     var text = key.replace(/_/g, ' ').toLowerCase().trim();
