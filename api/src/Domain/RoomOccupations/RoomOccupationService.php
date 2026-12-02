@@ -303,6 +303,12 @@ final class RoomOccupationService
             $at = $occurredAt !== '' ? $occurredAt : $now;
             $occupation = $this->findActiveForUpdate($roomId);
             $cycleEnabled = RoomOccupationConfig::cycleEnabled();
+            // F202: solo se registra «presencia confirmada» cuando la ocupación
+            // nace o cuando una entrada pendiente se confirma. Las vueltas de
+            // INCERTIDUMBRE a OCUPADO (radar que pierde a una persona quieta)
+            // no son entradas nuevas: antes generaban decenas de filas
+            // «Presencia confirmada · Entrada» en una sola ocupación.
+            $insertEvent = false;
             if ($occupation === null) {
                 $occupationId = $this->insertOccupation(
                     $roomId,
@@ -321,6 +327,7 @@ final class RoomOccupationService
                     OccupationParticipantResolver::sensorOnly(),
                     $at
                 );
+                $insertEvent = true;
             } else {
                 $participantId = $this->upsertParticipant(
                     (int) $occupation['id'],
@@ -330,12 +337,16 @@ final class RoomOccupationService
                 $previousStatus = (string) $occupation['status'];
                 if ($previousStatus === OccupationStatus::ENTRY_PENDING) {
                     $this->updateStatus((int) $occupation['id'], OccupationStatus::OCCUPIED, $at, 'presence_confirmed', false);
+                    $insertEvent = true;
                 } elseif (in_array($previousStatus, [OccupationStatus::UNCERTAIN, OccupationStatus::VACANCY_VERIFY], true)) {
                     $this->updateStatus((int) $occupation['id'], OccupationStatus::OCCUPIED, $at, 'presence_confirmed', false);
                 }
                 if ($cycleEnabled && $previousStatus !== OccupationStatus::OCCUPIED) {
                     $this->confirmEntryCycle((int) $occupation['id'], $at);
                 }
+            }
+            if (!$insertEvent) {
+                return ['occupation_id' => (int) $occupation['id'], 'event_id' => null];
             }
             $eventId = $this->insertEvent([
                 'occupation_id' => (int) $occupation['id'],
@@ -470,15 +481,23 @@ final class RoomOccupationService
         });
     }
 
-    /** @return array{occupation_id:?int,event_id:?int} */
-    public function recordVacancyConfirmed(int $roomId, string $cycleKey, string $occurredAt): array
-    {
+    /**
+     * @param string $reason Motivo del cierre (`vacancy_confirmed` o
+     *        `door_open_long_absence`, F202).
+     * @return array{occupation_id:?int,event_id:?int}
+     */
+    public function recordVacancyConfirmed(
+        int $roomId,
+        string $cycleKey,
+        string $occurredAt,
+        string $reason = 'vacancy_confirmed'
+    ): array {
         if (!self::enabled() || $roomId <= 0 || $cycleKey === '') {
             return ['occupation_id' => null, 'event_id' => null];
         }
         $key = 'vacancy:done:' . $roomId . ':' . $cycleKey;
 
-        return $this->transaction(function () use ($roomId, $key, $occurredAt, $cycleKey): array {
+        return $this->transaction(function () use ($roomId, $key, $occurredAt, $cycleKey, $reason): array {
             $existing = $this->eventBySourceKey($key);
             if ($existing !== null) {
                 return ['occupation_id' => (int) $existing['occupation_id'], 'event_id' => (int) $existing['id']];
@@ -488,8 +507,13 @@ final class RoomOccupationService
             if ($occupation === null) {
                 return ['occupation_id' => null, 'event_id' => null];
             }
+            if ((string) $occupation['status'] === OccupationStatus::ENTRY_PENDING) {
+                // Una entrada que nunca se confirmó no puede cerrarse como
+                // COMPLETED: la cierra el vencimiento de entrada (F143).
+                return ['occupation_id' => (int) $occupation['id'], 'event_id' => null];
+            }
             $at = $occurredAt !== '' ? $occurredAt : self::nowSql();
-            $this->close((int) $occupation['id'], OccupationStatus::COMPLETED, $at, 'vacancy_confirmed');
+            $this->close((int) $occupation['id'], OccupationStatus::COMPLETED, $at, $reason);
             $eventId = $this->insertEvent([
                 'occupation_id' => (int) $occupation['id'],
                 'event_type' => OccupationEventType::VACANCY_CONFIRMED,
@@ -498,7 +522,7 @@ final class RoomOccupationService
                 'confidence' => OccupationEventType::CONFIDENCE_CONFIRMED,
                 'source_key' => $key,
                 'occurred_at' => $at,
-                'meta_json' => ['cycle_key' => $cycleKey],
+                'meta_json' => ['cycle_key' => $cycleKey, 'close_reason' => $reason],
             ]);
             return ['occupation_id' => (int) $occupation['id'], 'event_id' => $eventId];
         });

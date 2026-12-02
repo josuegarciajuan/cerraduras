@@ -311,6 +311,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F193 Clips del hotel en el almacén remoto `mail`** | **`HotelClipPathTest`/`HotelClipRangeTest`/`HotelClipStoreTest`/`HotelClipUploaderTest`/`HotelClipStorageContractTest` + BLOCK 122** | **Implementado: los MP4 de entrada/salida se suben comprimidos al nodo `mail` (H.264 CRF 30 a 10 fps, −80 %), retención de 30 días y lectura por el mismo endpoint con `Range`; verificación sha256 antes de borrar el local; modo `shadow` previo al corte; gate SSH con sshd dedicado en el tailnet (2222) y sin abrir puertos; migración 0173; sin Tuya y sin pollers nuevos** |
 | **F192 Purga de estancias de prueba y salas sintéticas** | **`TestStayPurgeTest` (29) + guardia del runner** | **Implementado: `bin/purge-test-stays.php` (dry-run/`--apply`/`--rollback`/`--from-idempotency`, snapshot y criterio único `TestStaySignature`); runner con pack+sala+RPI sintéticos y limpieza al salir; bloques 8, 9, 17, 19, 20, 21, 22, F41, F42 y F51 sin salas reales; `sim-scenario.php` y `dev-create-stay.php` ya no eligen salas reales; E2E F54 borra su estancia; `_assert_no_real_room_stays` falla si reaparecen; purgadas 8.503 estancias de prueba en total (11 con referencias VB6 quedan para revisión); sin migración, sin Tuya y sin pollers** |
 | **F194 Ningún script de prueba crea estancias en salas reales ni demo** | **`TestRoomPolicyTest` (37) + `TestStayPurgeTest` (57) + guardia global del runner** | **Implementado: `TestRoomPolicy` (`TST-*` única permitida, motivo `not_synthetic_room`); `sim-scenario.php` sin auto-selección ni `--allow-real` (SKIP sin `--room-id`, exit 2 en sala no `TST-*`); `dev-create-stay.php` igual; F126/F188 con salas `TST-*`; guardia del runner por lista `code:id` de todas las salas no `TST-*` + aviso de claves; limpieza de claves de idempotencia en el `trap`; fixture demo sin estancias; `--demo-and-test-rooms` y prefijos completos en el purgador; sin migración, sin Tuya y sin pollers** |
+| **F202 Ocupación veraz: salida sin auto-cancelación y puerta abierta** | **`F202OccupationTruthTest` (27) + `StandardOccupancyPolicyTest`/`StandardOccupancyV2Test`/`StandardOccupancyEngineTest`/`OccupationBackfillPlannerTest`** | **Implementado: la actividad de la trama ABSENT ya no cancela la salida; solo cancela la actividad DENTRO de la calma; puerta abierta + ausencia sostenida (30 min, radar sano, sin estancia ni acceso pendiente) cierra la ocupación (`door_open_long_absence`); una república cacheada de OPEN no reinicia el reloj de 3 h; `recordOccupancyConfirmed` deja de crear una «entrada» por cada vuelta de INCERTIDUMBRE; `bin/occupation-trim.php` recorta con hueco exacto (`open_at`) y retira republicaciones cacheadas; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
 ### F187 — Intercambio real del ESP entre packs
@@ -3646,3 +3647,44 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `occupation-list.test.js` (82), `RoomOccupationContractTest` (106) y BLOCK
   110 ampliado (fila histórica con `door_state`, detección dry-run,
   normalización y rollback en la sala `TST-*`). Sin Tuya y sin pollers.
+
+### F202 — Ocupación veraz: salida sin auto-cancelación y puerta abierta
+
+- **Motivo**: PROTO2 (ocupación 605, 01/12 01:21 local) mezcló la estancia de
+  la noche con la visita de la mañana (6 h 55 min), con 38 «Presencia
+  confirmada · Entrada», 4 aperturas cacheadas y una salida cancelada 4 min
+  después del cierre real. La ocupación solo cerró con un `CLOSED` repetido
+  21 min más tarde.
+- **Auto-cancelación de la salida**: el motor marcaba `last_activity_at` con
+  la trama **ABSENT** porque la ventana de 5 s del radar aún contenía la
+  presencia que acababa de terminar. La política v2 lo leía como «alguien
+  quedó» y volvía a `OCCUPIED` al vencer la calma. Ahora:
+  - `StandardOccupancyEngine` y el `mutate` legacy solo marcan actividad con
+    `PRESENT`;
+  - la actividad solo cancela la salida si ocurrió **dentro de la calma**
+    (`last_activity > vacancy_deadline − quiet`).
+- **Puerta abierta + ausencia sostenida (F202)**: `STANDARD_DOOR_OPEN_VACANCY_SECONDS`
+  (def. 1800; `0` desactiva). Con `DOOR_OPEN`, radar sano, `ABSENT`, sin
+  actividad reciente, **sin estancia activa** y sin acceso pendiente, la
+  ocupación pasa a `VACANT_CONFIRMED` con motivo `door_open_long_absence` y se
+  cierra con `close_reason=door_open_long_absence`. La revisión se programa en
+  `vacancy_deadline` y compite con el auto-saneo de puerta abierta 3 h.
+- **República cacheada**: un `OPEN` repetido (`door_repeat`) ya no reinicia
+  `last_open_at`; el auto-saneo de 3 h cuenta desde la apertura real.
+- **Entradas repetidas**: `RoomOccupationService::recordOccupancyConfirmed()`
+  solo inserta `PRESENCE_CONFIRMED` al nacer la ocupación o al confirmar una
+  entrada pendiente. Las vueltas de `OCCUPANCY_UNCERTAIN` a `OCCUPIED` ya no
+  crean una «entrada» por cada parpadeo del radar.
+- **Recorte histórico**: `bin/occupation-trim.php --occupation=ID --cut=...
+  [--cut=...] [--open-at=...] [--reason-by-index=0=...,1=...]
+  [--drop-presence-event=ID ...] [--apply]` usa `OccupationSplitService`
+  (closed/open), deja un hueco exacto entre episodios y retira artefactos
+  cacheados con sus clips (snapshot y rollback). Dry-run por defecto.
+- **UI**: `panel-v2.js` traduce el motivo (`Vacío por ausencia con la puerta
+  abierta`).
+- **Sin migración, sin Tuya y sin pollers.**
+- **Verificación**: `F202OccupationTruthTest` (27), `StandardOccupancyPolicyTest`
+  (56), `StandardOccupancyV2Test` (83), `StandardOccupancyEngineTest` (46),
+  `OccupationBackfillPlannerTest` (25), `DoorStateOccupationTest`,
+  `DoorRepeatOccupationTest`, `RoomOccupationContractTest` y la regresión
+  completa.

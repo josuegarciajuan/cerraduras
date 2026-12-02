@@ -30,7 +30,7 @@ final class OccupationBackfillPlanner
      * @param list<string> $cuts
      * @return array{episodes:list<array<string,mixed>>,errors:list<string>}
      */
-    public static function plan(array $occupation, array $events, array $cuts): array
+    public static function plan(array $occupation, array $events, array $cuts, ?string $openAt = null): array
     {
         $errors = [];
         $cuts = array_values(array_map('strval', $cuts));
@@ -62,6 +62,28 @@ final class OccupationBackfillPlanner
         }
         if ($errors !== []) {
             return ['episodes' => [], 'errors' => $errors];
+        }
+
+        // F202: apertura explícita del último episodio. Permite cerrar el
+        // episodio anterior en el último instante con presencia y abrir el
+        // siguiente con la primera evidencia nueva (hueco vacío entre ambos).
+        $openAtNormalized = null;
+        if ($openAt !== null && trim($openAt) !== '') {
+            $openAtNormalized = self::normalizeDate($openAt);
+            if ($openAtNormalized === null) {
+                return ['episodes' => [], 'errors' => ['open_at is not a valid datetime: ' . $openAt]];
+            }
+            if (count($normalizedCuts) < 2) {
+                return ['episodes' => [], 'errors' => ['open_at requires at least two cuts']];
+            }
+            $prevCut = $normalizedCuts[count($normalizedCuts) - 2];
+            $lastCut = $normalizedCuts[count($normalizedCuts) - 1];
+            if ($openAtNormalized <= $prevCut) {
+                return ['episodes' => [], 'errors' => ['open_at must be after the previous cut']];
+            }
+            if ($openAtNormalized > $lastCut) {
+                return ['episodes' => [], 'errors' => ['open_at must not be after the last cut']];
+            }
         }
 
         $sorted = [];
@@ -134,6 +156,13 @@ final class OccupationBackfillPlanner
             $firstAt = (string) $bucket[0]['_at'];
             $lastAt = (string) $bucket[count($bucket) - 1]['_at'];
             $episodeOpenedAt = $index === 0 ? $openedAt : $firstAt;
+            if ($openAtNormalized !== null && $index === count($normalizedCuts) - 1) {
+                $episodeOpenedAt = $openAtNormalized;
+                if ($firstAt < $openAtNormalized) {
+                    $errors[] = 'event #' . (string) ($bucket[0]['id'] ?? '?')
+                        . ' occurs before the episode open_at (' . $openAtNormalized . ')';
+                }
+            }
             $episode = [
                 'index' => $index,
                 'opened_at' => $episodeOpenedAt,
@@ -171,9 +200,9 @@ final class OccupationBackfillPlanner
      * @param list<string> $cuts
      * @return array{episodes:list<array<string,mixed>>,errors:list<string>,summary:array<string,mixed>}
      */
-    public static function planWithSummary(array $occupation, array $events, array $cuts): array
+    public static function planWithSummary(array $occupation, array $events, array $cuts, ?string $openAt = null): array
     {
-        $result = self::plan($occupation, $events, $cuts);
+        $result = self::plan($occupation, $events, $cuts, $openAt);
         $episodes = $result['episodes'];
         $total = 0;
         foreach ($episodes as $episode) {

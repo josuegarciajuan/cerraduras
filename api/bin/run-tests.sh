@@ -11998,6 +11998,23 @@ echo json_encode(["a" => $a, "b" => $b, "c" => $c, "d" => $d, "e" => $e]);
         fail "F199: cierre sobre la ocupación activa" "$_F143_JSON"
     fi
 
+    # F202: una presencia repetida dentro de la misma ocupación OCCUPIED no
+    # crea otra «entrada»; solo la confirmación de una entrada pendiente.
+    _F202_DUP=$(php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+$s = new App\Domain\RoomOccupations\RoomOccupationService($pdo);
+$r = $s->recordOccupancyConfirmed((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "f202-dup-" . getmypid());
+echo json_encode($r);
+' "$_F143_ROOM" 2>/dev/null)
+    _F202_PRES=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupation_events WHERE occupation_id=$_F143_OCC AND event_type='PRESENCE_CONFIRMED'" 2>/dev/null)
+    if [ "${_F202_PRES:-0}" = "1" ] && echo "${_F202_DUP:-}" | grep -q '"event_id":null'; then
+        pass "F202: la presencia repetida no duplica la entrada ($_F202_PRES)"
+    else
+        fail "F202: presencia repetida sin entrada nueva" "pres=${_F202_PRES:-} dup=${_F202_DUP:-}"
+    fi
+
     # F199.1: una fila histórica `DOOR_MOVEMENT` muestra el estado físico que
     # declara su evento de presencia vinculado, y el relleno la normaliza.
     _F1991_FP=$($MYSQL -sN -e "SELECT SHA1(CONCAT('f1991-', UUID()))" 2>/dev/null)

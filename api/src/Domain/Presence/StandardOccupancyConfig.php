@@ -98,6 +98,15 @@ final class StandardOccupancyConfig
         return self::envInt('STANDARD_V2_DOOR_OPEN_SUSPECT_SECONDS', 10800, 600, 86400);
     }
 
+    /**
+     * F202: ausencia sostenida con la puerta abierta que permite cerrar la
+     * ocupación. `0` desactiva la regla (se conserva la protección anterior).
+     */
+    public static function doorOpenVacancySeconds(): int
+    {
+        return self::envInt('STANDARD_DOOR_OPEN_VACANCY_SECONDS', 1800, 0, 86400);
+    }
+
     /** Ventana de cortesía tras un cierre de salida. */
     public static function exitWatchSeconds(bool $night = false): int
     {
