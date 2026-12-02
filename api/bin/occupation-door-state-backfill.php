@@ -162,7 +162,7 @@ if ($plan === []) {
 }
 
 // ── Snapshot ───────────────────────────────────────────────────────────────
-$snapPath = $runDir . '/f1991-door-state-' . gmdate('Ymd\THis\Z') . '.json';
+$snapPath = (realpath($runDir) ?: $runDir) . '/f1991-door-state-' . gmdate('Ymd\THis\Z') . '.json';
 $snapRows = [];
 foreach ($plan as $entry) {
     $row = $byId[$entry['id']];
@@ -206,7 +206,8 @@ try {
         ':action' => 'occupation_door_state_backfilled',
         ':entity' => 'room_occupation_event',
         ':entity_id' => null,
-        ':corr' => null,
+        // `audit_log.correlation_id` es NOT NULL CHAR(26): se usa un ULID-like.
+        ':corr' => bin2hex(random_bytes(13)),
         ':payload' => json_encode([
             'summary' => $summary,
             'snapshot' => basename($snapPath),
