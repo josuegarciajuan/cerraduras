@@ -1384,6 +1384,16 @@ phase26() {
   # El script UMD se carga antes del módulo principal.
   grep_pass "la página carga el módulo de filtros" "model/occupation-list.js" "$ROOT/api/public/viavalentia/index.html"
 
+  # F200: los eventos consecutivos idénticos se agrupan en una fila.
+  grep_pass "la cronología agrupa eventos repetidos" "groupEvents\(events\)" "$VV_JS/ui/interaction.js"
+  grep_pass "el plano usa el agrupador compartido" "OE.group" "$VV_JS/ui/interaction.js"
+  grep_pass "la fila agrupada muestra el rango" "vv-ev--group" "$VV_JS/ui/interaction.js"
+  grep_pass "el panel usa el agrupador compartido" "groupOccupationEvents" "$ROOT/api/public/panel/assets/panel-v2.js"
+  grep_pass "el agrupador es único y compartido" "key === currentKey" "$ROOT/api/public/assets/occupation-events.js"
+  grep_pass "la página carga el agrupador" "assets/occupation-events.js" "$ROOT/api/public/viavalentia/index.html"
+  grep_pass "el panel carga el agrupador" "assets/occupation-events.js" "$ROOT/api/public/panel/index.html"
+
+  unit_node occupation-events.test.js
   unit_node occupation-list.test.js
   unit_node demo-room.test.js
   unit_node interaction.test.js

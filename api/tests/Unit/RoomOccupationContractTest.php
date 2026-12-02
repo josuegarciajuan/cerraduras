@@ -133,6 +133,22 @@ c(str_contains($html, 'x-show="occModal.show"'), 'visibilidad por estado propio'
 c(str_contains($html, 'closeRoomOccupations()'), 'botón y Escape cierran la emergente');
 c(!str_contains($html, 'x-html="drawer.content"') || str_contains($html, 'drawer-body'), 'se conserva el drawer general para el resto de vistas');
 
+// F200: la cronología agrupa los eventos consecutivos idénticos y sin vídeo.
+// La lógica es única (`occupation-events.js`) y la usan el panel y el plano.
+$groupEvents = src('public/assets/occupation-events.js');
+c(str_contains($groupEvents, 'function group('), 'módulo compartido de agrupación');
+c(str_contains($groupEvents, 'key === currentKey'), 'solo se agrupan eventos consecutivos');
+c(str_contains($groupEvents, 'function hasVideo('), 'los eventos con vídeo no se agrupan');
+c(str_contains($ui, 'groupOccupationEvents'), 'el panel usa el agrupador compartido');
+c(str_contains($ui, 'VVOccupationEvents'), 'el panel resuelve el módulo compartido');
+c(str_contains($ui, 'occ-event--group'), 'el panel marca la fila agrupada');
+$vvInteraction = src('public/assets/viavalentia/js/ui/interaction.js');
+c(str_contains($vvInteraction, 'VVOccupationEvents') && str_contains($vvInteraction, 'OE.group'), 'el plano usa el agrupador compartido');
+c(str_contains($vvInteraction, 'vv-ev--group'), 'el plano marca la fila agrupada');
+c(str_contains($html, 'assets/occupation-events.js'), 'el panel carga el agrupador');
+$vvHtml = src('public/viavalentia/index.html');
+c(str_contains($vvHtml, 'assets/occupation-events.js'), 'el plano carga el agrupador');
+
 $css = src('public/panel/assets/panel-v2.css');
 c(str_contains($css, '.occ-timeline') && str_contains($css, '.occ-clip'), 'estilos de cronología y clips');
 c(str_contains($css, '@media (max-width: 720px)'), 'clips responsive');

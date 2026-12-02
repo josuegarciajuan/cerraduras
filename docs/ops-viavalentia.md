@@ -664,6 +664,31 @@ al servidor.
   el `SELECT` de la cronología y la fase 26 comprueba que el cliente no vuelve a
   leer `e.type`.
 
+### F200 — Los eventos repetidos ocupan una sola fila
+
+**El fallo**: una ocupación real acumula decenas de «Presencia confirmada»
+consecutivas (una por reporte del radar). La cronología les daba una fila a cada
+una y escondía el resto de eventos.
+
+- **Agrupación**: solo las series **consecutivas** idénticas en **tipo + sentido
+  + confianza**. La fila muestra «primera hora → última hora» y **N veces**.
+- **Vídeo**: un evento con `clips` (aunque esté «en preparación») **nunca** se
+  agrupa; conserva su fila y su reproductor.
+- **Un evento distinto corta la serie**; los eventos iguales no consecutivos no
+  se mezclan. Un evento sin tipo tampoco se agrupa.
+- **Única lógica**: `api/public/assets/occupation-events.js` (UMD), compartido
+  por el panel CRM (`panel-v2.js`) y el plano (`interaction.js`).
+- La API no cambia: sigue devolviendo todos los eventos.
+
+Verificación:
+
+```bash
+node api/tests/Unit/occupation-events.test.js
+bash api/bin/verify-f149.sh --only=26
+```
+
+Sin migración, sin endpoints nuevos, sin Tuya y sin pollers.
+
 ### F195 — Las aristas rojas solo parpadean en los momentos clave
 
 Las aristas rojas de una habitación indican que el sistema está **averiguando**
