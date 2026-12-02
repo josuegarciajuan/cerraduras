@@ -371,7 +371,7 @@ foreach ($occupations as $occupation) {
         "SELECT MIN(occurred_at) FROM room_occupation_events
           WHERE occupation_id = :id
             AND occurred_at >= :gap
-            AND event_type IN ('CREDENTIAL_ACCEPTED','DOOR_MOVEMENT','PRESENCE_CONFIRMED')"
+            AND event_type IN ('CREDENTIAL_ACCEPTED','DOOR_MOVEMENT','DOOR_OPENED','DOOR_CLOSED','PRESENCE_CONFIRMED')"
     );
     foreach ($cuts as &$cut) {
         $firstOccEvent->execute([':id' => (int) $occupation['id'], ':gap' => (string) $cut['gap_start']]);

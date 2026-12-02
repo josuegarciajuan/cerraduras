@@ -11965,8 +11965,9 @@ $s = new App\Domain\RoomOccupations\RoomOccupationService($pdo);
 $a = $s->recordCredentialAccepted((int) $argv[1], "RESERVATION_QR", "f143-block-" . getmypid(), ["stay_id" => 999]);
 $b = $s->recordCredentialAccepted((int) $argv[1], "KEY_QR", "f143-block-2-" . getmypid(), ["worker_id" => 5, "worker_name" => "Ana"]);
 $c = $s->recordOccupancyConfirmed((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "f143-block-pe");
-$d = $s->recordDoorMovement((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "f143-block-door", 7);
-echo json_encode(["a" => $a, "b" => $b, "c" => $c, "d" => $d]);
+$d = $s->recordDoorState((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "OPEN", "f198-open-" . getmypid(), 7);
+$e = $s->recordDoorState((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "CLOSED", "f198-close-" . getmypid(), 8);
+echo json_encode(["a" => $a, "b" => $b, "c" => $c, "d" => $d, "e" => $e]);
 ' "$_F143_ROOM" 2>/dev/null)
     _F143_OCC=$(echo "$_F143_JSON" | php -r 'echo (string)(json_decode(stream_get_contents(STDIN), true)["a"]["occupation_id"] ?? 0);')
     if [ -n "$_F143_OCC" ] && [ "$_F143_OCC" != "0" ]; then
@@ -11980,6 +11981,21 @@ echo json_encode(["a" => $a, "b" => $b, "c" => $c, "d" => $d]);
         pass "F143: segunda credencial se agrupa en la misma ocupación"
     else
         fail "F143: segunda credencial se agrupa"
+    fi
+
+    # F199: la puerta deja su estado físico real en el evento, no una
+    # «dirección desconocida». La apertura y el cierre van al mismo episodio.
+    _F199_TYPES=$($MYSQL -sN -e "SELECT GROUP_CONCAT(DISTINCT event_type ORDER BY event_type) FROM room_occupation_events WHERE occupation_id=$_F143_OCC AND event_type LIKE 'DOOR%'" 2>/dev/null)
+    if echo "${_F199_TYPES:-}" | grep -q "DOOR_OPENED" && echo "${_F199_TYPES:-}" | grep -q "DOOR_CLOSED"; then
+        pass "F199: apertura y cierre de puerta con su estado ($_F199_TYPES)"
+    else
+        fail "F199: estado de puerta en la ocupación" "types=${_F199_TYPES:-}"
+    fi
+    _F199_SAME=$(echo "$_F143_JSON" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo ((($d["d"]["occupation_id"]??0)>0)&&(($d["d"]["occupation_id"]??0)==($d["e"]["occupation_id"]??-1)))?"1":"0";')
+    if [ "$_F199_SAME" = "1" ]; then
+        pass "F199: el cierre se adjunta a la ocupación activa"
+    else
+        fail "F199: cierre sobre la ocupación activa" "$_F143_JSON"
     fi
 
     # Las rutas nuevas solo existen tras desplegar el código. Si el API en
@@ -12067,6 +12083,23 @@ $pdo = App\Infrastructure\Db\PdoFactory::make();
         fail "F143: vencimiento de entrada" "status=$_F143_EXPIRED"
     fi
 
+    # F199: un cierre sin ocupación activa no inventa una ocupación nueva.
+    _F199_ORPHAN=$(php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+$s = new App\Domain\RoomOccupations\RoomOccupationService($pdo);
+$r = $s->recordDoorState((int) $argv[1], gmdate("Y-m-d H:i:s.000"), "CLOSED", "f198-orphan-" . getmypid());
+echo json_encode(["occupation_id" => $r["occupation_id"], "event_id" => $r["event_id"]]);
+' "$_F143_ROOM" 2>/dev/null)
+    _F199_ORPHAN_OCC=$(echo "$_F199_ORPHAN" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo (string)($d["occupation_id"] ?? "");')
+    _F199_ACTIVE=$($MYSQL -sN -e "SELECT COUNT(*) FROM room_occupations WHERE room_id=$_F143_ROOM AND active_marker=1" 2>/dev/null)
+    if [ -z "$_F199_ORPHAN_OCC" ] && [ "${_F199_ACTIVE:-0}" = "0" ]; then
+        pass "F199: un cierre sin ocupación activa no crea ocupación"
+    else
+        fail "F199: cierre sin ocupación activa" "occ=${_F199_ORPHAN_OCC:-} activas=${_F199_ACTIVE:-} $_F199_ORPHAN"
+    fi
+
     # Limpieza total de la sala temporal (cascade de ocupaciones).
     $MYSQL -e "DELETE FROM rooms WHERE id=$_F143_ROOM" >/dev/null 2>&1
 fi
@@ -12081,7 +12114,8 @@ for _f143_file in \
     src/Http/Controllers/RoomOccupationController.php \
     tests/Unit/RoomOccupationStatusTest.php \
     tests/Unit/OccupationParticipantResolverTest.php \
-    tests/Unit/RoomOccupationContractTest.php; do
+    tests/Unit/RoomOccupationContractTest.php \
+    tests/Unit/DoorStateOccupationTest.php; do
     if [ -f "$_f143_file" ]; then
         pass "F143: existe $_f143_file"
     else
@@ -12094,7 +12128,8 @@ for _f143_php in \
     src/Http/Controllers/RoomOccupationController.php \
     tests/Unit/RoomOccupationStatusTest.php \
     tests/Unit/OccupationParticipantResolverTest.php \
-    tests/Unit/RoomOccupationContractTest.php; do
+    tests/Unit/RoomOccupationContractTest.php \
+    tests/Unit/DoorStateOccupationTest.php; do
     if php -l "$_f143_php" >/dev/null 2>&1; then
         pass "F143: sintaxis $(basename "$_f143_php")"
     else
@@ -12102,7 +12137,7 @@ for _f143_php in \
     fi
 done
 
-for _f143_unit in RoomOccupationStatusTest OccupationParticipantResolverTest RoomOccupationContractTest; do
+for _f143_unit in RoomOccupationStatusTest OccupationParticipantResolverTest RoomOccupationContractTest DoorStateOccupationTest; do
     if php "tests/Unit/${_f143_unit}.php" >"/tmp/f143-${_f143_unit}.log" 2>&1; then
         pass "F143: unit ${_f143_unit}"
     else
@@ -12141,6 +12176,12 @@ if grep -q "👥 Ocupaciones" public/panel/assets/panel-v2.js \
     pass "F143: panel con botón, expansión y vídeo inline"
 else
     fail "F143: panel"
+fi
+
+if grep -q "Dirección desconocida" public/panel/assets/panel-v2.js 2>/dev/null; then
+    fail "F199: el panel sigue rellenando con «Dirección desconocida»"
+else
+    pass "F199: el panel no inventa la dirección de la puerta"
 fi
 
 if grep -q "tuya" -i src/Domain/RoomOccupations/*.php src/Http/Controllers/RoomOccupationController.php 2>/dev/null; then

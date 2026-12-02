@@ -114,7 +114,10 @@ final class RoomOccupationService
     }
 
     /**
-     * Movimiento de puerta sin dirección demostrable.
+     * Movimiento de puerta sin dirección demostrable (compatibilidad F143).
+     *
+     * @deprecated F199: usa `recordDoorState(..., 'OPEN')`, que deja el estado
+     * físico real en el tipo de evento.
      *
      * @return array{occupation_id:?int,event_id:?int}
      */
@@ -124,12 +127,35 @@ final class RoomOccupationService
         string $sourceKey,
         ?int $presenceEventId = null
     ): array {
+        return $this->recordDoorState($roomId, $occurredAt, 'OPEN', $sourceKey, $presenceEventId);
+    }
+
+    /**
+     * F199 — estado físico de la puerta con su dirección real.
+     *
+     * `OPEN` abre o reutiliza la ocupación de la sala (F143). `CLOSED` solo se
+     * adjunta a una ocupación activa: cerrar una puerta no demuestra por sí
+     * solo que alguien haya estado dentro, así que **nunca** crea una ocupación
+     * nueva. El sentido (entrada/salida) sigue siendo desconocido: el sensor
+     * solo prueba que la puerta se abrió o se cerró.
+     *
+     * @param string $state `OPEN` o `CLOSED` (cualquier otro valor es `OPEN`).
+     * @return array{occupation_id:?int,event_id:?int}
+     */
+    public function recordDoorState(
+        int $roomId,
+        string $occurredAt,
+        string $state,
+        string $sourceKey,
+        ?int $presenceEventId = null
+    ): array {
         if (!self::enabled() || $roomId <= 0) {
             return ['occupation_id' => null, 'event_id' => null];
         }
+        $closed = strtoupper($state) === 'CLOSED';
         $key = 'door:' . ($sourceKey !== '' ? $sourceKey : ('r' . $roomId . '-' . self::nowMs()));
 
-        return $this->transaction(function () use ($roomId, $occurredAt, $key, $presenceEventId): array {
+        return $this->transaction(function () use ($roomId, $occurredAt, $key, $presenceEventId, $closed): array {
             $existing = $this->eventBySourceKey($key);
             if ($existing !== null) {
                 return [
@@ -141,6 +167,10 @@ final class RoomOccupationService
             $now = self::nowSql();
             $occupation = $this->findActiveForUpdate($roomId);
             if ($occupation === null) {
+                if ($closed) {
+                    // Un cierre no crea ocupación: no hay evidencia de entrada.
+                    return ['occupation_id' => null, 'event_id' => null];
+                }
                 $occupationId = $this->insertOccupation(
                     $roomId,
                     OccupationStatus::ENTRY_PENDING,
@@ -164,14 +194,19 @@ final class RoomOccupationService
             $eventId = $this->insertEvent([
                 'occupation_id' => (int) $occupation['id'],
                 'participant_id' => $participantId,
-                'event_type' => OccupationEventType::DOOR_MOVEMENT,
+                'event_type' => $closed
+                    ? OccupationEventType::DOOR_CLOSED
+                    : OccupationEventType::DOOR_OPENED,
                 'direction' => OccupationEventType::DIRECTION_UNKNOWN,
                 'source' => OccupationEventType::SOURCE_DOOR,
-                'confidence' => OccupationEventType::CONFIDENCE_UNKNOWN,
+                'confidence' => OccupationEventType::CONFIDENCE_CONFIRMED,
                 'source_key' => $key,
                 'presence_event_id' => $presenceEventId,
                 'occurred_at' => $occurredAt !== '' ? $occurredAt : $now,
-                'meta_json' => ['note' => 'door_movement_without_direction'],
+                'meta_json' => [
+                    'note' => $closed ? 'door_closed' : 'door_opened',
+                    'door_state' => $closed ? 'CLOSED' : 'OPEN',
+                ],
             ]);
             return ['occupation_id' => (int) $occupation['id'], 'event_id' => $eventId];
         });
@@ -697,7 +732,9 @@ final class RoomOccupationService
         $stmt = $this->pdo->prepare(
             'SELECT
                 SUM(CASE WHEN event_type = :cred THEN 1 ELSE 0 END) AS entries,
-                SUM(CASE WHEN event_type = :move THEN 1 ELSE 0 END) AS movements,
+                -- F199: solo las aperturas cuentan como movimiento; el cierre
+                -- acompaña a la apertura del mismo ciclo y no duplica la cifra.
+                SUM(CASE WHEN event_type IN (:move, :opened) THEN 1 ELSE 0 END) AS movements,
                 SUM(CASE WHEN event_type = :pres THEN 1 ELSE 0 END) AS presence_events,
                 SUM(CASE WHEN event_type IN (:vstart,:vcancel,:vdone) THEN 1 ELSE 0 END) AS exit_attempts
                FROM room_occupation_events WHERE occupation_id = :id'
@@ -705,6 +742,7 @@ final class RoomOccupationService
         $stmt->execute([
             ':cred' => OccupationEventType::CREDENTIAL_ACCEPTED,
             ':move' => OccupationEventType::DOOR_MOVEMENT,
+            ':opened' => OccupationEventType::DOOR_OPENED,
             ':pres' => OccupationEventType::PRESENCE_CONFIRMED,
             ':vstart' => OccupationEventType::VACANCY_VERIFY_STARTED,
             ':vcancel' => OccupationEventType::VACANCY_VERIFY_CANCELLED,
@@ -1171,9 +1209,24 @@ final class RoomOccupationService
     public static function doorMovementSafe(int $roomId, string $occurredAt, string $sourceKey, ?int $presenceEventId = null): array
     {
         try {
-            return (new self())->recordDoorMovement($roomId, $occurredAt, $sourceKey, $presenceEventId);
+            return (new self())->recordDoorState($roomId, $occurredAt, 'OPEN', $sourceKey, $presenceEventId);
         } catch (Throwable $e) {
             error_log('[room-occupations] door movement failed: ' . $e->getMessage());
+            return ['occupation_id' => null, 'event_id' => null];
+        }
+    }
+
+    public static function doorStateSafe(
+        int $roomId,
+        string $occurredAt,
+        string $state,
+        string $sourceKey,
+        ?int $presenceEventId = null
+    ): array {
+        try {
+            return (new self())->recordDoorState($roomId, $occurredAt, $state, $sourceKey, $presenceEventId);
+        } catch (Throwable $e) {
+            error_log('[room-occupations] door state failed: ' . $e->getMessage());
             return ['occupation_id' => null, 'event_id' => null];
         }
     }

@@ -1640,6 +1640,11 @@
       var map = {
         CREDENTIAL_ACCEPTED: 'Credencial aceptada',
         ENTRY_CONFIRMED: 'Entrada confirmada',
+        // F199: el estado físico de la puerta es la información conocida; el
+        // sentido (entrada/salida) es lo que el sensor no puede demostrar.
+        DOOR_OPENED: 'Puerta abierta',
+        DOOR_CLOSED: 'Puerta cerrada',
+        // Filas históricas: solo se registraba la apertura sin su estado.
         DOOR_MOVEMENT: 'Movimiento de puerta',
         PRESENCE_CONFIRMED: 'Presencia confirmada',
         VACANCY_VERIFY_STARTED: 'Verificación de vacío iniciada',
@@ -1826,9 +1831,14 @@
       }).join(' ') || '<span class="muted">Sensores</span>';
       var events = (d.events || []).map(function (ev) {
         var clips = (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
-        var dir = ev.direction === 'ENTRY' ? 'Entrada' : (ev.direction === 'EXIT' ? 'Salida' : 'Dirección desconocida');
+        // F199: solo se pinta el sentido cuando el evento lo declara. Inventar
+        // un sentido confundía el evento de puerta, que ya dice si se abrió o
+        // se cerró (DOOR_OPENED / DOOR_CLOSED).
+        var dir = ev.direction === 'ENTRY' ? 'Entrada' : (ev.direction === 'EXIT' ? 'Salida' : '');
+        var conf = ev.confidence && String(ev.confidence).toUpperCase() !== 'UNKNOWN' ? String(ev.confidence) : '';
+        var meta = [F.dateTime(ev.occurred_at), dir, conf].filter(function (x) { return !!x; }).join(' · ');
         return '<li class="occ-event"><div class="occ-event-head"><strong>' + F.escape(this.occupationEventLabel(ev.event_type)) + '</strong>'
-          + '<small>' + F.dateTime(ev.occurred_at) + ' · ' + F.escape(dir) + ' · ' + F.escape(ev.confidence || '') + '</small></div>'
+          + '<small>' + F.escape(meta) + '</small></div>'
           + (clips ? '<div class="occ-clips">' + clips + '</div>' : '<div class="small muted">Sin vídeo asociado</div>')
           + '</li>';
       }.bind(this)).join('');

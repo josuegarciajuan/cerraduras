@@ -3521,3 +3521,35 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   ambientales/preexistentes (F149 con el plano en 22 asignaciones, F147 estado
   de antenas, F91/F108 ingress, F87 timer, F118 restore, F152 huecos, A2 y C
   auto-lock) y ninguno toca la luz. Sin migración, sin Tuya y sin pollers.
+
+### F199 — El evento de puerta dice si se abrió o se cerró
+
+- **Motivo**: en `/panel → Habitaciones → 👥 Ocupaciones` cada movimiento de
+  puerta mostraba «Dirección desconocida». El dominio guardaba
+  `direction=UNKNOWN` (el sensor no puede demostrar si la persona entra o sale)
+  y el panel rellenaba ese hueco con ese texto.
+- **Estado físico (RF-F199.1)**: la cronología muestra el hecho verificable:
+  `DOOR_OPENED` → «Puerta abierta», `DOOR_CLOSED` → «Puerta cerrada». El sentido
+  entrada/salida solo se pinta cuando un evento lo declara (`CREDENTIAL_ACCEPTED`,
+  `PRESENCE_CONFIRMED`, `VACANCY_*`); si no, no se inventa nada.
+- **Registro (RF-F199.2)**: `RoomOccupationService::recordDoorState($roomId,
+  $occurredAt, 'OPEN'|'CLOSED', $sourceKey, $presenceEventId)`; `recordDoorMovement`
+  queda como alias de `OPEN`. `IotSessionService::shouldRecordDoorState()` es el
+  predicado único (`!SIMULATED`, `!door_repeat`, evento persistido, `PROXIMITY`
+  con el valor pedido) y `shouldRecordDoorClose()` lo aplica al cierre.
+- **Sin fantasmas (RF-F199.3)**: un `CLOSED` **solo** se adjunta a una ocupación
+  activa; si no hay ninguna, no se escribe nada (cerrar la puerta no demuestra
+  entrada). No graba clip ni enciende luz. La apertura mantiene F191.
+- **Conteos**: `movements` cuenta solo aperturas (`DOOR_MOVEMENT` + `DOOR_OPENED`),
+  así que el cierre de un mismo ciclo no duplica la cifra.
+- **Histórico**: las filas `DOOR_MOVEMENT` se conservan y se siguen mostrando
+  como «Movimiento de puerta»; `bin/occupation-door-repeat-audit.php` reconoce
+  `DOOR_OPENED` como la misma evidencia y `bin/occupation-audit.php` ancla los
+  cortes a los tipos nuevos.
+- **UI**: `panel-v2.js` (panel CRM) y `viavalentia/js/model/occupation-list.js`
+  (plano) comparten los textos; la confianza `UNKNOWN` deja de mostrarse.
+- **Verificación**: `php tests/Unit/DoorStateOccupationTest.php` (24),
+  `occupation-list.test.js` (79), `RoomOccupationContractTest`,
+  `DoorRepeatOccupationTest` y BLOCK 110 del runner ampliado (apertura y cierre
+  en el mismo episodio, cierre huérfano sin ocupación y panel sin el texto
+  antiguo). **Sin migración, sin Tuya y sin pollers.**

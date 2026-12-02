@@ -45,7 +45,11 @@ foreach ([
 }
 c(str_contains($service, 'FOR UPDATE'), 'bloqueo de fila en escrituras');
 c(str_contains($service, 'credentialSafe') && str_contains($service, 'doorMovementSafe'), 'envoltorios best-effort');
-c(str_contains($service, 'DIRECTION_UNKNOWN'), 'movimiento sin dirección explícita');
+c(str_contains($service, 'DIRECTION_UNKNOWN'), 'sentido de entrada/salida no demostrable');
+// F199: el estado físico de la puerta sí es demostrable y va en el tipo.
+c(str_contains($service, 'function recordDoorState') && str_contains($service, 'function doorStateSafe'), 'estado físico de la puerta');
+$eventTypes = src('src/Domain/RoomOccupations/OccupationEventType.php');
+c(str_contains($eventTypes, 'DOOR_OPENED') && str_contains($eventTypes, 'DOOR_CLOSED'), 'apertura y cierre como tipos propios');
 c(str_contains($service, 'entry_timeout'), 'vencimiento de entrada');
 c(str_contains($service, 'legacyEvents'), 'histórico sin agrupar');
 c(str_contains($service, 'ROOM_OCCUPATIONS_ENABLED'), 'interruptor operativo de escrituras');
@@ -84,7 +88,8 @@ foreach ([
 }
 
 $iot = src('src/Domain/Presence/IotSessionService.php');
-c(str_contains($iot, 'doorMovementSafe'), 'puerta genera movimiento sin dirección');
+c(str_contains($iot, 'doorMovementSafe'), 'puerta genera movimiento de apertura');
+c(str_contains($iot, 'shouldRecordDoorClose') && str_contains($iot, 'doorStateSafe'), 'puerta registra el cierre (F198)');
 c(str_contains($iot, 'occupancyConfirmedSafe'), 'presencia confirma la ocupación');
 c(str_contains($iot, 'occupationVacancyStart'), 'EXIT_VERIFY inicia verificación de vacío');
 c(str_contains($iot, 'occupationVacancyConfirmed'), 'VACANT_CONFIRMED cierra la ocupación');
