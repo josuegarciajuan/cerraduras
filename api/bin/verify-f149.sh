@@ -1378,7 +1378,7 @@ phase26() {
   # F149.11.1: la API entrega `event_type`; leer `type` dejaba la cronología a «—».
   grep_pass "el tipo de evento sale de event_type" "event\\.event_type \\|\\| event\\.type" "$VV_JS/model/occupation-list.js"
   grep_fail "el detalle no lee e.type a secas" "eventLabel\\(e && e\\.type\\)" "$VV_JS/ui/interaction.js"
-  grep_pass "el detalle pasa el evento completo a la etiqueta" "eventLabel\\(e\\)" "$VV_JS/ui/interaction.js"
+  grep_pass "el detalle pasa el evento completo a la etiqueta" "OL\\.eventLabel\\(event" "$VV_JS/ui/interaction.js"
   grep_pass "el cliente no manda parámetros vacíos" "params.append\(key, String\(value\)\)" "$VV_JS/net/api.js"
 
   # El script UMD se carga antes del módulo principal.
