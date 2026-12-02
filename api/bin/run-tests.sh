@@ -2720,8 +2720,12 @@ fi
 http_test POST /api/v1/workers/qr/validate  200  "Validate worker QR → open"  --key RPI-DEV \
   --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":$F38_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
 
-http_test POST /api/v1/workers/qr/validate  409  "Validate again → already_inside"  --key RPI-DEV \
+http_test POST /api/v1/workers/qr/validate  200  "F198: segundo QR maestro dentro de 120 s = reintento"  --key RPI-DEV \
   --body "{\"token\":\"$WORKER_TOKEN\",\"room_id\":$F38_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
+
+F38_ACTIVE=$($MYSQL -sN -e "SELECT COUNT(*) FROM worker_sessions WHERE room_id=$F38_ROOM_ID AND exited_at IS NULL" 2>/dev/null)
+[ "${F38_ACTIVE:-0}" = "1" ] && pass "F198: el reintento no crea una segunda visita" \
+  || fail "F198: el reintento no crea una segunda visita" "got ${F38_ACTIVE:-?}"
 
 # ── Regenerate QR + Revoke ──
 QR_RESP=$(curl -s -X POST -H "X-API-Key: $ADMIN_KEY" "${API_BASE}/api/v1/workers/$WORKER_ID/qr")
@@ -7635,15 +7639,16 @@ if [ -n "$F96_W_ID" ]; then
   [ "${F96_ACTIVE:-0}" = "1" ] && pass "F123: una sola sesión activa tras dos lecturas" \
     || fail "F123: una sola sesión activa tras dos lecturas" "got ${F96_ACTIVE:-?}"
 
-  # F123/RF-341: el QR maestro conserva el 409 y ahora queda auditado.
+  # F198: el QR maestro ya no bloquea con 409; un acceso dentro de 120 s es
+  # reintento de la misma visita y no crea otra sesión activa.
   if [ -n "$F96_WMASTER" ]; then
-    http_test POST /api/v1/workers/qr/validate 409 "F123: QR maestro sigue bloqueando already_inside" --key RPI-DEV \
+    http_test POST /api/v1/workers/qr/validate 200 "F198: QR maestro dentro de 120 s = reintento" --key RPI-DEV \
       --body "{\"token\":\"$F96_WMASTER\",\"room_id\":$F96_ROOM_ID,\"device_id\":\"ESP32-TEST\"}"
-    F96_DENIED=$($MYSQL -sN -e "SELECT COUNT(*) FROM access_events WHERE room_id=$F96_ROOM_ID AND kind='DENIED' AND reason='already_inside' AND occurred_at >= UTC_TIMESTAMP(3) - INTERVAL 2 MINUTE" 2>/dev/null)
-    [ "${F96_DENIED:-0}" -ge 1 ] && pass "F123: already_inside del QR maestro auditado" \
-      || fail "F123: already_inside del QR maestro auditado" "got ${F96_DENIED:-0}"
+    F96_ACTIVE_M=$($MYSQL -sN -e "SELECT COUNT(*) FROM worker_sessions WHERE worker_id=$F96_W_ID AND room_id=$F96_ROOM_ID AND exited_at IS NULL" 2>/dev/null)
+    [ "${F96_ACTIVE_M:-0}" = "1" ] && pass "F198: QR maestro no crea una segunda visita" \
+      || fail "F198: QR maestro no crea una segunda visita" "got ${F96_ACTIVE_M:-?}"
   else
-    skip "F123: QR maestro" "sin token maestro"
+    skip "F198: QR maestro" "sin token maestro"
   fi
 
   # F123/RF-340: cierre manual idempotente y auditado.
