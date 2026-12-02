@@ -29290,3 +29290,61 @@ desconocido ofrecen acciones explícitas y no alternan a ciegas.
 ### Sin migración
 
 Todo cabe en `devices.meta_json`. Sin Tuya y sin pollers.
+
+## Fase F198 — Estancias reales de empleados sin reutilización
+
+### Política de visitas
+
+Se sustituye el comportamiento de reutilización de F123 por una política pura
+`WorkerVisitPolicy` con tres resultados sobre la visita activa del empleado en
+la habitación:
+
+- `NEW`: no hay visita activa.
+- `RETRY`: el acceso está dentro de la ventana de reintento.
+- `CLOSE_AND_NEW`: el acceso supera la ventana y hay que cerrar la anterior.
+
+La ventana es deslizante entre accesos consecutivos: se compara el instante del
+nuevo acceso con la hora del último acceso correcto registrado en la visita
+activa (`access_events` con `kind=QR_VALIDATE AND result=OK`). Esta ventana es
+equivalente al agrupamiento histórico por saltos menores o iguales a 120 s.
+
+### Servicio único
+
+`WorkerVisitService::resolveForOpen()` centraliza la decisión y las escrituras,
+en una transacción con `SELECT … FOR UPDATE` de las visitas activas del
+empleado en la habitación:
+
+1. Si no hay visita activa, inserta una y devuelve `NEW`.
+2. Si hay visita activa y el último intento está dentro de la ventana, la
+   reutiliza y devuelve `RETRY`.
+3. Si supera la ventana, cierra la anterior con `NEXT_ACCESS` en la hora del
+   nuevo acceso, escribe `WORKER_EXIT` y crea la nueva (`CLOSE_AND_NEW`).
+
+`AccessKeyService` y `WorkerQrService` delegan en este servicio después de que
+la cerradura confirma la apertura. Una apertura fallida no llama al servicio.
+
+### Cierres físicos
+
+`ExitActionService` e `IotSessionService` siguen cerrando la visita activa con
+su tipo de salida natural. No se altera su lógica: si el sensor cierra la
+visita, el siguiente acceso encuentra `active = null` y crea una visita nueva.
+
+### Contrato y panel
+
+La consulta de Estancias añade `exit_kind`, `exit_confidence`
+(`CONFIRMED|INFERRED|OPEN`), `attempt_count`, `first_attempt_at` y
+`last_attempt_at`. El filtro temporal pasa a solapamiento. El panel etiqueta
+la salida confirmada por sensor y la inferida por siguiente acceso.
+
+### Reconstrucción histórica
+
+`bin/worker-session-rebuild.php` reconstruye desde accesos aceptados con
+apertura confirmada. Agrupa por `(worker_id, room_id)` con la ventana de 120 s,
+conserva la primera visita de cada grupo, crea las siguientes, reasigna
+referencias deterministas y cierra con `NEXT_ACCESS` cuando falta salida. Es
+dry-run por defecto, guarda snapshot y admite rollback.
+
+### Sin migración
+
+`exit_kind` es `VARCHAR(16)` y admite `NEXT_ACCESS`. No se crean columnas ni
+tablas. Sin Tuya y sin pollers.
