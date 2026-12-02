@@ -65,12 +65,30 @@ final class RoomOccupationService
             $occupation = $this->findActiveForUpdate($roomId);
             $created = false;
             if ($occupation === null) {
+                // F201: una credencial no caduca a los 20-40 s. Se espera a que
+                // la puerta abra; si no se usa, la espera es acotada.
+                $cycle = RoomOccupationConfig::cycleEnabled();
+                $deadline = $cycle ? null : $this->entryDeadline($roomId, $now);
+                $cycleState = null;
+                $cycleStarted = null;
+                if ($cycle) {
+                    $initial = EntryCyclePolicy::initialForCredential(
+                        $now,
+                        RoomOccupationConfig::credentialWaitSeconds()
+                    );
+                    $deadline = $initial['deadline_at'];
+                    $cycleState = $initial['state'];
+                    $cycleStarted = $initial['started_at'];
+                }
                 $occupationId = $this->insertOccupation(
                     $roomId,
                     OccupationStatus::ENTRY_PENDING,
                     'CREDENTIAL',
                     $now,
-                    $this->entryDeadline($roomId, $now)
+                    $deadline,
+                    null,
+                    $cycleState,
+                    $cycleStarted
                 );
                 $occupation = $this->findById($occupationId);
                 $created = true;
@@ -166,17 +184,33 @@ final class RoomOccupationService
             $this->lockRoom($roomId);
             $now = self::nowSql();
             $occupation = $this->findActiveForUpdate($roomId);
+            $cycleEnabled = RoomOccupationConfig::cycleEnabled();
             if ($occupation === null) {
                 if ($closed) {
                     // Un cierre no crea ocupación: no hay evidencia de entrada.
                     return ['occupation_id' => null, 'event_id' => null];
+                }
+                $deadline = $cycleEnabled ? null : $this->entryDeadline($roomId, $occurredAt);
+                $cycleState = null;
+                $cycleStarted = null;
+                if ($cycleEnabled) {
+                    $initial = EntryCyclePolicy::initialForDoorOpen(
+                        $occurredAt,
+                        RoomOccupationConfig::openCapSeconds()
+                    );
+                    $deadline = $initial['deadline_at'];
+                    $cycleState = $initial['state'];
+                    $cycleStarted = $initial['started_at'];
                 }
                 $occupationId = $this->insertOccupation(
                     $roomId,
                     OccupationStatus::ENTRY_PENDING,
                     'SENSORS',
                     $occurredAt,
-                    $this->entryDeadline($roomId, $occurredAt)
+                    $deadline,
+                    null,
+                    $cycleState,
+                    $cycleStarted
                 );
                 $occupation = $this->findById($occupationId);
                 $participantId = $this->upsertParticipant(
@@ -190,6 +224,38 @@ final class RoomOccupationService
                     OccupationParticipantResolver::sensorOnly(),
                     $occurredAt
                 );
+                // F201: la ocupación provisional sigue viva mientras la puerta
+                // está abierta. El cierre cambia el plazo a la guarda corta y
+                // la confirmación del motor reutiliza esta misma fila.
+                if ($cycleEnabled && (string) $occupation['status'] === OccupationStatus::ENTRY_PENDING) {
+                    if ($closed) {
+                        $cycle = EntryCyclePolicy::onDoorClose(
+                            $occurredAt,
+                            $this->closeGuardForRoom($roomId)
+                        );
+                        $this->updateEntryCycle(
+                            (int) $occupation['id'],
+                            $cycle['state'],
+                            $occupation['entry_cycle_started_at'] ?? null,
+                            $cycle['deadline_at'],
+                            $occurredAt
+                        );
+                    } else {
+                        $cycle = EntryCyclePolicy::onDoorOpen(
+                            (string) ($occupation['entry_cycle_state'] ?? ''),
+                            $occupation['entry_cycle_started_at'] ?? null,
+                            $occurredAt,
+                            RoomOccupationConfig::openCapSeconds()
+                        );
+                        $this->updateEntryCycle(
+                            (int) $occupation['id'],
+                            $cycle['state'],
+                            $cycle['started_at'],
+                            $cycle['deadline_at'],
+                            $occurredAt
+                        );
+                    }
+                }
             }
             $eventId = $this->insertEvent([
                 'occupation_id' => (int) $occupation['id'],
@@ -236,6 +302,7 @@ final class RoomOccupationService
             $now = self::nowSql();
             $at = $occurredAt !== '' ? $occurredAt : $now;
             $occupation = $this->findActiveForUpdate($roomId);
+            $cycleEnabled = RoomOccupationConfig::cycleEnabled();
             if ($occupation === null) {
                 $occupationId = $this->insertOccupation(
                     $roomId,
@@ -243,7 +310,10 @@ final class RoomOccupationService
                     'SENSORS',
                     $at,
                     null,
-                    $at
+                    $at,
+                    $cycleEnabled ? EntryCyclePolicy::STATE_CONFIRMED : null,
+                    $cycleEnabled ? $at : null,
+                    $cycleEnabled ? $at : null
                 );
                 $occupation = $this->findById($occupationId);
                 $participantId = $this->upsertParticipant(
@@ -257,10 +327,14 @@ final class RoomOccupationService
                     OccupationParticipantResolver::sensorOnly(),
                     $at
                 );
-                if ((string) $occupation['status'] === OccupationStatus::ENTRY_PENDING) {
+                $previousStatus = (string) $occupation['status'];
+                if ($previousStatus === OccupationStatus::ENTRY_PENDING) {
                     $this->updateStatus((int) $occupation['id'], OccupationStatus::OCCUPIED, $at, 'presence_confirmed', false);
-                } elseif (in_array((string) $occupation['status'], [OccupationStatus::UNCERTAIN, OccupationStatus::VACANCY_VERIFY], true)) {
+                } elseif (in_array($previousStatus, [OccupationStatus::UNCERTAIN, OccupationStatus::VACANCY_VERIFY], true)) {
                     $this->updateStatus((int) $occupation['id'], OccupationStatus::OCCUPIED, $at, 'presence_confirmed', false);
+                }
+                if ($cycleEnabled && $previousStatus !== OccupationStatus::OCCUPIED) {
+                    $this->confirmEntryCycle((int) $occupation['id'], $at);
                 }
             }
             $eventId = $this->insertEvent([
@@ -299,7 +373,16 @@ final class RoomOccupationService
             if ((string) $occupation['status'] === OccupationStatus::ENTRY_PENDING) {
                 // Nunca se confirmó presencia: la ventana termina aquí, sin
                 // inventar una salida de una ocupación que no llegó a existir.
+                $cycleState = isset($occupation['entry_cycle_state']) ? (string) $occupation['entry_cycle_state'] : null;
+                $cycleReason = RoomOccupationConfig::cycleEnabled()
+                    ? EntryCyclePolicy::expirationReason($cycleState)
+                    : 'exit_without_entry';
                 $this->close((int) $occupation['id'], OccupationStatus::ENTRY_NOT_CONFIRMED, $at, 'exit_without_entry');
+                if (RoomOccupationConfig::cycleEnabled()) {
+                    $this->pdo->prepare(
+                        'UPDATE room_occupations SET entry_cycle_state = :s WHERE id = :id'
+                    )->execute([':s' => EntryCyclePolicy::STATE_EXPIRED, ':id' => (int) $occupation['id']]);
+                }
                 $this->insertEvent([
                     'occupation_id' => (int) $occupation['id'],
                     'event_type' => OccupationEventType::ENTRY_TIMEOUT,
@@ -308,7 +391,11 @@ final class RoomOccupationService
                     'confidence' => OccupationEventType::CONFIDENCE_CONFIRMED,
                     'source_key' => 'timeout-exit:' . $occupation['id'],
                     'occurred_at' => $at,
-                    'meta_json' => ['cycle_key' => $cycleKey],
+                    'meta_json' => [
+                        'cycle_key' => $cycleKey,
+                        'cycle_state' => $cycleState,
+                        'reason' => $cycleReason,
+                    ],
                 ]);
                 return ['occupation_id' => (int) $occupation['id'], 'event_id' => null];
             }
@@ -454,7 +541,7 @@ final class RoomOccupationService
             return 0;
         }
         $stmt = $this->pdo->prepare(
-            "SELECT id, room_id, entry_deadline_at
+            "SELECT id, room_id, entry_deadline_at, entry_cycle_state
                FROM room_occupations
               WHERE status = :s
                 AND entry_deadline_at IS NOT NULL
@@ -475,7 +562,22 @@ final class RoomOccupationService
                     return 0;
                 }
                 $at = self::nowSql();
-                $this->close((int) $occ['id'], OccupationStatus::ENTRY_NOT_CONFIRMED, $at, 'entry_timeout');
+                // Otra transacción (una presencia o un cierre) pudo ampliar el
+                // plazo mientras esperábamos el bloqueo. No se cierra entonces.
+                $deadline = $occ['entry_deadline_at'] ?? null;
+                if ($deadline === null || (string) $deadline > $at) {
+                    return 0;
+                }
+                $cycleState = isset($occ['entry_cycle_state']) ? (string) $occ['entry_cycle_state'] : null;
+                $reason = RoomOccupationConfig::cycleEnabled()
+                    ? EntryCyclePolicy::expirationReason($cycleState)
+                    : 'entry_timeout';
+                $this->close((int) $occ['id'], OccupationStatus::ENTRY_NOT_CONFIRMED, $at, $reason);
+                if (RoomOccupationConfig::cycleEnabled()) {
+                    $this->pdo->prepare(
+                        'UPDATE room_occupations SET entry_cycle_state = :s WHERE id = :id'
+                    )->execute([':s' => EntryCyclePolicy::STATE_EXPIRED, ':id' => (int) $occ['id']]);
+                }
                 $this->insertEvent([
                     'occupation_id' => (int) $occ['id'],
                     'event_type' => OccupationEventType::ENTRY_TIMEOUT,
@@ -484,6 +586,10 @@ final class RoomOccupationService
                     'confidence' => OccupationEventType::CONFIDENCE_CONFIRMED,
                     'source_key' => 'timeout:' . $occ['id'],
                     'occurred_at' => $at,
+                    'meta_json' => [
+                        'cycle_state' => $cycleState,
+                        'reason' => $reason,
+                    ],
                 ]);
                 return 1;
             });
@@ -1019,12 +1125,18 @@ final class RoomOccupationService
         string $origin,
         string $openedAt,
         ?string $entryDeadline,
-        ?string $confirmedAt = null
+        ?string $confirmedAt = null,
+        ?string $cycleState = null,
+        ?string $cycleStartedAt = null,
+        ?string $cycleLastEvidenceAt = null
     ): int {
         $stmt = $this->pdo->prepare(
             'INSERT INTO room_occupations
-                (room_id, status, origin, opened_at, confirmed_at, entry_deadline_at, active_marker)
-             VALUES (:room, :status, :origin, :opened, :confirmed, :deadline, 1)'
+                (room_id, status, origin, opened_at, confirmed_at, entry_deadline_at,
+                 entry_cycle_state, entry_cycle_started_at, entry_cycle_last_evidence_at,
+                 active_marker)
+             VALUES (:room, :status, :origin, :opened, :confirmed, :deadline,
+                     :cycle, :cycle_started, :cycle_evidence, 1)'
         );
         $stmt->execute([
             ':room' => $roomId,
@@ -1033,8 +1145,69 @@ final class RoomOccupationService
             ':opened' => $openedAt,
             ':confirmed' => $confirmedAt,
             ':deadline' => $entryDeadline,
+            ':cycle' => $cycleState,
+            ':cycle_started' => $cycleStartedAt,
+            ':cycle_evidence' => $cycleLastEvidenceAt,
         ]);
         return (int) $this->pdo->lastInsertId();
+    }
+
+    /** F201: actualiza el ciclo de entrada de una ocupación provisional. */
+    private function updateEntryCycle(
+        int $id,
+        string $state,
+        ?string $startedAt,
+        ?string $deadlineAt,
+        ?string $lastEvidenceAt
+    ): void {
+        $stmt = $this->pdo->prepare(
+            'UPDATE room_occupations
+                SET entry_cycle_state = :state,
+                    entry_cycle_started_at = COALESCE(:started, entry_cycle_started_at),
+                    entry_deadline_at = :deadline,
+                    entry_cycle_last_evidence_at = COALESCE(:evidence, entry_cycle_last_evidence_at),
+                    updated_at = UTC_TIMESTAMP(3)
+              WHERE id = :id'
+        );
+        $stmt->execute([
+            ':state' => $state,
+            ':started' => $startedAt,
+            ':deadline' => $deadlineAt,
+            ':evidence' => $lastEvidenceAt,
+            ':id' => $id,
+        ]);
+    }
+
+    /** F201: el motor confirma la entrada; la ocupación deja de caducar. */
+    private function confirmEntryCycle(int $id, string $at): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE room_occupations
+                SET entry_cycle_state = :state,
+                    entry_deadline_at = NULL,
+                    entry_cycle_last_evidence_at = :at,
+                    updated_at = UTC_TIMESTAMP(3)
+              WHERE id = :id'
+        );
+        $stmt->execute([
+            ':state' => EntryCyclePolicy::STATE_CONFIRMED,
+            ':at' => $at,
+            ':id' => $id,
+        ]);
+    }
+
+    /** F201: guarda de cierre, nunca menor que la ventana de entrada de la sala. */
+    private function closeGuardForRoom(int $roomId): int
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT COALESCE(rt.presence_entry_window_seconds, 40) AS secs
+               FROM rooms r LEFT JOIN room_types rt ON rt.id = r.room_type_id
+              WHERE r.id = :id LIMIT 1'
+        );
+        $stmt->execute([':id' => $roomId]);
+        $secs = $stmt->fetchColumn();
+        $roomGuard = is_numeric($secs) ? max(5, (int) $secs) : 40;
+        return max(RoomOccupationConfig::closeGuardSeconds(), $roomGuard);
     }
 
     private function updateStatus(int $id, string $status, string $at, string $reason, bool $close): void

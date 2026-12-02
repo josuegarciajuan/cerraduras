@@ -149,3 +149,34 @@ alcance configurado. Un hueco de radar durante la ventana no vacía: pasa a
 ```bash
 php bin/occupancy-replay.php --file=/root/cerraduras-data/corpus/frames-rooms-12-201.tsv --room=201 --policy=v2
 ```
+
+## 10. F201 — ciclo de entrada y unión de ocupaciones partidas
+
+La ocupación provisional ya no caduca con un plazo fijo mientras la puerta está
+abierta. El ciclo es `AWAITING_DOOR → OPEN → CLOSED → CONFIRMED/EXPIRED`:
+
+- credencial aceptada: espera `ROOM_OCCUPATION_CREDENTIAL_WAIT_SECONDS` (600 s);
+- apertura real: tope absoluto `ROOM_OCCUPATION_OPEN_CAP_SECONDS` (600 s), no
+  renovable con heartbeats;
+- cierre real: guarda `ROOM_OCCUPATION_CLOSE_GUARD_SECONDS` (60 s), nunca menor
+  que la ventana de entrada del motor;
+- confirmación del motor: reutiliza la misma ocupación y conserva `opened_at`;
+- tope vencido: `ENTRY_NOT_CONFIRMED` con `open_cycle_expired`; una visita
+  posterior empieza con su propia hora.
+
+Diagnóstico y reparación de históricos:
+
+```bash
+# Solo lectura: informe de parejas partidas.
+php api/bin/occupation-merge.php --days=30 --include-medium --json=/tmp/merge.json
+
+# Aplica solo las parejas de alta confianza (snapshot + auditoría + rollback).
+php api/bin/occupation-merge.php --days=30 --apply
+
+# Restaura una operación concreta.
+php api/bin/occupation-merge.php --rollback=/root/cerraduras/api/run/occupation-merge-681-....json
+```
+
+Rollback operativo sin revertir código: `ROOM_OCCUPATION_CYCLE_ENABLED=false`.
+La migración `0174` es aditiva; las filas anteriores conservan su
+comportamiento.

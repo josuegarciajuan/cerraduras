@@ -29348,3 +29348,85 @@ dry-run por defecto, guarda snapshot y admite rollback.
 
 `exit_kind` es `VARCHAR(16)` y admite `NEXT_ACCESS`. No se crean columnas ni
 tablas. Sin Tuya y sin pollers.
+
+## Fase F201 — Ciclo físico de entrada y unión de ocupaciones partidas
+
+### Motivo
+
+Una ocupación provisional se creaba con `entry_deadline_at = ahora + ventana
+del tipo de sala` (20-40 s) y caducaba aunque la puerta siguiera abierta. El
+motor solo confirma la entrada al cerrar, así que la provisional moría justo
+antes del único momento en que podía confirmarse. Caso real PROTO2
+(2026-12-01): apertura 20:53:33.972, radar `PRESENT` 20:53:34.141, caducidad
+20:53:53.972, cierre 20:54:11.944; la confirmación creó una segunda ocupación.
+
+### Estados y plazos
+
+`room_occupations.entry_cycle_state`:
+
+| Estado | Cuándo | Plazo |
+|---|---|---|
+| `AWAITING_DOOR` | credencial aceptada | credencial + `ROOM_OCCUPATION_CREDENTIAL_WAIT_SECONDS` |
+| `OPEN` | apertura real | inicio del ciclo + `ROOM_OCCUPATION_OPEN_CAP_SECONDS` |
+| `CLOSED` | cierre real | cierre + guarda de cierre |
+| `CONFIRMED` | el motor confirma la entrada | sin plazo |
+| `EXPIRED` | vence el plazo | cierre con motivo |
+
+- La guarda de cierre es `max(ROOM_OCCUPATION_CLOSE_GUARD_SECONDS,
+  ventana_de_entrada_de_la_sala, STANDARD_V2_ENTRY_WINDOW_SECONDS + 10)`.
+- El tope de apertura es absoluto: una presencia o un `OPEN` repetido no lo
+  amplía. Un `OPEN` repetido conserva el inicio más antiguo.
+- Una credencial y su primera apertura comparten ocupación; `opened_at` sigue
+  siendo la credencial.
+- La confirmación del motor (`recordOccupancyConfirmed`) reutiliza la
+  ocupación activa, pone `confirmed_at` y `entry_cycle_state=CONFIRMED`.
+- `expirePending()` cierra con `credential_not_used`, `open_cycle_expired` o
+  `entry_not_confirmed_after_close` y deja `entry_cycle_state=EXPIRED`.
+  Revalida el plazo bajo el bloqueo para no cerrar una fila que otra
+  transacción acaba de ampliar.
+
+### Integración con F199
+
+`recordDoorState(OPEN|CLOSED)` sigue siendo el único punto de las transiciones
+físicas. Un `CLOSED` solo se adjunta a una ocupación activa. Con F201, la
+provisional sigue activa al cerrar, así que el cierre se registra en la misma
+ocupación y el motor la confirma después. Un `CLOSED` huérfano sigue
+descartándose.
+
+### Auditor histórico y unión
+
+`OccupationLostEntryRepository` lee parejas candidatas. `OccupationLostEntryAuditor`
+(clase pura) clasifica:
+
+- **high**: presencia aplicada, sin apertura intermedia, destino no cerrado a
+  mano, primer evento del destino no es una credencial nueva y un cierre
+  correlacionado con el inicio del destino (±2 s).
+- **medium**: cumple lo anterior pero sin cierre correlacionado.
+- **reject**: falta presencia, hay otra apertura real, el destino es una
+  credencial nueva o el hueco supera el tope.
+
+`OccupationMergePlanner` agrupa las parejas de alta confianza por destino y
+conserva el origen más antiguo. `OccupationMergeService` ejecuta la unión en
+transacción con `FOR UPDATE`:
+
+1. mueve participantes, resolviendo duplicados por `participant_key`;
+2. elimina los `ENTRY_TIMEOUT` artificiales;
+3. mueve eventos y `hotel_camera_events` al destino;
+4. fija `opened_at` y `origin` al inicio más antiguo, y deja el ciclo en
+   `CONFIRMED`;
+5. borra la ocupación origen;
+6. verifica que no queden orígenes, ni eventos huérfanos, ni dos activas.
+
+El snapshot incluye filas, eventos, participantes y eventos de cámara. El
+rollback restaura ids y referencias originales.
+
+### Configuración
+
+- `ROOM_OCCUPATION_CYCLE_ENABLED=true`
+- `ROOM_OCCUPATION_CREDENTIAL_WAIT_SECONDS=600`
+- `ROOM_OCCUPATION_OPEN_CAP_SECONDS=600`
+- `ROOM_OCCUPATION_CLOSE_GUARD_SECONDS=60`
+
+Sin Tuya, sin pollers y sin cambios en los contratos HTTP existentes. La
+migración `0174` es aditiva; las filas anteriores quedan con las columnas a
+`NULL` y conservan su comportamiento.

@@ -18874,3 +18874,83 @@ Elementos de empleado (`kind="worker"`):
 - Filtro temporal por solapamiento:
   `entered_at < :to AND (exited_at IS NULL OR exited_at >= :from)`.
 - Los campos existentes no se eliminan ni cambian de tipo.
+
+## Fase F201 — Contrato del ciclo de entrada y de la unión histórica
+
+### Esquema (aditivo)
+
+`room_occupations` añade:
+
+- `entry_cycle_state VARCHAR(16) NULL`: `AWAITING_DOOR`, `OPEN`, `CLOSED`,
+  `CONFIRMED` o `EXPIRED`.
+- `entry_cycle_started_at DATETIME(3) NULL`: primera evidencia física del ciclo.
+- `entry_cycle_last_evidence_at DATETIME(3) NULL`: última evidencia observada.
+
+`entry_deadline_at` sigue siendo el plazo efectivo que consulta
+`expirePending()`. Los campos existentes no cambian de tipo ni de nombre.
+
+### CLI `bin/occupation-merge.php`
+
+```bash
+php bin/occupation-merge.php --days=30 --json=/tmp/merge.json
+php bin/occupation-merge.php --room=PROTO2 --include-medium
+php bin/occupation-merge.php --days=30 --apply
+php bin/occupation-merge.php --rollback=api/run/occupation-merge-681-....json
+```
+
+- Sin `--apply`: solo lee y escribe el informe si se pide `--json`.
+- `--apply`: aplica únicamente parejas `high`; `medium` y `reject` se quedan en
+  el informe.
+- `--rollback`: restaura un snapshot individual. El manifiesto de lote incluye
+  una entrada por operación con su snapshot.
+
+### Informe JSON
+
+```json
+{
+  "generated_at": "2026-12-02T15:49:38Z",
+  "window": {"from": "2026-11-02 15:49:38.000", "to": "2026-12-02 15:49:38.000", "room": null},
+  "config": {"open_cap_seconds": 600, "close_guard_seconds": 60},
+  "counts": {"sources": 143, "candidates": 143, "high": 19, "medium": 3, "reject": 121, "operations": 18},
+  "pairs": [
+    {
+      "source": {"id": 680, "room_code": "PROTO2", "opened_at": "...", "origin": "SENSORS", "status": "ENTRY_NOT_CONFIRMED"},
+      "target": {"id": 681, "opened_at": "...", "origin": "SENSORS", "status": "OCCUPIED"},
+      "gap_seconds": 38,
+      "evidence": {"presence_applied": true, "close_at": "...", "close_matches_target": true, "extra_open": false, "target_first_event": "PRESENCE_CONFIRMED"},
+      "confidence": "high",
+      "action": "merge",
+      "reasons": ["presence_seen", "close_matches_target"]
+    }
+  ],
+  "operations": [
+    {"target_id": 681, "source_ids": [680], "opened_at": "...", "origin": "SENSORS", "sources": [], "reasons": ["high_confidence", "earliest_entry_preserved"]}
+  ]
+}
+```
+
+### Resultado de la unión
+
+```json
+{
+  "target_id": 681,
+  "source_ids": [680],
+  "opened_at": "2026-12-01 19:53:33.972",
+  "origin": "SENSORS",
+  "snapshot_path": "/root/cerraduras/api/run/occupation-merge-681-....json",
+  "applied": true,
+  "moved_events": 1,
+  "moved_participants": 1,
+  "moved_camera_events": 0,
+  "removed_timeouts": 1
+}
+```
+
+### Garantías
+
+- La operación conserva `opened_at` y `origin` del inicio más antiguo.
+- `confirmed_at` y `closed_at` del destino no se alteran.
+- No se crean dos ocupaciones activas por sala.
+- El rollback restaura filas, eventos, participantes y vínculos de cámara con
+  sus ids originales.
+- No hay cambios en las rutas HTTP de ocupaciones ni en sus campos actuales.
