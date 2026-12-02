@@ -1656,6 +1656,28 @@
       return map[type] || type || '—';
     };
 
+    /**
+     * F200 — filas de la cronología. Los eventos consecutivos idénticos (tipo,
+     * sentido y confianza) sin vídeo se muestran una sola vez con su rango y el
+     * número de repeticiones. La lógica pura vive en
+     * `/assets/occupation-events.js`, compartida con el plano de Vía Valentia.
+     */
+    o.groupOccupationEvents = function (events) {
+      var list = Array.isArray(events) ? events : [];
+      var mod = typeof window !== 'undefined' ? window.VVOccupationEvents : null;
+      if (mod && typeof mod.group === 'function') return mod.group(list);
+      return list.map(function (e) {
+        return {
+          event: e,
+          events: [e],
+          count: 1,
+          firstAt: e && e.occurred_at,
+          lastAt: e && e.occurred_at,
+          grouped: false
+        };
+      });
+    };
+
     o.roomOccupationQuery = function (withCursor) {
       var f = this.roomOccupationFilters || {};
       var params = ['limit=50'];
@@ -1829,25 +1851,36 @@
       var people = (d.participants || []).map(function (p) {
         return '<span class="entity-chip">' + F.escape(p.display_label || p.participant_type) + '</span>';
       }).join(' ') || '<span class="muted">Sensores</span>';
-      var events = (d.events || []).map(function (ev) {
-        var clips = (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
+      var events = this.groupOccupationEvents(d.events || []).map(function (row) {
+        var ev = row.event;
+        var clips = row.grouped ? '' : (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
         // F199: solo se pinta el sentido cuando el evento lo declara. Inventar
         // un sentido confundía el evento de puerta, que ya dice si se abrió o
         // se cerró (DOOR_OPENED / DOOR_CLOSED).
         var dir = ev.direction === 'ENTRY' ? 'Entrada' : (ev.direction === 'EXIT' ? 'Salida' : '');
         var conf = ev.confidence && String(ev.confidence).toUpperCase() !== 'UNKNOWN' ? String(ev.confidence) : '';
-        var meta = [F.dateTime(ev.occurred_at), dir, conf].filter(function (x) { return !!x; }).join(' · ');
-        return '<li class="occ-event"><div class="occ-event-head"><strong>' + F.escape(this.occupationEventLabel(ev.event_type)) + '</strong>'
+        // F200: la fila agrupada declara la primera y la última hora de la serie.
+        var when = row.grouped
+          ? F.dateTime(row.firstAt) + ' → ' + F.dateTime(row.lastAt)
+          : F.dateTime(ev.occurred_at);
+        var extra = row.grouped ? [dir, conf, row.count + ' veces'] : [dir, conf];
+        var meta = [when].concat(extra).filter(function (x) { return !!x; }).join(' · ');
+        return '<li class="occ-event' + (row.grouped ? ' occ-event--group' : '') + '"><div class="occ-event-head"><strong>' + F.escape(this.occupationEventLabel(ev.event_type)) + '</strong>'
           + '<small>' + F.escape(meta) + '</small></div>'
-          + (clips ? '<div class="occ-clips">' + clips + '</div>' : '<div class="small muted">Sin vídeo asociado</div>')
+          + (row.grouped ? '' : (clips ? '<div class="occ-clips">' + clips + '</div>' : '<div class="small muted">Sin vídeo asociado</div>'))
           + '</li>';
       }.bind(this)).join('');
-      var legacy = (d.legacy_events || []).map(function (ev) {
-        var clips = (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
-        return '<li class="occ-event"><div class="occ-event-head"><strong>' + F.escape(ev.event_type === 'ENTRY' ? 'Entrada antigua' : (ev.event_type === 'EXIT' ? 'Salida antigua' : 'Movimiento antiguo')) + '</strong>'
-          + '<small>' + F.dateTime(ev.occurred_at) + ' · sin agrupar</small></div>'
+      var legacy = this.groupOccupationEvents(d.legacy_events || []).map(function (row) {
+        var ev = row.event;
+        var clips = row.grouped ? '' : (ev.clips || []).map(function (cl) { return o.occupationClipHtml(cl); }).join('');
+        var label = ev.event_type === 'ENTRY' ? 'Entrada antigua' : (ev.event_type === 'EXIT' ? 'Salida antigua' : 'Movimiento antiguo');
+        var meta = row.grouped
+          ? F.dateTime(row.firstAt) + ' → ' + F.dateTime(row.lastAt) + ' · ' + row.count + ' veces'
+          : F.dateTime(ev.occurred_at) + ' · sin agrupar';
+        return '<li class="occ-event' + (row.grouped ? ' occ-event--group' : '') + '"><div class="occ-event-head"><strong>' + F.escape(label) + '</strong>'
+          + '<small>' + F.escape(meta) + '</small></div>'
           + (clips ? '<div class="occ-clips">' + clips + '</div>' : '') + '</li>';
-      }).join('');
+      }.bind(this)).join('');
       return '<div class="occ-detail">'
         + '<div class="row-actions is-mobile" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + people + '</div>'
         + '<div class="small muted" style="margin-bottom:8px">'

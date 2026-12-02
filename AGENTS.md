@@ -3553,3 +3553,24 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `DoorRepeatOccupationTest` y BLOCK 110 del runner ampliado (apertura y cierre
   en el mismo episodio, cierre huérfano sin ocupación y panel sin el texto
   antiguo). **Sin migración, sin Tuya y sin pollers.**
+
+### F200 — Los eventos repetidos ocupan una sola fila en la cronología
+
+- **Motivo**: al desplegar una ocupación en `/panel → Habitaciones → 👥
+  Ocupaciones` (y en el plano de Vía Valentia) cada «Presencia confirmada»
+  ocupaba una fila; una ocupación real acumulaba decenas seguidas y escondía el
+  resto de la cronología.
+- **Agrupación**: solo las series **consecutivas** idénticas en **tipo +
+  sentido + confianza**. La fila muestra «fecha de la primera → fecha de la
+  última» y **N veces**. Un evento distinto corta la serie; los iguales no
+  consecutivos no se mezclan. Un evento sin tipo no se agrupa.
+- **Vídeo**: un evento con `clips` no vacío (aunque el clip esté en
+  preparación) **nunca** se agrupa; conserva su fila y su reproductor.
+- **Lógica única**: `api/public/assets/occupation-events.js` (UMD,
+  `VVOccupationEvents.group`), compartida por `panel-v2.js` y
+  `viavalentia/js/ui/interaction.js`. Se aplica también a `legacy_events`.
+- **Contrato**: sin cambios; la API sigue devolviendo todos los eventos. Sin
+  migración, sin Tuya y sin pollers.
+- **Verificación**: `occupation-events.test.js` (45),
+  `RoomOccupationContractTest` (guardias de uso compartido), fase 26 de
+  `verify-f149.sh` y `docs/ops-viavalentia.md` §F200.

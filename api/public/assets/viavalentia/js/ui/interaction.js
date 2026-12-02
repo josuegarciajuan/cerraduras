@@ -11,6 +11,11 @@
  * que este módulo (`/assets/viavalentia/js/model/occupation-list.js`).
  */
 const OL = typeof window !== 'undefined' ? window.VVOccupationList : null;
+/**
+ * F200 — agrupación de eventos consecutivos idénticos. Se carga como UMD antes
+ * que este módulo (`/assets/occupation-events.js`).
+ */
+const OE = typeof window !== 'undefined' ? window.VVOccupationEvents : null;
 
 export function createInteraction(deps) {
   const api = deps.api;
@@ -577,6 +582,45 @@ export function createInteraction(deps) {
     }).join('') + '</div>';
   }
 
+  /**
+   * F200 — filas de la cronología. Los eventos consecutivos idénticos (tipo,
+   * sentido y confianza) sin vídeo se muestran una sola vez con su rango y el
+   * número de repeticiones. Sin el módulo compartido, cada evento va en su fila.
+   */
+  function groupEvents(list) {
+    if (OE && typeof OE.group === 'function') return OE.group(list);
+    return list.map((e) => ({
+      event: e,
+      events: [e],
+      count: 1,
+      firstAt: e && e.occurred_at,
+      lastAt: e && e.occurred_at,
+      grouped: false
+    }));
+  }
+
+  /** Etiqueta del evento. Los eventos de cámara antiguos pueden traer `trigger`. */
+  function labelOf(event, legacy) {
+    return legacy
+      ? OL.eventLabel(event && (event.event_type || event.trigger || event.type))
+      : OL.eventLabel(event);
+  }
+
+  function eventRowHtml(row, legacy) {
+    if (row.grouped) {
+      const range = escAttr(OL.formatDateTime(row.firstAt)) + ' → ' + escAttr(OL.formatDateTime(row.lastAt));
+      return '<li class="vv-ev vv-ev--group">' +
+        `<span class="vv-ev__time">${range}</span>` +
+        `<span class="vv-ev__text">${escAttr(labelOf(row.event, legacy))}${directionSuffix(row.event)} · ${row.count} veces</span>` +
+        '</li>';
+    }
+    const e = row.event;
+    return '<li class="vv-ev">' +
+      `<span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
+      `<span class="vv-ev__text">${escAttr(labelOf(e, legacy))}${directionSuffix(e)}</span>` +
+      clipsHtml(e) + '</li>';
+  }
+
   function detailHtml(id, payload) {
     const occ = (payload && payload.occupation) || payload || {};
     const events = Array.isArray(occ.events) ? occ.events : [];
@@ -586,16 +630,11 @@ export function createInteraction(deps) {
       ? parts.map((p) => escAttr(participantLabel(p))).join(' · ')
       : 'Sin participantes identificados';
     const eventsHtml = events.length > 0
-      ? '<ul class="vv-events">' + events.map((e) => `<li class="vv-ev">` +
-        `<span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
-        `<span class="vv-ev__text">${escAttr(OL.eventLabel(e))}${directionSuffix(e)}</span>` +
-        clipsHtml(e) + '</li>').join('') + '</ul>'
+      ? '<ul class="vv-events">' + groupEvents(events).map((row) => eventRowHtml(row, false)).join('') + '</ul>'
       : '<p class="vv-muted">Sin eventos agrupados en esta ocupación.</p>';
     const legacyHtml = legacy.length > 0
       ? '<p class="vv-muted vv-occ-legacy-title">Eventos anteriores al agrupado</p><ul class="vv-events">' +
-        legacy.map((e) => `<li class="vv-ev"><span class="vv-ev__time">${escAttr(OL.formatDateTime(e && e.occurred_at))}</span>` +
-          `<span class="vv-ev__text">${escAttr(OL.eventLabel(e && (e.event_type || e.trigger || e.type)))}${directionSuffix(e)}</span>` +
-          clipsHtml(e) + '</li>').join('') + '</ul>'
+        groupEvents(legacy).map((row) => eventRowHtml(row, true)).join('') + '</ul>'
       : '';
     return `<div class="vv-occ-detail" data-occ-id="${escAttr(id)}">` +
       `<p class="vv-muted">${participants}</p>` +
