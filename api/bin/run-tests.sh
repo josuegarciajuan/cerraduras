@@ -12015,6 +12015,61 @@ echo json_encode($r);
         fail "F202: presencia repetida sin entrada nueva" "pres=${_F202_PRES:-} dup=${_F202_DUP:-}"
     fi
 
+    # F199.1: una fila histórica `DOOR_MOVEMENT` muestra el estado físico que
+    # declara su evento de presencia vinculado, y el relleno la normaliza.
+    _F1991_FP=$($MYSQL -sN -e "SELECT SHA1(CONCAT('f1991-', UUID()))" 2>/dev/null)
+    $MYSQL -e "INSERT INTO presence_events (room_id, sensor, value, provider, occurred_at, received_at, event_fingerprint, applied) VALUES ($_F143_ROOM, 'PROXIMITY', 'CLOSED', 'SIMULATED', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3), '${_F1991_FP}', 1)" >/dev/null 2>&1
+    _F1991_PE=$($MYSQL -sN -e "SELECT id FROM presence_events WHERE event_fingerprint='${_F1991_FP}' LIMIT 1" 2>/dev/null)
+    $MYSQL -e "INSERT INTO room_occupation_events (occupation_id, event_type, direction, source, confidence, source_key, presence_event_id, occurred_at, meta_json) VALUES ($_F143_OCC, 'DOOR_MOVEMENT', 'UNKNOWN', 'DOOR', 'UNKNOWN', 'f1991-legacy-$$', ${_F1991_PE:-0}, UTC_TIMESTAMP(3), '{\"note\":\"door_movement_without_direction\"}')" >/dev/null 2>&1
+    _F1991_STATE=$(php -r '
+require "src/Support/Autoload.php";
+App\Support\Config::load(__DIR__ . "/.env");
+$pdo = App\Infrastructure\Db\PdoFactory::make();
+$s = new App\Domain\RoomOccupations\RoomOccupationService($pdo);
+$d = $s->detail((int) $argv[1]);
+$out = "missing";
+foreach (($d["events"] ?? []) as $e) {
+    if (($e["event_type"] ?? "") === "DOOR_MOVEMENT") {
+        $out = (string) ($e["door_state"] ?? "missing");
+    }
+}
+echo $out;
+' "$_F143_OCC" 2>/dev/null)
+    if [ "$_F1991_STATE" = "CLOSED" ]; then
+        pass "F199.1: la fila histórica expone el estado de su presencia (CLOSED)"
+    else
+        fail "F199.1: estado de la fila histórica" "door_state=$_F1991_STATE"
+    fi
+
+    _F1991_DRY=$(php bin/occupation-door-state-backfill.php --room="$_F143_ROOM_CODE" 2>&1)
+    if echo "$_F1991_DRY" | grep -q "Plan: 1 (aperturas=0, cierres=1)"; then
+        pass "F199.1: el relleno detecta la fila histórica (dry-run)"
+    else
+        fail "F199.1: detección del relleno" "$(echo "$_F1991_DRY" | tr '\n' ' ' | head -c 300)"
+    fi
+    _F1991_APPLY=$(php bin/occupation-door-state-backfill.php --room="$_F143_ROOM_CODE" --apply 2>&1)
+    _F1991_SNAP=$(echo "$_F1991_APPLY" | sed -n 's/.*Snapshot: //p' | tail -1)
+    _F1991_NEW=$($MYSQL -sN -e "SELECT event_type FROM room_occupation_events WHERE source_key='f1991-legacy-$$' LIMIT 1" 2>/dev/null)
+    if [ "$_F1991_NEW" = "DOOR_CLOSED" ]; then
+        pass "F199.1: el relleno normaliza la fila histórica"
+    else
+        fail "F199.1: relleno de la fila histórica" "tipo=$_F1991_NEW"
+    fi
+    if [ -n "$_F1991_SNAP" ] && [ -f "$_F1991_SNAP" ]; then
+        php bin/occupation-door-state-backfill.php --rollback="$_F1991_SNAP" >/dev/null 2>&1
+        _F1991_BACK=$($MYSQL -sN -e "SELECT event_type FROM room_occupation_events WHERE source_key='f1991-legacy-$$' LIMIT 1" 2>/dev/null)
+        if [ "$_F1991_BACK" = "DOOR_MOVEMENT" ]; then
+            pass "F199.1: el rollback restaura la fila histórica"
+        else
+            fail "F199.1: rollback del relleno" "tipo=$_F1991_BACK"
+        fi
+        rm -f "$_F1991_SNAP"
+    else
+        skip "F199.1: rollback del relleno — sin snapshot"
+    fi
+    $MYSQL -e "DELETE FROM room_occupation_events WHERE source_key='f1991-legacy-$$'" >/dev/null 2>&1
+    $MYSQL -e "DELETE FROM presence_events WHERE id=${_F1991_PE:-0}" >/dev/null 2>&1
+
     # Las rutas nuevas solo existen tras desplegar el código. Si el API en
     # ejecución aún no las conoce, se marca SKIP y no FAIL.
     _F143_KEY=$(get_key ADMIN-CLI)
@@ -12126,6 +12181,8 @@ for _f143_file in \
     migrations/0160_room_occupation_expiry_index.sql \
     src/Domain/RoomOccupations/OccupationStatus.php \
     src/Domain/RoomOccupations/OccupationEventType.php \
+    src/Domain/RoomOccupations/OccupationDoorStatePlanner.php \
+    bin/occupation-door-state-backfill.php \
     src/Domain/RoomOccupations/OccupationParticipantResolver.php \
     src/Domain/RoomOccupations/RoomOccupationService.php \
     src/Http/Controllers/RoomOccupationController.php \
@@ -12142,6 +12199,7 @@ done
 
 for _f143_php in \
     src/Domain/RoomOccupations/*.php \
+    bin/occupation-door-state-backfill.php \
     src/Http/Controllers/RoomOccupationController.php \
     tests/Unit/RoomOccupationStatusTest.php \
     tests/Unit/OccupationParticipantResolverTest.php \

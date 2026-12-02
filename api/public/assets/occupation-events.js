@@ -5,8 +5,9 @@
  * Motivo: una ocupación real acumula decenas de «Presencia confirmada»
  * consecutivas, una por cada reporte del radar. En el detalle ocupaban una fila
  * cada una y escondían el resto de la cronología. Aquí se agrupan solo las
- * series **consecutivas** e idénticas en tipo, sentido y confianza; la fila
- * agrupada muestra la primera y la última hora y cuántas veces se repitió.
+ * series **consecutivas** e idénticas en tipo, sentido, confianza y estado
+ * físico de puerta; la fila agrupada muestra la primera y la última hora y
+ * cuántas veces se repitió.
  *
  * Reglas:
  * - Solo se agrupa lo consecutivo: un evento distinto corta la serie.
@@ -65,7 +66,10 @@
     if (hasVideo(event)) return '';
     var direction = dimension(event && event.direction);
     var confidence = dimension(event && event.confidence);
-    return type + '|' + direction + '|' + confidence;
+    // F199.1: dos filas de puerta con estado físico distinto (abierta/cerrada)
+    // no son la misma serie, aunque compartan tipo, sentido y confianza.
+    var doorState = dimension(event && event.door_state);
+    return type + '|' + direction + '|' + confidence + '|' + doorState;
   }
 
   function rowFor(events) {
