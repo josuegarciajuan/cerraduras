@@ -125,7 +125,7 @@
     o.keyFilters = { worker_id: '', status: '', q: '', key_type: '' };
     o.monitorFilters = { room_id: '', kind: '', result: '' };
     // F129 — registro de eventos unificado.
-    o.eventFilters = { room_id: '', category: '', type: '', result: '', applied: '', worker_id: '', q: '', from: '', to: '' };
+    o.eventFilters = { room_id: '', category: '', type: '', result: '', applied: '', worker_id: '', q: '', from: '', to: '', without_stay: false };
     o.events = [];
     o.eventsMeta = null;
     o.eventSummary = {};
@@ -1550,6 +1550,10 @@
         var doorText = door.state && door.state !== 'UNKNOWN'
           ? (F.badge(door.state === 'OPEN' ? 'OVERSTAY' : 'FREE', door.state === 'OPEN' ? 'Abierta' : 'Cerrada') + (door.stale ? ' <span class="small muted">sin datos</span>' : ''))
           : '<span class="muted">—</span>';
+        var ua = ctl.unattended_activity;
+        if (ua && ua.level) {
+          doorText += ' ' + this.unattendedBadge(ua.level, ua.reason);
+        }
         var lightText = this.roomLightChip(r.id);
         return '<tr><td><button class="link-cell" @click="openRoomDrawer(' + r.id + ')"><strong>' + F.escape(r.code) + '</strong></button><div class="small muted">' + floorTag + F.escape(r.room_type || '—') + (r.pack_name ? ' · ' + F.escape(r.pack_name) : '') + noDevTag + '</div></td>'
           + '<td>' + F.badge(r.status) + '</td>'
@@ -2491,6 +2495,16 @@
           + '<td class="small">' + (x.closed_at ? F.dateTime(x.closed_at) : '<span class="badge badge-live"><i></i>Abierta</span>') + '</td>'
           + '<td>' + (x.participants || 0) + ' pers.</td><td>' + (x.entries || 0) + ' entradas</td></tr>';
       }.bind(this));
+      var unattended = ((d.unattended_activity && d.unattended_activity.rows) || []).slice(0, 20).map(function (u) {
+        var ctx = u.open_occupation_id ? ('Ocupación #' + u.open_occupation_id + ' abierta') : 'Sin ocupación abierta';
+        return '<tr><td class="small" style="white-space:nowrap">' + F.dateTime(u.occurred_at) + '</td>'
+          + '<td>' + this.unattendedBadge(u.level, u.reason) + '</td>'
+          + '<td class="small">' + (u.closed_at ? F.dateTime(u.closed_at) : '<span class="muted">sin cierre</span>') + '</td>'
+          + '<td class="small">' + (u.presence_count || 0) + ' evento(s) · ' + F.duration(Math.round((u.presence_seconds || 0) / 60)) + '</td>'
+          + '<td class="small muted">' + F.escape(ctx) + '</td>'
+          + '<td>' + this.unattendedReasonCell(u.reason) + '</td></tr>';
+      }.bind(this));
+      var unattendedSum = (d.unattended_activity && d.unattended_activity.summary) || {};
       var visits = (d.visits || []).slice(0, 15).map(function (v) {
         return '<tr><td>#' + v.id + '</td><td>' + F.escape(v.entry_trigger) + '</td><td>' + F.badge(v.outcome) + '</td><td class="small">' + F.dateTime(v.created_at) + '</td></tr>';
       });
@@ -2521,6 +2535,11 @@
         + this.v2Table(['Trabajador', 'Entrada', 'Salida', 'Duración'], sessions, 'Sin sesiones') + '</div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Accesos</h3></div><div class="card-body">'
         + this.v2Table(['Fecha', 'Tipo', 'Resultado', 'Motivo'], accesses, 'Sin accesos') + '</div></div>'
+        + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Actividad sin estancia</h3><p>'
+        + (unattendedSum.total ? (unattendedSum.total + ' apertura(s) · ' + (unattendedSum.review || 0) + ' a revisar') : 'Aperturas de puerta sin estancia vigente')
+        + '</p></div><div class="card-body">'
+        + this.v2Table(['Fecha', 'Nivel', 'Cierre', 'Presencia', 'Contexto', 'Motivo'], unattended, 'Sin aperturas fuera de estancia en el periodo')
+        + '</div></div>'
         + '<div class="card" style="margin-top:12px"><div class="card-head"><h3>Ocupaciones físicas</h3><p>Episodios de uso de la sala</p></div><div class="card-body">'
         + this.v2Table(['Estado', 'Inicio', 'Fin', 'Participantes', 'Entradas'], occupations, 'Sin ocupaciones en el periodo')
         + '<div class="row-actions is-mobile" style="margin-top:8px"><button class="btn btn-o btn-sm" @click="openRoomOccupations(' + r.id + ')">Ver todas con vídeos</button></div></div></div>'
@@ -2976,6 +2995,29 @@
       return this.accessTypeLabel(e.action || e.kind);
     };
 
+    // F203 — textos únicos para la actividad física sin estancia.
+    o.unattendedReasonLabel = function (reason) {
+      var map = {
+        repeat_open: 'Nueva apertura con la puerta ya abierta',
+        no_close: 'Apertura sin cierre registrado',
+        no_presence: 'Ciclo cerrado sin presencia',
+        presence_brief: 'Presencia muy breve',
+        cycle_without_stay: 'Ciclo completo sin estancia',
+        closed_with_credential: 'Cerrada con credencial, sin estancia'
+      };
+      return map[String(reason || '')] || 'Actividad sin estancia';
+    };
+
+    o.unattendedBadge = function (level, reason) {
+      var review = String(level) === 'review';
+      return '<span class="badge ' + (review ? 'badge-warn' : 'badge-soft') + '" title="' + F.escape(this.unattendedReasonLabel(reason)) + '">'
+        + (review ? '⚠ A revisar' : 'Sin estancia') + '</span>';
+    };
+
+    o.unattendedReasonCell = function (reason) {
+      return '<span class="small">' + F.escape(this.unattendedReasonLabel(reason)) + '</span>';
+    };
+
     o.eventQueryParams = function () {
       var f = this.eventFilters || {};
       var p = ['days=' + this.analyticsDays];
@@ -2988,6 +3030,7 @@
       if (f.q) p.push('q=' + encodeURIComponent(f.q));
       if (f.from) p.push('from=' + encodeURIComponent(f.from));
       if (f.to) p.push('to=' + encodeURIComponent(f.to));
+      if (f.without_stay) p.push('without_stay=1');
       return p;
     };
 
@@ -3004,7 +3047,7 @@
     };
 
     o.clearEventFiltersV2 = function () {
-      this.eventFilters = { room_id: '', category: '', type: '', result: '', applied: '', worker_id: '', q: '', from: '', to: '' };
+      this.eventFilters = { room_id: '', category: '', type: '', result: '', applied: '', worker_id: '', q: '', from: '', to: '', without_stay: false };
       this.loadEvents();
     };
 
@@ -3135,7 +3178,8 @@
           + '<td class="small" style="white-space:nowrap">' + F.dateTime(e.occurred_at) + '</td>'
           + '<td>' + (e.room_code ? '<b>' + F.escape(e.room_code) + '</b>' : '<span class="muted">—</span>') + '</td>'
           + '<td><span class="badge badge-soft">' + F.escape(this.eventCategoryLabel(e.category)) + '</span></td>'
-          + '<td>' + F.escape(this.eventLabel(e)) + '</td>'
+          + '<td>' + F.escape(this.eventLabel(e))
+            + (e.category === 'door' && e.without_stay ? ' ' + this.unattendedBadge(e.activity_level, e.activity_reason) : '') + '</td>'
           + '<td class="small">' + F.escape(actor) + '</td>'
           + '<td>' + (e.result ? F.badge(e.result) : '<span class="muted">—</span>') + '</td>'
           + '<td>' + (e.applied === null ? '<span class="muted">—</span>' : (e.applied ? 'Sí' : '<span style="color:#dc2626">No</span>')) + '</td>'
@@ -3156,6 +3200,8 @@
         + '<input type="datetime-local" @change="setEventFilterV2(\'from\',$event.target.value)" title="Desde" value="' + F.escape(this.dtLocalValue(f.from)) + '">'
         + '<input type="datetime-local" @change="setEventFilterV2(\'to\',$event.target.value)" title="Hasta" value="' + F.escape(this.dtLocalValue(f.to)) + '">'
         + '<input type="search" placeholder="Buscar motivo, sala, actor…" value="' + F.escape(f.q || '') + '" @keydown.enter="setEventFilterV2(\'q\',$event.target.value)">'
+        + '<label class="small" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox"'
+        + (f.without_stay ? ' checked' : '') + ' @change="setEventFilterV2(\'without_stay\',$event.target.checked)"> Solo actividad sin estancia</label>'
         + '<button class="btn btn-o btn-sm" @click="loadEvents()">Buscar</button>'
         + '<button class="btn btn-o btn-sm" @click="clearEventFiltersV2()">Limpiar</button></div>';
 
@@ -3165,6 +3211,7 @@
         + '<button class="btn btn-o btn-sm" @click="exportEventsCsv()">CSV</button>'
         + '<button class="btn btn-o btn-sm" @click="loadEvents()">↻ Actualizar</button></div></div>'
         + '<div class="kpi-grid">'
+        + this.v2Kpi('Sin estancia', F.number(this.events.filter(function (e) { return e.without_stay; }).length), 'aperturas en esta página', '#b45309', '⚠️')
         + cats.map(function (c) {
           return this.v2Kpi(this.eventCategoryLabel(c), F.number(s[c] || 0), 'eventos en el rango', '#2563eb', c === 'door' ? '🚪' : c === 'presence' ? '👤' : c === 'access' ? '📜' : c === 'key' ? '🔑' : '💡');
         }.bind(this)).join('')

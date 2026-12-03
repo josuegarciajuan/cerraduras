@@ -89,6 +89,11 @@ final class RoomControlStatusService
         // listado. El estado se calcula con datos ya persistidos (sin red).
         $devicesByPack = $this->devicesByPack($rows, $now);
 
+        // F203: última apertura sin estancia por sala (una sola consulta).
+        $roomIds = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+        $unattendedByRoom = (new \App\Domain\RoomOccupations\UnattendedActivityService($this->pdo))
+            ->latestOpeningsForRooms($roomIds, gmdate('Y-m-d H:i:s', $now - 72 * 3600));
+
         $items = [];
         foreach ($rows as $r) {
             $doorAge = $this->ageSeconds($r['last_door_event_at'] ?? null, $now);
@@ -119,6 +124,10 @@ final class RoomControlStatusService
                     'status'  => $r['stay_status'] !== null ? (string) $r['stay_status'] : null,
                     'started' => $started,
                 ],
+                'unattended_activity' => $this->unattendedSummary(
+                    $unattendedByRoom[(int) $r['id']] ?? null,
+                    $r['door_state'] ?? null
+                ),
                 'occupancy'    => [
                     'guest_inside'   => $inside,
                     'workers_inside' => (int) ($r['workers_inside'] ?? 0),
@@ -760,6 +769,26 @@ final class RoomControlStatusService
         }
         $ts = strtotime(str_replace('T', ' ', $sqlDate) . (str_ends_with($sqlDate, 'Z') ? '' : ' UTC'));
         return $ts === false ? null : $ts;
+    }
+
+    /**
+     * F203: resumen mínimo de la última apertura sin estancia para el listado.
+     *
+     * @param array<string,mixed>|null $row
+     * @return array<string,mixed>|null
+     */
+    private function unattendedSummary(?array $row, ?string $doorState): ?array
+    {
+        if ($row === null) {
+            return null;
+        }
+        $open = strtoupper((string) $doorState) === 'OPEN';
+        return [
+            'presence_event_id' => (int) ($row['id'] ?? 0),
+            'occurred_at' => $row['occurred_at'] ?? null,
+            'level' => $open ? 'review' : 'info',
+            'reason' => $open ? 'no_close' : 'cycle_without_stay',
+        ];
     }
 
     /** @param array<string,mixed> $params @return list<array<string,mixed>> */

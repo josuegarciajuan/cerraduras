@@ -173,6 +173,11 @@ final class MapRoomViewBuilder
             ];
         }
 
+        // F203 — última apertura sin estancia (contexto de la ficha del plano).
+        // Ventana corta: el histórico completo vive en el panel y el registro.
+        $unattended = (new \App\Domain\RoomOccupations\UnattendedActivityService($this->pdo))
+            ->latestOpeningsForRooms($roomIds, gmdate('Y-m-d H:i:s', $now - 72 * 3600));
+
         $lastAccess = $this->latestPerRoom(
             "SELECT ae.room_id, ae.result, ae.occurred_at, ae.kind
                FROM access_events ae
@@ -471,6 +476,7 @@ final class MapRoomViewBuilder
                 'reservation' => $reservation,
                 'occupation' => $occupationOpen[$rid] ?? null,
                 'occupancy_truth' => $occupancyTruth,
+                'unattended_activity' => $this->unattendedView($unattended[$rid] ?? null, $iot['door_state'] ?? null),
                 'anomalies_open' => $anomalyCount,
                 'anomalies' => $anomalyList,
                 'devices' => $deviceView['devices'],
@@ -506,6 +512,26 @@ final class MapRoomViewBuilder
     }
 
     /**
+     * F203 — nivel de la última apertura sin estancia según el estado actual
+     * de la puerta. La clasificación completa vive en el detalle de la sala.
+     *
+     * @param array<string,mixed>|null $row
+     * @return array<string,mixed>|null
+     */
+    private function unattendedView(?array $row, ?string $doorState): ?array
+    {
+        if ($row === null) {
+            return null;
+        }
+        $open = strtoupper((string) $doorState) === 'OPEN';
+        return $row + [
+            'level' => $open ? 'review' : 'info',
+            'reason' => $open ? 'no_close' : 'cycle_without_stay',
+            'requires_review' => $open,
+        ];
+    }
+
+    /**
      * Hash estable por sala: ignora edades y marcas de tiempo relativas para no
      * emitir eventos por el simple paso del tiempo.
      *
@@ -528,6 +554,16 @@ final class MapRoomViewBuilder
                     unset($copy['devices'][$i]['last_seen_at']);
                 }
             }
+        }
+        // F203: de la actividad sin estancia solo importa su identidad y nivel,
+        // no el tiempo transcurrido desde la apertura (cambiaría cada segundo).
+        if (isset($copy['unattended_activity']) && is_array($copy['unattended_activity'])) {
+            $u = $copy['unattended_activity'];
+            $copy['unattended_activity'] = [
+                'id' => $u['id'] ?? null,
+                'level' => $u['level'] ?? null,
+                'reason' => $u['reason'] ?? null,
+            ];
         }
         return substr(sha1(json_encode($copy, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: ''), 0, 16);
     }

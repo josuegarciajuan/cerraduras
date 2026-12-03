@@ -18954,3 +18954,73 @@ php bin/occupation-merge.php --rollback=api/run/occupation-merge-681-....json
 - El rollback restaura filas, eventos, participantes y vínculos de cámara con
   sus ids originales.
 - No hay cambios en las rutas HTTP de ocupaciones ni en sus campos actuales.
+
+## Fase F203 — Contrato de la actividad física sin estancia
+
+Proyección **de solo lectura**. No crea tablas, no escribe y no cambia ningún
+contrato existente: todos los campos nuevos son aditivos.
+
+### Criterio
+
+Una apertura `PROXIMITY=OPEN` aplicada cuenta como **actividad sin estancia**
+cuando en el instante `occurred_at` no había ninguna estancia vigente en la sala
+(`stays.status <> 'CANCELED'` con `reserved_at <= occurred_at <= closed_at`).
+Una ocupación física abierta **no** la descarta: es contexto, no una estancia.
+
+### `GET /api/v1/analytics/unattended-activity`
+
+Scopes: `rooms:read`. Query: `days` (1..366, def. 7), `from`/`to` (hora local),
+`room_id`, `level` (`info|review`), `limit` (1..200, def. 100).
+
+```json
+{
+  "range": {"from": "2026-11-27 00:00:00", "to": "2026-12-03 12:00:00", "days": 7},
+  "items": [{
+    "id": 1058981,
+    "room_id": 12,
+    "room_code": "PROTO2",
+    "occurred_at": "2026-12-03 05:43:41.600",
+    "closed_at": null,
+    "seconds_open": 65779,
+    "left_open": true,
+    "repeated": true,
+    "previous_value": "OPEN",
+    "presence_count": 1,
+    "presence_seconds": 16,
+    "credentials": 0,
+    "occupation_id": null,
+    "open_occupation_id": 681,
+    "stay_id": null,
+    "level": "review",
+    "reason": "repeat_open",
+    "requires_review": true,
+    "without_stay": true
+  }],
+  "summary": {"total": 3, "review": 3, "info": 0, "latest_at": "2026-12-03 05:43:41.600"},
+  "meta": {"count": 3, "limit": 100}
+}
+```
+
+Motivos: `repeat_open`, `no_close`, `no_presence`, `presence_brief`,
+`cycle_without_stay`, `closed_with_credential`. Solo los dos primeros y los dos
+de presencia son `review`; el resto es `info`.
+
+### Aditivos
+
+- `GET /api/v1/analytics/events`: cada ítem incluye `without_stay` (bool),
+  `activity_level` (`info|review|null`) y `activity_reason` (string|null).
+  Nuevo filtro `without_stay=1` (restringe a categoría `door`).
+- `GET /api/v1/analytics/rooms/{id}`: nuevo bloque `unattended_activity` con
+  `{rows, summary}` del periodo.
+- `GET /api/v1/rooms/controls`: cada sala añade `unattended_activity` con
+  `{presence_event_id, occurred_at, level, reason}` o `null`.
+- `GET /api/v1/map/state`: cada sala añade `unattended_activity` con la última
+  apertura sin estancia de las últimas 72 h (o `null`). El `hash` de la sala
+  solo tiene en cuenta `id`, `level` y `reason` para no reemitir por tiempo.
+
+### Garantías
+
+- Solo lectura: no escribe en `presence_events`, `stays`, `room_occupations`
+  ni en ninguna otra tabla.
+- Sin Tuya, sin MQTT y sin pollers.
+- Un evento con estancia vigente nunca aparece como actividad sin estancia.

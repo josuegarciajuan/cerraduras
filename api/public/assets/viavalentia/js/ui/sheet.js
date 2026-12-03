@@ -48,6 +48,19 @@ export function createSheet(root, options) {
     return 'CH ' + (n < 10 ? '0' + n : n);
   }
 
+  /** F203 — motivo legible de una apertura sin estancia. */
+  function unattendedReason(reason) {
+    const map = {
+      repeat_open: 'nueva apertura con la puerta ya abierta',
+      no_close: 'apertura sin cierre registrado',
+      no_presence: 'ciclo cerrado sin presencia',
+      presence_brief: 'presencia muy breve',
+      cycle_without_stay: 'ciclo completo sin estancia',
+      closed_with_credential: 'cerrada con credencial, sin estancia'
+    };
+    return map[String(reason || '')] || 'actividad sin estancia';
+  }
+
   function renderLoading() {
     el.innerHTML = '<div class="vv-sheet__head"><h2>Cargando…</h2></div><div class="vv-sheet__body"><div class="vv-skeleton"></div></div>';
   }
@@ -134,6 +147,11 @@ export function createSheet(root, options) {
     if (status.debt && (status.debt.open_count || status.debt.amount)) {
       rows.push(['Deuda', badge((status.debt.amount || (status.debt.open_count + ' pendientes')), 'danger')
         + (status.debt.overstay_minutes ? ` <span class="vv-muted">${esc(status.debt.overstay_minutes)} min de exceso</span>` : '')]);
+    }
+    if (v.unattended_activity) {
+      const u = v.unattended_activity;
+      rows.push(['Sin estancia', badge(u.level === 'review' ? 'a revisar' : 'informativo', u.level === 'review' ? 'warn' : 'neutral')
+        + ` <span class="vv-muted">${esc(fmtTime(u.occurred_at))} · ${esc(unattendedReason(u.reason))}</span>`]);
     }
     if (v.last_access) {
       rows.push(['Último acceso', badge(v.last_access.result || '—', v.last_access.result === 'OK' ? 'ok' : 'danger')

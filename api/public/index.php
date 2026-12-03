@@ -2996,6 +2996,7 @@ $router->get('/api/v1/analytics/occupations',     [$analyticsController, 'occupa
 $router->get('/api/v1/analytics/occupations/{kind}/{id}', [$analyticsController, 'occupationDetail'], $authFactory(['rooms:read']));
 $router->get('/api/v1/analytics/search',          [$analyticsController, 'search'],        $authFactory(['rooms:read']));
 $router->get('/api/v1/analytics/events',          [$analyticsController, 'events'],        $authFactory(['audit:read']));
+$router->get('/api/v1/analytics/unattended-activity', [$analyticsController, 'unattendedActivity'], $authFactory(['rooms:read']));
 
 // --- Routes: Permisos del almacén (F62/RF-69.5, público LAN) ---
 $warehouseAccessController = new WarehouseAccessController($pdo, $warehouseAccessPolicy);
