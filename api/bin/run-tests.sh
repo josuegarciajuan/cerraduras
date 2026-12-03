@@ -14322,6 +14322,69 @@ else
 fi
 
 # =============================================================================
+# BLOCK 125 — F203: actividad física sin estancia
+# Trazabilidad: RF-F203.1…RF-F203.6
+# =============================================================================
+block "BLOCK 125 — F203: actividad sin estancia"
+
+F203_OUT=$(cd "$PROJECT_DIR" && php tests/Unit/UnattendedActivityClassifierTest.php 2>&1)
+if [ $? -eq 0 ] && printf '%s' "$F203_OUT" | grep -Eq '0 failed'; then
+    pass "F203: clasificador de actividad sin estancia"
+else
+    fail "F203: clasificador de actividad sin estancia" "$(printf '%s' "$F203_OUT" | tail -6)"
+fi
+
+if grep -q 'without_stay' "$PROJECT_DIR/src/Http/Controllers/AnalyticsController.php" \
+   && grep -q 'unattendedActivity' "$PROJECT_DIR/src/Http/Controllers/AnalyticsController.php" \
+   && grep -q "analytics/unattended-activity" "$PROJECT_DIR/public/index.php"; then
+    pass "F203: endpoint y marca en el registro de eventos"
+else
+    fail "F203: falta el endpoint o la marca without_stay"
+fi
+
+if grep -q 'unattended_activity' "$PROJECT_DIR/src/Domain/HotelMap/MapRoomViewBuilder.php" \
+   && grep -q 'unattended_activity' "$PROJECT_DIR/public/assets/viavalentia/js/ui/sheet.js"; then
+    pass "F203: la ficha del plano publica la actividad sin estancia"
+else
+    fail "F203: la ficha del plano no la publica"
+fi
+
+if grep -q 'Actividad sin estancia' "$PROJECT_DIR/public/panel/assets/panel-v2.js" \
+   && grep -q 'without_stay' "$PROJECT_DIR/public/panel/assets/panel-v2.js"; then
+    pass "F203: panel con tarjeta y filtro"
+else
+    fail "F203: el panel no muestra la actividad sin estancia"
+fi
+
+F203_KEY=$(get_key ADMIN-CLI)
+if [ -n "$F203_KEY" ]; then
+    F203_BODY=$(curl -s --max-time 10 -H "X-API-Key: $F203_KEY" \
+        "$API_BASE/api/v1/analytics/unattended-activity?days=7&limit=5" 2>/dev/null)
+    if printf '%s' "$F203_BODY" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert isinstance(d.get("items"),list) and "summary" in d and "review" in d["summary"]' 2>/dev/null; then
+        pass "F203: endpoint devuelve items y resumen"
+    else
+        fail "F203: endpoint sin forma esperada" "$(printf '%s' "$F203_BODY" | head -c 200)"
+    fi
+
+    F203_EV=$(curl -s --max-time 10 -H "X-API-Key: $F203_KEY" \
+        "$API_BASE/api/v1/analytics/events?days=7&without_stay=1&limit=5" 2>/dev/null)
+    if printf '%s' "$F203_EV" | python3 -c 'import sys,json; d=json.load(sys.stdin); items=d.get("items") or []; assert all("without_stay" in i for i in items)' 2>/dev/null; then
+        pass "F203: el registro marca without_stay"
+    else
+        fail "F203: el registro no marca without_stay" "$(printf '%s' "$F203_EV" | head -c 200)"
+    fi
+else
+    skip "F203: sin clave ADMIN-CLI para probar el endpoint"
+fi
+
+if ! grep -qi 'tuya' "$PROJECT_DIR/src/Domain/RoomOccupations/UnattendedActivityService.php" \
+   && ! grep -q 'setInterval' "$PROJECT_DIR/src/Domain/RoomOccupations/UnattendedActivityService.php"; then
+    pass "F203: sin Tuya y sin pollers"
+else
+    fail "F203: se ha introducido Tuya o un poller"
+fi
+
+# =============================================================================
 # F192: guardia de salas reales
 # =============================================================================
 # Si algún bloque futuro vuelve a emitir QR o insertar estancias en 101/102,

@@ -311,6 +311,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F193 Clips del hotel en el almacén remoto `mail`** | **`HotelClipPathTest`/`HotelClipRangeTest`/`HotelClipStoreTest`/`HotelClipUploaderTest`/`HotelClipStorageContractTest` + BLOCK 122** | **Implementado: los MP4 de entrada/salida se suben comprimidos al nodo `mail` (H.264 CRF 30 a 10 fps, −80 %), retención de 30 días y lectura por el mismo endpoint con `Range`; verificación sha256 antes de borrar el local; modo `shadow` previo al corte; gate SSH con sshd dedicado en el tailnet (2222) y sin abrir puertos; migración 0173; sin Tuya y sin pollers nuevos** |
 | **F192 Purga de estancias de prueba y salas sintéticas** | **`TestStayPurgeTest` (29) + guardia del runner** | **Implementado: `bin/purge-test-stays.php` (dry-run/`--apply`/`--rollback`/`--from-idempotency`, snapshot y criterio único `TestStaySignature`); runner con pack+sala+RPI sintéticos y limpieza al salir; bloques 8, 9, 17, 19, 20, 21, 22, F41, F42 y F51 sin salas reales; `sim-scenario.php` y `dev-create-stay.php` ya no eligen salas reales; E2E F54 borra su estancia; `_assert_no_real_room_stays` falla si reaparecen; purgadas 8.503 estancias de prueba en total (11 con referencias VB6 quedan para revisión); sin migración, sin Tuya y sin pollers** |
 | **F194 Ningún script de prueba crea estancias en salas reales ni demo** | **`TestRoomPolicyTest` (37) + `TestStayPurgeTest` (57) + guardia global del runner** | **Implementado: `TestRoomPolicy` (`TST-*` única permitida, motivo `not_synthetic_room`); `sim-scenario.php` sin auto-selección ni `--allow-real` (SKIP sin `--room-id`, exit 2 en sala no `TST-*`); `dev-create-stay.php` igual; F126/F188 con salas `TST-*`; guardia del runner por lista `code:id` de todas las salas no `TST-*` + aviso de claves; limpieza de claves de idempotencia en el `trap`; fixture demo sin estancias; `--demo-and-test-rooms` y prefijos completos en el purgador; sin migración, sin Tuya y sin pollers** |
+| **F203 Actividad física sin estancia** | **`UnattendedActivityClassifierTest` + BLOCK 125** | **Implementado: aperturas `PROXIMITY=OPEN` sin estancia vigente visibles en el cajón de la sala, el listado de habitaciones, el registro de eventos (filtro `without_stay`), el plano 3D y el endpoint `/api/v1/analytics/unattended-activity`; solo lectura, sin migración, sin Tuya y sin pollers** |
 | **F202 Ocupación veraz: salida sin auto-cancelación y puerta abierta** | **`F202OccupationTruthTest` (27) + `StandardOccupancyPolicyTest`/`StandardOccupancyV2Test`/`StandardOccupancyEngineTest`/`OccupationBackfillPlannerTest`** | **Implementado: la actividad de la trama ABSENT ya no cancela la salida; solo cancela la actividad DENTRO de la calma; puerta abierta + ausencia sostenida (30 min, radar sano, sin estancia ni acceso pendiente) cierra la ocupación (`door_open_long_absence`); una república cacheada de OPEN no reinicia el reloj de 3 h; `recordOccupancyConfirmed` deja de crear una «entrada» por cada vuelta de INCERTIDUMBRE; `bin/occupation-trim.php` recorta con hueco exacto (`open_at`) y retira republicaciones cacheadas; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
@@ -3688,3 +3689,41 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `OccupationBackfillPlannerTest` (25), `DoorStateOccupationTest`,
   `DoorRepeatOccupationTest`, `RoomOccupationContractTest` y la regresión
   completa.
+
+
+### F203 — Actividad física sin estancia
+
+- **Motivo**: entre el 2 y el 3 de diciembre PROTO2 registró tres aperturas de
+  puerta sin ninguna estancia. El sistema las guarda en `presence_events` pero
+  no las muestra en ningún listado porque no consolidaron estancia, así que una
+  actividad potencialmente anómala quedaba invisible.
+- **Criterio**: apertura `PROXIMITY=OPEN` aplicada sin estancia vigente en ese
+  instante (`stays.status <> 'CANCELED'` y rango de reserva cubriendo la hora).
+  La ocupación física abierta se publica como contexto (`open_occupation_id`),
+  no como motivo para ocultarla: el histórico del panel se basa en estancias.
+- **Clasificación** (`UnattendedActivityClassifier`, pura): `review` para
+  repetición de `OPEN` (`repeat_open`), apertura sin cierre (`no_close`), ciclo
+  sin presencia (`no_presence`) y presencia < 60 s (`presence_brief`);
+  `info` para ciclo completo sin estancia (`cycle_without_stay`) y cierre con
+  credencial (`closed_with_credential`).
+- **Servicio** (`UnattendedActivityService`, solo lectura): una proyección sobre
+  `presence_events`, `access_events`, `key_access_events`, `stays` y
+  `room_occupations`. Ventana de contexto de 6 h para conocer el estado previo
+  de la puerta y credenciales a ±2 min. Sin tablas nuevas.
+- **Dónde se ve**:
+  - `GET /api/v1/analytics/unattended-activity` (nuevo, `rooms:read`).
+  - Cajón de la sala en `/panel`: tarjeta **Actividad sin estancia** con nivel,
+    cierre, presencia, contexto y motivo.
+  - Listado de habitaciones: chip ⚠ junto al estado de la puerta con la última
+    actividad.
+  - `Análisis → Registro de eventos`: badge en cada apertura y filtro
+    **Solo actividad sin estancia** (`without_stay=1`).
+  - Plano 3D / Vía Valentia: fila **Sin estancia** en la ficha con la última
+    apertura de las 72 h.
+- **PROTO2 (2–3 dic)**: las tres señales (2 dic 20:20 y 20:22, 3 dic 06:43
+  local) aparecen como `review`/`repeat_open`, porque la puerta figuraba abierta
+  desde el 1 de diciembre y no hay `CLOSED` posterior. No se presentan como tres
+  entradas confirmadas.
+- **Sin migración, sin Tuya y sin pollers.** Verificación:
+  `php tests/Unit/UnattendedActivityClassifierTest.php` (25) y BLOCK 125.
+

@@ -678,6 +678,10 @@ final class AnalyticsController
             [':id' => $id, ':from' => $from, ':to' => $to]
         );
 
+        // F203 — actividad física sin estancia (proyección de solo lectura).
+        $unattended = (new \App\Domain\RoomOccupations\UnattendedActivityService($this->pdo))
+            ->search($from, $to, ['room_id' => $id, 'limit' => 50]);
+
         return Response::json(200, [
             'range' => ['from' => $fromLocal->format('Y-m-d'), 'to' => $toLocal->format('Y-m-d'), 'days' => $days],
             'room' => $room,
@@ -689,6 +693,7 @@ final class AnalyticsController
             'anomalies' => $anomalies,
             'devices' => $devices,
             'occupations' => $occupations,
+            'unattended_activity' => $unattended,
             'daily' => $this->fillDaily($fromLocal, $days, $daily, ['sessions' => 0, 'accesses' => 0]),
         ]);
     }
@@ -1576,6 +1581,13 @@ final class AnalyticsController
         $category = strtolower(trim((string) ($request->query('category') ?? '')));
         $category = in_array($category, $allowedCategories, true) ? $category : null;
 
+        // F203 — «solo actividad sin estancia»: restringe a aperturas de puerta
+        // que no tenían una estancia vigente.
+        $withoutStay = in_array((string) ($request->query('without_stay') ?? ''), ['1', 'true', 'on'], true);
+        if ($withoutStay) {
+            $category = 'door';
+        }
+
         $type = strtoupper(trim((string) ($request->query('type') ?? '')));
         $type = $type !== '' ? $type : null;
 
@@ -1741,6 +1753,13 @@ final class AnalyticsController
                 $prefix = $sensor === 'PROXIMITY' ? 'pe_door' : 'pe_pres';
                 [$where, $params] = $timeConditions($prefix, 'pe.occurred_at');
                 $where[] = "pe.sensor = '{$sensor}'";
+                if ($withoutStay && $sensor === 'PROXIMITY') {
+                    // Sin estancia vigente en el momento de la apertura.
+                    $where[] = "NOT EXISTS (SELECT 1 FROM stays s
+                                   WHERE s.room_id = pe.room_id AND s.status <> 'CANCELED'
+                                     AND s.reserved_at <= pe.occurred_at
+                                     AND (s.closed_at IS NULL OR s.closed_at >= pe.occurred_at))";
+                }
                 // F129 — ABSENT satura el registro (el radar lo emite cada ~1,5 s).
                 if ($sensor === 'PRESENCE') { $where[] = "pe.value <> 'ABSENT'"; }
                 if ($roomId !== null) { $where[] = 'pe.room_id = :' . $prefix . '_room'; $params[':' . $prefix . '_room'] = (string) $roomId; }
@@ -1853,6 +1872,33 @@ final class AnalyticsController
             foreach ($items as $i => $item) {
                 $items[$i]['detail'] = $details[$item['key']] ?? null;
             }
+
+            // F203 — marcar las aperturas que no tienen estancia vigente.
+            // Se clasifica solo la franja de la página devuelta.
+            $doorTimes = [];
+            foreach ($items as $item) {
+                if ((string) $item['category'] === 'door') {
+                    $doorTimes[] = (string) $item['occurred_at'];
+                }
+            }
+            $unattended = $doorTimes !== []
+                ? $this->unattendedIndex(min($doorTimes), max($doorTimes), $roomId)
+                : [];
+            foreach ($items as $i => $item) {
+                $item['without_stay'] = false;
+                $item['activity_level'] = null;
+                $item['activity_reason'] = null;
+                if ((string) $item['category'] === 'door') {
+                    $key = (string) $item['key'];
+                    $refId = (int) substr($key, strrpos($key, ':') + 1);
+                    if (isset($unattended[$refId])) {
+                        $item['without_stay'] = true;
+                        $item['activity_level'] = $unattended[$refId]['level'] ?? null;
+                        $item['activity_reason'] = $unattended[$refId]['reason'] ?? null;
+                    }
+                }
+                $items[$i] = $item;
+            }
         }
 
         $summary = [];
@@ -1884,6 +1930,74 @@ final class AnalyticsController
                 'has_more' => count($items) === $limit,
             ],
         ]);
+    }
+
+    /**
+     * F203 — Actividad física sin estancia (solo lectura).
+     *
+     * Aperturas de puerta que no tenían una estancia vigente cuando ocurrieron.
+     * Filtros: room_id | level (info|review) | days | from/to | limit.
+     */
+    public function unattendedActivity(Request $request): Response
+    {
+        [$from, $to, $days, , $fromLocal, $toLocal] = $this->range($request);
+
+        $tz  = new DateTimeZone(date_default_timezone_get());
+        $utc = new DateTimeZone('UTC');
+        foreach (['from', 'to'] as $bound) {
+            $raw = trim((string) ($request->query($bound) ?? ''));
+            if ($raw === '') {
+                continue;
+            }
+            try {
+                $dt = new DateTimeImmutable(str_replace(' ', 'T', $raw), $tz);
+                if ($bound === 'from') {
+                    $from = $dt->setTimezone($utc)->format('Y-m-d H:i:s');
+                    $fromLocal = $dt;
+                } else {
+                    $to = $dt->setTimezone($utc)->format('Y-m-d H:i:s');
+                    $toLocal = $dt;
+                }
+            } catch (\Throwable $e) {
+                // Fecha inválida: se conserva el rango por días.
+            }
+        }
+
+        $roomRaw = $request->query('room_id');
+        $roomId = $roomRaw !== null && $roomRaw !== '' ? (int) $roomRaw : null;
+        $level = strtolower(trim((string) ($request->query('level') ?? '')));
+        $level = in_array($level, ['info', 'review'], true) ? $level : null;
+        $limit = (int) ($request->query('limit') ?? 100);
+
+        $service = new \App\Domain\RoomOccupations\UnattendedActivityService($this->pdo);
+        $result = $service->search($from, $to, [
+            'room_id' => $roomId,
+            'level' => $level,
+            'limit' => $limit,
+        ]);
+
+        return Response::json(200, [
+            'range' => ['from' => $fromLocal->format('Y-m-d H:i:s'), 'to' => $toLocal->format('Y-m-d H:i:s'), 'days' => $days],
+            'items' => $result['rows'],
+            'summary' => $result['summary'],
+            'meta' => ['count' => count($result['rows']), 'limit' => max(1, min(200, $limit))],
+        ]);
+    }
+
+    /**
+     * Índice presencia_event_id => clasificación para el registro de eventos.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private function unattendedIndex(string $from, string $to, ?int $roomId): array
+    {
+        $service = new \App\Domain\RoomOccupations\UnattendedActivityService($this->pdo);
+        $result = $service->search($from, $to, ['room_id' => $roomId, 'limit' => 200]);
+        $index = [];
+        foreach ($result['rows'] as $row) {
+            $index[(int) $row['id']] = $row;
+        }
+        return $index;
     }
 
     /**
