@@ -2669,7 +2669,9 @@
       var qr = (d.qr || []).map(function (q) {
         return '<tr><td class="mono small">' + F.escape(String(q.jti || '').slice(0, 14)) + '…</td>'
           + '<td>' + F.badge(q.revoked_at ? 'REVOKED' : (q.expires_at && F.toDate(q.expires_at) < new Date() ? 'EXPIRED' : (q.first_used_at ? 'ACTIVE' : 'PENDING')), q.first_used_at ? 'En uso' : 'Emitido') + '</td>'
-          + '<td class="small">' + F.dateTime(q.issued_at) + '</td><td class="small">' + F.dateTime(q.valid_until || q.expires_at) + '</td></tr>';
+          + '<td class="small">' + F.dateTime(q.issued_at) + '</td><td class="small">'
+          + ((q.valid_until || q.expires_at) ? F.dateTime(q.valid_until || q.expires_at) : 'Sin caducidad')
+          + '</td></tr>';
       });
       var debts = (d.debts || []).map(function (x) {
         return '<tr><td>#' + x.id + '</td><td>' + x.exceso_minutos + ' min</td><td>' + F.badge(x.status, AI.stateLabel(x.status)) + '</td><td class="small">' + F.dateTime(x.created_at) + '</td></tr>';
@@ -2719,11 +2721,13 @@
           + '<td><button class="link-cell" @click="openRoomDrawer(' + q.room_id + ')"><strong>' + F.escape(q.room_code || ('#' + q.room_id)) + '</strong></button></td>'
           + '<td>' + (q.stay_id ? '<button class="link-cell" @click="openOccupationDrawer(\'stay\',' + q.stay_id + ')">#' + q.stay_id + '</button>' : '<span class="muted">—</span>') + '</td>'
           + '<td>' + F.badge(st.status, st.label) + '</td><td class="small">' + F.dateTime(q.issued_at) + '</td>'
-          + '<td class="small">' + (q.valid_until ? F.dateTime(q.valid_until) : F.dateTime(q.expires_at)) + '</td>'
+          + '<td class="small">' + ((q.valid_until || q.expires_at) ? F.dateTime(q.valid_until || q.expires_at) : 'Sin caducidad') + '</td>'
           + '<td><button class="btn btn-o btn-sm" @click="openOccupationDrawer(\'stay\',' + (q.stay_id || 0) + ')" ' + (q.stay_id ? '' : 'disabled') + '>Ver estancia</button></td></tr>';
       }.bind(this));
-      var now = new Date();
-      var active = qrs.filter(function (q) { return !q.revoked_at && (!q.valid_until || F.toDate(q.valid_until) >= now); }).length;
+      var active = qrs.filter(function (q) {
+        var st = this.qrState(q);
+        return st.status === 'ACTIVE' || st.status === 'RESERVED';
+      }.bind(this)).length;
       return '<div class="ph"><div><h1>QRs</h1><p>' + qrs.length + ' credenciales emitidas</p></div></div>'
         + '<div class="kpi-grid">'
         + this.v2Kpi('Total', qrs.length, 'emitidos', '#2563eb', '🎫')

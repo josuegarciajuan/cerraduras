@@ -726,10 +726,11 @@ final class RoomControlStatusService
         $firstUsed = $this->sqlEpoch($row['first_used_at'] ?? null)
             ?? $this->sqlEpoch($row['consumed_at'] ?? null);
         $validUntil = $this->sqlEpoch($row['valid_until'] ?? null);
-        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15;
+        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 0) ?? 0;
         $duration = (int) ($row['stay_duracion'] ?? 0);
         $state = QrWindows::evaluate($iat, $firstUsed, $validUntil, $duration, $arrivalMinutes, $now);
         $expired = in_array($state, [QrWindows::STATE_EXPIRED_ARRIVAL, QrWindows::STATE_EXPIRED_USAGE], true);
+        $arrivalDeadline = QrWindows::arrivalDeadline($iat, $arrivalMinutes);
         return [
             'present' => true,
             'state' => $state,
@@ -742,7 +743,9 @@ final class RoomControlStatusService
             'expires_at' => $row['expires_at'],
             'first_used_at' => $row['first_used_at'] ?? null,
             'valid_until' => $row['valid_until'] ?? null,
-            'arrival_deadline' => gmdate('Y-m-d H:i:s', QrWindows::arrivalDeadline($iat, $arrivalMinutes)) . '.000',
+            'arrival_deadline' => $arrivalDeadline !== null
+                ? gmdate('Y-m-d H:i:s', $arrivalDeadline) . '.000'
+                : null,
             'in_use' => $firstUsed !== null,
         ];
     }

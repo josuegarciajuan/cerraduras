@@ -8,6 +8,7 @@ namespace App\Domain\Qr;
  *
  * issued_at / expires_at are stored as DATETIME(3) UTC strings. The service
  * layer is responsible for converting clock-domain values into those.
+ * F205: expires_at can be NULL when the arrival window is unlimited.
  */
 interface QrCredentialRepositoryInterface
 {
@@ -17,7 +18,7 @@ interface QrCredentialRepositoryInterface
         string $jti,
         string $tokenHash,
         string $issuedAtUtc,
-        string $expiresAtUtc
+        ?string $expiresAtUtc
     ): int;
 
     public function findByJti(string $jti): ?QrCredential;

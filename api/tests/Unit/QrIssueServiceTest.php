@@ -13,6 +13,7 @@ require __DIR__ . '/../../src/Support/Autoload.php';
 use App\Domain\Qr\QrCredential;
 use App\Domain\Qr\QrCredentialRepositoryInterface;
 use App\Domain\Qr\QrIssueService;
+use App\Domain\Qr\QrWindows;
 use App\Domain\Rooms\Room;
 use App\Domain\Rooms\RoomRepositoryInterface;
 use App\Domain\Rooms\RoomType;
@@ -91,7 +92,7 @@ $creds = new class implements QrCredentialRepositoryInterface {
     /** @var array<string,QrCredential> */ public array $byJti = [];
     /** @var array<string,QrCredential> */ public array $byHash = [];
     public int $nextId = 1;
-    public function insert(int $sId, int $rId, string $j, string $h, string $i, string $e): int
+    public function insert(int $sId, int $rId, string $j, string $h, string $i, ?string $e): int
     {
         $id = $this->nextId++;
         $c = new QrCredential($id, $sId, $rId, $j, $h, $i, $e, null, null);
@@ -236,6 +237,47 @@ if ($revoked->revokedAt !== null) ok('revoke marks revoked_at');
 else bad('revoke marks revoked_at');
 expect('qr_already_revoked', function () use ($service, $res2) { $service->revoke($res2['jti']); }, 'second revoke -> 409');
 expect('not_found', function () use ($service) { $service->revoke('00000000-0000-4000-8000-000000000000'); }, 'revoke unknown jti -> 404');
+
+// ---------------------------------------------------------------------------
+// F205: unlimited arrival (QR_ARRIVAL_WINDOW_MINUTES=0 or absent)
+// ---------------------------------------------------------------------------
+$stayRepo->byId = [];
+$stayRepo->activeStay = null;
+putenv('QR_ARRIVAL_WINDOW_MINUTES=0');
+$resInf = $service->issue(1, 60, []);
+if (array_key_exists('expires_at', $resInf) && $resInf['expires_at'] === null) {
+    ok('F205: issue with arrival 0 returns expires_at = null');
+} else {
+    bad('F205: issue with arrival 0 returns expires_at = null', json_encode($resInf['expires_at'] ?? 'MISSING'));
+}
+$payloadInf = $tokenizer->parse($resInf['qr_text']);
+if (($payloadInf['exp'] - $payloadInf['iat']) === QrWindows::TOKEN_EXP_FALLBACK_SECONDS) {
+    ok('F205: token exp - iat == TOKEN_EXP_FALLBACK_SECONDS (10 years)');
+} else {
+    bad('F205: token exp - iat sentinel', 'got ' . ($payloadInf['exp'] - $payloadInf['iat']));
+}
+$credInf = $creds->findByJti($resInf['jti']);
+if ($credInf !== null && $credInf->expiresAt === null) {
+    ok('F205: persisted credential has expiresAt = null');
+} else {
+    bad('F205: persisted credential expiresAt null', var_export($credInf?->expiresAt, true));
+}
+
+// Absent variable also means unlimited (default 0).
+$stayRepo->byId = [];
+$stayRepo->activeStay = null;
+putenv('QR_ARRIVAL_WINDOW_MINUTES');
+$resAbsent = $service->issue(1, 60, []);
+$payloadAbsent = $tokenizer->parse($resAbsent['qr_text']);
+if ($resAbsent['expires_at'] === null
+    && ($payloadAbsent['exp'] - $payloadAbsent['iat']) === QrWindows::TOKEN_EXP_FALLBACK_SECONDS) {
+    ok('F205: absent QR_ARRIVAL_WINDOW_MINUTES defaults to unlimited');
+} else {
+    bad('F205: absent variable defaults to unlimited', json_encode($resAbsent));
+}
+
+// Restore the legacy finite window for any later consumer.
+putenv('QR_ARRIVAL_WINDOW_MINUTES=15');
 
 Clock::unfreeze();
 

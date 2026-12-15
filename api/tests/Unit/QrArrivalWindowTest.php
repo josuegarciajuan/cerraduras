@@ -125,12 +125,46 @@ expect_state(
 );
 
 // ---------------------------------------------------------------------------
+// F205: unlimited arrival (arrivalMinutes <= 0) — no arrival expiration
+// ---------------------------------------------------------------------------
+expect_state(
+    QrWindows::STATE_OK_UNUSED,
+    'F205: arrival 0 + never used after 10 years → ok_unused',
+    $T, null, null, $DUR_MIN, 0, $T + 10 * 365 * 86400
+);
+expect_state(
+    QrWindows::STATE_OK_UNUSED,
+    'F205: arrival -5 (<= 0) + never used long after → ok_unused',
+    $T, null, null, $DUR_MIN, -5, $T + 365 * 86400
+);
+expect_state(
+    QrWindows::STATE_EXPIRED_USAGE,
+    'F205: arrival 0 + used past duration → expired_usage',
+    $T, $T, $T + $DUR_MIN * 60, $DUR_MIN, 0, $T + 61 * 60
+);
+expect_state(
+    QrWindows::STATE_OK_IN_USE,
+    'F205: arrival 0 + used inside duration → ok_in_use',
+    $T, $T, $T + $DUR_MIN * 60, $DUR_MIN, 0, $T + 30 * 60
+);
+
+// ---------------------------------------------------------------------------
 // Deadline helpers
 // ---------------------------------------------------------------------------
 if (QrWindows::arrivalDeadline($T, $ARRIVAL_MIN) === $T + $ARRIVAL_MIN * 60) {
     pass('arrivalDeadline = issued + arrival minutes');
 } else {
     fail('arrivalDeadline helper');
+}
+if (QrWindows::arrivalDeadline($T, 0) === null) {
+    pass('F205: arrivalDeadline(..., 0) === null (unlimited)');
+} else {
+    fail('F205: arrivalDeadline(..., 0) should be null');
+}
+if (QrWindows::arrivalDeadline($T, -15) === null) {
+    pass('F205: arrivalDeadline(..., -15) === null (unlimited)');
+} else {
+    fail('F205: arrivalDeadline(..., -15) should be null');
 }
 if (QrWindows::usageDeadline($T, $DUR_MIN) === $T + $DUR_MIN * 60) {
     pass('usageDeadline = firstUsed + duracion minutes');

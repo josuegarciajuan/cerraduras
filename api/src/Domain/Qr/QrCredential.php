@@ -19,7 +19,8 @@ final class QrCredential
     public string $jti;
     public string $tokenHash;
     public string $issuedAt;
-    public string $expiresAt;
+    /** F205: null when the arrival window is unlimited (encoded in the token with a sentinel exp). */
+    public ?string $expiresAt;
     public ?string $consumedAt;
     public ?string $revokedAt;
     /**
@@ -37,7 +38,7 @@ final class QrCredential
         string $jti,
         string $tokenHash,
         string $issuedAt,
-        string $expiresAt,
+        ?string $expiresAt,
         ?string $consumedAt,
         ?string $revokedAt,
         ?string $firstUsedAt = null,

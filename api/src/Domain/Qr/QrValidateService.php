@@ -32,7 +32,8 @@ use App\Support\Qr\QrTokenizer;
  *   2. Load QrCredential by jti from DB.
  *   3. Check revoked_at                → qr_revoked (403)
  *   4. Load Stay (needed for duracion_minutos) and evaluate the two-phase
- *      QR lifetime (Fase 51 / Bug 4):
+ *      QR lifetime (Fase 51 / Bug 4, F205 unlimited arrival):
+ *        - never used + unlimited arrival      → allowed (first use will be claimed)
  *        - never used + past arrival deadline  → qr_expired {window:'arrival'}
  *        - never used + inside arrival window  → allowed (first use will be claimed)
  *        - already used + past usage deadline  → qr_expired {window:'usage'}
@@ -157,8 +158,13 @@ final class QrValidateService
         // step 2 after the credential is loaded.
         //
         // Tolerance of ±30 s for clock skew (design.md §5.2).
+        //
+        // F205: with an unlimited arrival window the token exp is a sentinel
+        // (iat + TOKEN_EXP_FALLBACK_SECONDS) and is NOT authoritative; the DB
+        // credential (`valid_until`) governs the usage window.
         // ----------------------------------------------------------------
-        if (!Config::getBool('QR_EXP_FROM_DB', false)) {
+        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 0) ?? 0;
+        if (!Config::getBool('QR_EXP_FROM_DB', false) && $arrivalMinutes > 0) {
             $nowEpoch = Clock::nowUtc()->getTimestamp();
             if ($payload['exp'] + 30 < $nowEpoch) {
                 throw new ForbiddenException(
@@ -191,7 +197,7 @@ final class QrValidateService
         // Same tolerance of ±30 s and same error code as the token-based
         // check, so the API contract is unchanged.
         // ----------------------------------------------------------------
-        if (Config::getBool('QR_EXP_FROM_DB', false)) {
+        if (Config::getBool('QR_EXP_FROM_DB', false) && $cred->expiresAt !== null) {
             $dbExpTs = strtotime($cred->expiresAt . ' UTC');
             if ($dbExpTs !== false && $dbExpTs + 30 < Clock::nowUtc()->getTimestamp()) {
                 $this->writeAccessEvent(
@@ -244,7 +250,6 @@ final class QrValidateService
         $firstUsedEpoch  = self::epochFromSql($cred->firstUsedAt)
             ?? self::epochFromSql($cred->consumedAt);
         $validUntilEpoch = self::epochFromSql($cred->validUntil);
-        $arrivalMinutes  = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15;
 
         // For legacy rows used without a stored valid_until, evaluate() derives
         // the usage deadline from first_used_at + duracion_minutos.
@@ -268,9 +273,9 @@ final class QrValidateService
                 [
                     'jti' => $jti,
                     'window' => 'arrival',
-                    'arrival_deadline' => self::utcSql(
-                        QrWindows::arrivalDeadline($issuedEpoch, $arrivalMinutes)
-                    ),
+                    'arrival_deadline' => ($ad = QrWindows::arrivalDeadline($issuedEpoch, $arrivalMinutes)) !== null
+                        ? self::utcSql($ad)
+                        : null,
                 ]
             );
         }

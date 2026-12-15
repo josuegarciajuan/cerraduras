@@ -3835,8 +3835,11 @@ F51_CREATE=$(curl -s -w "\n%{http_code}" -X POST "${API_BASE}/dashboard-api/qr-t
 F51_CODE=$(echo "$F51_CREATE" | tail -1)
 if [ "$F51_CODE" = "201" ]; then
     F51_LIVE=$(curl -s -H "X-API-Key: $(get_key ADMIN-CLI)" "${API_BASE}/api/v1/rooms/$SYNTH_ROOM_ID/live" 2>/dev/null)
-    F51_RES=$(echo "$F51_LIVE" | python3 -c "
-import sys,json,datetime
+    # F205: leer la ventana de llegada configurada (0/ausente = ilimitada).
+    F51_ARRIVAL_MIN=$(grep -E '^QR_ARRIVAL_WINDOW_MINUTES=' "$PROJECT_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d ' "' | tr -d '\r' || true)
+    [ -z "$F51_ARRIVAL_MIN" ] && F51_ARRIVAL_MIN=0
+    F51_RES=$(echo "$F51_LIVE" | F51_ARRIVAL_MIN="$F51_ARRIVAL_MIN" python3 -c "
+import sys,json,datetime,os
 d=json.load(sys.stdin); qs=d.get('qr_status') or {}
 need=['first_used_at','valid_until','arrival_deadline','in_use','scannable']
 miss=[k for k in need if k not in qs]
@@ -3844,12 +3847,17 @@ def parse(s):
     if not s: return None
     try: return datetime.datetime.strptime(str(s).replace('T',' ').split('.')[0],'%Y-%m-%d %H:%M:%S')
     except Exception: return None
+arrival_min=int(os.environ.get('F51_ARRIVAL_MIN','0') or 0)
 ad=parse(qs.get('arrival_deadline'))
-ok = not miss and ad is not None and qs.get('in_use') is False and qs.get('first_used_at') is None
-print(('OK ' if ok else 'FAIL ')+('miss=%s arrival=%s in_use=%s first_used=%s'%(miss,qs.get('arrival_deadline'),qs.get('in_use'),qs.get('first_used_at'))))
+if arrival_min <= 0:
+    arrival_ok = qs.get('arrival_deadline') is None
+else:
+    arrival_ok = ad is not None
+ok = not miss and arrival_ok and qs.get('scannable') is True and qs.get('in_use') is False and qs.get('first_used_at') is None
+print(('OK ' if ok else 'FAIL ')+('miss=%s arrival=%s arrival_min=%s scannable=%s in_use=%s first_used=%s'%(miss,qs.get('arrival_deadline'),arrival_min,qs.get('scannable'),qs.get('in_use'),qs.get('first_used_at'))))
 " 2>/dev/null)
     case "$F51_RES" in
-        OK*) pass "F51: qr_status con arrival_deadline, in_use=false y first_used=null" ;;
+        OK*) pass "F51: qr_status con arrival_deadline coherente, in_use=false y first_used=null" ;;
         FAIL*) fail "F51: qr_status ventanas" "${F51_RES#FAIL }" ;;
         *) fail "F51: qr_status parse" "${F51_RES:-vacío}" ;;
     esac
@@ -14382,6 +14390,86 @@ if ! grep -qi 'tuya' "$PROJECT_DIR/src/Domain/RoomOccupations/UnattendedActivity
     pass "F203: sin Tuya y sin pollers"
 else
     fail "F203: se ha introducido Tuya o un poller"
+fi
+
+# =============================================================================
+# BLOCK 126 — F205: QR de huésped con llegada ilimitada
+# Trazabilidad: RF-59.1.1, RF-59.3.1
+# =============================================================================
+block "BLOCK 126 — F205: llegada ilimitada del QR de huésped"
+
+F205_ARRIVAL_MIN=$(grep -E '^QR_ARRIVAL_WINDOW_MINUTES=' "$PROJECT_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d ' "' | tr -d '\r' || true)
+[ -z "$F205_ARRIVAL_MIN" ] && F205_ARRIVAL_MIN=0
+
+if [ "$F205_ARRIVAL_MIN" -le 0 ]; then
+    $MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
+    F205_CREATE=$(curl -s -w "\n%{http_code}" -X POST "${API_BASE}/dashboard-api/qr-test/create" \
+        -H 'Content-Type: application/json' -d "{\"room_id\":$SYNTH_ROOM_ID,\"duracion_minutos\":60}" 2>/dev/null)
+    F205_CODE=$(echo "$F205_CREATE" | tail -1)
+    if [ "$F205_CODE" = "201" ]; then
+        F205_BODY=$(echo "$F205_CREATE" | sed '$d')
+        F205_JTI=$(echo "$F205_BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('jti',''))" 2>/dev/null)
+        F205_QR=$(echo "$F205_BODY" | python3 -c "import sys,json; print(json.load(sys.stdin).get('qr_text',''))" 2>/dev/null)
+        F205_EXPJSON=$(echo "$F205_BODY" | python3 -c "import sys,json; d=json.load(sys.stdin); print('OK' if 'expires_at' in d and d.get('expires_at') is None else 'FAIL')" 2>/dev/null)
+        if [ "$F205_EXPJSON" = "OK" ]; then
+            pass "F205: create devuelve expires_at=null"
+        else
+            fail "F205: create expires_at" "respuesta=$(printf '%s' "$F205_BODY" | head -c 200)"
+        fi
+
+        F205_DBEXP=$($MYSQL -sN -e "SELECT IF(expires_at IS NULL,'NULL','SET') FROM qr_credentials WHERE jti='$F205_JTI' LIMIT 1" 2>/dev/null || true)
+        if [ "$F205_DBEXP" = "NULL" ]; then
+            pass "F205: qr_credentials.expires_at IS NULL en BD"
+        else
+            fail "F205: qr_credentials.expires_at en BD" "got=$F205_DBEXP"
+        fi
+
+        F205_LIVE=$(curl -s -H "X-API-Key: $(get_key ADMIN-CLI)" "${API_BASE}/api/v1/rooms/$SYNTH_ROOM_ID/live" 2>/dev/null)
+        F205_LIVE_RES=$(echo "$F205_LIVE" | python3 -c "
+import sys,json
+d=json.load(sys.stdin); qs=d.get('qr_status') or {}
+ok = 'arrival_deadline' in qs and qs.get('arrival_deadline') is None and qs.get('scannable') is True and qs.get('expired') is False
+print(('OK' if ok else 'FAIL')+' arrival=%s scannable=%s expired=%s'%(qs.get('arrival_deadline'),qs.get('scannable'),qs.get('expired')))
+" 2>/dev/null)
+        case "$F205_LIVE_RES" in
+            OK*) pass "F205: /live expone arrival_deadline=null y scannable=true" ;;
+            *) fail "F205: /live qr_status" "${F205_LIVE_RES:-vacío}" ;;
+        esac
+
+        F205_TOKEN_RES=$(F205_QR="$F205_QR" python3 -c "
+import os,json,base64
+tok=os.environ.get('F205_QR','')
+try:
+    seg=tok.split('.')[0]
+    seg+='='*((4-len(seg)%4)%4)
+    p=json.loads(base64.urlsafe_b64decode(seg))
+    delta=p.get('exp',0)-p.get('iat',0)
+    ok = delta == 315360000
+    print(('OK' if ok else 'FAIL')+' delta=%s'%delta)
+except Exception as e:
+    print('FAIL '+str(e))
+" 2>/dev/null)
+        case "$F205_TOKEN_RES" in
+            OK*) pass "F205: token con exp = iat + 10 años (centinela)" ;;
+            *) fail "F205: token exp centinela" "${F205_TOKEN_RES:-vacío}" ;;
+        esac
+    else
+        fail "F205: crear QR de prueba" "HTTP=$F205_CODE"
+    fi
+    # Cleanup
+    $MYSQL -sN -e "UPDATE stays SET status='CLOSED', closed_at=UTC_TIMESTAMP(3) WHERE room_id=$SYNTH_ROOM_ID AND status IN ('RESERVED','OCCUPIED','EXITED','OVERSTAY')" 2>/dev/null || true
+    $MYSQL -sN -e "UPDATE rooms SET status='FREE', cooldown_until=NULL WHERE id=$SYNTH_ROOM_ID" 2>/dev/null || true
+else
+    skip "F205: QR_ARRIVAL_WINDOW_MINUTES=$F205_ARRIVAL_MIN (ventana finita, no aplica llegada ilimitada)"
+fi
+
+if [ -f "$PROJECT_DIR/migrations/0175_qr_expires_at_nullable.sql" ] \
+   && grep -q 'TOKEN_EXP_FALLBACK_SECONDS' "$PROJECT_DIR/src/Domain/Qr/QrWindows.php" \
+   && grep -q 'expiresAt !== null' "$PROJECT_DIR/src/Domain/Qr/QrValidateService.php"; then
+    pass "F205: migración y guardas de código presentes"
+else
+    fail "F205: falta migración o guardas de código" ""
 fi
 
 # =============================================================================

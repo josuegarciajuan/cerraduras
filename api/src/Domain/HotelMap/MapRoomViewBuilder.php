@@ -299,7 +299,7 @@ final class MapRoomViewBuilder
             }
         }
 
-        $arrivalMinutes = (int) (Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15);
+        $arrivalMinutes = (int) (Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 0) ?? 0);
         $globalGuard = Config::getInt('EXIT_ABSENCE_GUARD_SECONDS', null);
         $exitMaxVerify = (int) (Config::getInt('EXIT_MAX_VERIFY_SECONDS', 15) ?? 15);
 
@@ -732,11 +732,13 @@ final class MapRoomViewBuilder
             $issued = self::sqlEpoch($qr['issued_at'] ?? null);
             $expires = self::sqlEpoch($qr['expires_at'] ?? null);
             $validUntil = self::sqlEpoch($qr['valid_until'] ?? null);
+            // F205: expires_at NULL (unlimited arrival) is ignored and arrival
+            // never expires by age; only a positive arrival window does.
             if ($expires !== null && $expires < $now) {
                 $status = 'EXPIRED';
             } elseif ($validUntil !== null && $validUntil < $now) {
                 $status = 'EXPIRED';
-            } elseif ($issued !== null && ($now - $issued) > $arrivalMinutes * 60) {
+            } elseif ($arrivalMinutes > 0 && $issued !== null && ($now - $issued) > $arrivalMinutes * 60) {
                 $status = 'EXPIRED';
             }
         }
