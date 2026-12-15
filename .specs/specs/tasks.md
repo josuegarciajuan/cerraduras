@@ -3162,9 +3162,12 @@ llegada (global) y uso (duración de la estancia, multi-uso).
 - **Test propio**: `tests/Unit/QrValidateServiceTest.php` (fake con `markFirstUse`).
 
 ### TSK-F51-04: Emisión unificada
-- **Cambio**: `QrIssueService` `exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion) * 60`;
-  `QrTestController::create/doCreate` mismo cálculo; `RoomType::qrUsageWindowMinutes` documentado
-  como deprecado; `api/.env.example` += `QR_ARRIVAL_WINDOW_MINUTES=15`.
+- **Cambio**: `QrIssueService` y `QrTestController::create/doCreate` sellan `exp`:
+  F205 — con `QR_ARRIVAL_WINDOW_MINUTES <= 0` (default 0, llegada ilimitada) usan
+  `iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS` (10 años) y persisten `expires_at = NULL` y la
+  respuesta devuelve `expires_at: null`; con ventana finita mantienen
+  `exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion) * 60`. `RoomType::qrUsageWindowMinutes`
+  documentado como deprecado; `api/.env.example` += `QR_ARRIVAL_WINDOW_MINUTES=0`.
   (`api/bin/make-reservation-qr` emite vía `POST /api/v1/qr`: sin cálculo local que cambiar.)
 - **Test propio**: `tests/Unit/QrIssueServiceTest.php` (`exp - iat == 4500`).
 
@@ -3184,6 +3187,15 @@ llegada (global) y uso (duración de la estancia, multi-uso).
 - **Cambio**: `requirements.md` (RF-59), `design.md` (§16), `contracts.md` (§F51),
   `tasks.md`.
 - **Test propio**: `bash bin/run-tests.sh` 0 failures.
+
+### F205 — QR de huésped con llegada infinita (extensión de F51)
+- `QR_ARRIVAL_WINDOW_MINUTES <= 0` (default 0) = llegada ilimitada; `QrWindows::arrivalDeadline`
+  devuelve `null`, `evaluate()` devuelve `STATE_OK_UNUSED` sin consumir; `QrValidateService` no
+  aplica el chequeo del `exp` centinela ni el de `expires_at` cuando es `NULL`; la ventana de uso
+  sigue siendo `first_used_at + duracion_minutos`.
+- Migración `0175_qr_expires_at_nullable.sql` (`qr_credentials.expires_at NULL`); panel muestra
+  «Sin caducidad»; `qr_status.arrival_deadline = null`; `qr_text` reconstruido con `exp`
+  centinela; tests unitarios F205 + BLOCK 126; specs y `AGENTS.md`.
 
 ## Tabla resumen F51
 
@@ -8627,9 +8639,12 @@ llegada (global) y uso (duración de la estancia, multi-uso).
 - **Test propio**: `tests/Unit/QrValidateServiceTest.php` (fake con `markFirstUse`).
 
 ### TSK-F51-04: Emisión unificada
-- **Cambio**: `QrIssueService` `exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion) * 60`;
-  `QrTestController::create/doCreate` mismo cálculo; `RoomType::qrUsageWindowMinutes` documentado
-  como deprecado; `api/.env.example` += `QR_ARRIVAL_WINDOW_MINUTES=15`.
+- **Cambio**: `QrIssueService` y `QrTestController::create/doCreate` sellan `exp`:
+  F205 — con `QR_ARRIVAL_WINDOW_MINUTES <= 0` (default 0, llegada ilimitada) usan
+  `iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS` (10 años) y persisten `expires_at = NULL` y la
+  respuesta devuelve `expires_at: null`; con ventana finita mantienen
+  `exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion) * 60`. `RoomType::qrUsageWindowMinutes`
+  documentado como deprecado; `api/.env.example` += `QR_ARRIVAL_WINDOW_MINUTES=0`.
   (`api/bin/make-reservation-qr` emite vía `POST /api/v1/qr`: sin cálculo local que cambiar.)
 - **Test propio**: `tests/Unit/QrIssueServiceTest.php` (`exp - iat == 4500`).
 
@@ -8649,6 +8664,15 @@ llegada (global) y uso (duración de la estancia, multi-uso).
 - **Cambio**: `requirements.md` (RF-59), `design.md` (§16), `contracts.md` (§F51),
   `tasks.md`.
 - **Test propio**: `bash bin/run-tests.sh` 0 failures.
+
+### F205 — QR de huésped con llegada infinita (extensión de F51)
+- `QR_ARRIVAL_WINDOW_MINUTES <= 0` (default 0) = llegada ilimitada; `QrWindows::arrivalDeadline`
+  devuelve `null`, `evaluate()` devuelve `STATE_OK_UNUSED` sin consumir; `QrValidateService` no
+  aplica el chequeo del `exp` centinela ni el de `expires_at` cuando es `NULL`; la ventana de uso
+  sigue siendo `first_used_at + duracion_minutos`.
+- Migración `0175_qr_expires_at_nullable.sql` (`qr_credentials.expires_at NULL`); panel muestra
+  «Sin caducidad»; `qr_status.arrival_deadline = null`; `qr_text` reconstruido con `exp`
+  centinela; tests unitarios F205 + BLOCK 126; specs y `AGENTS.md`.
 
 ## Tabla resumen F51
 

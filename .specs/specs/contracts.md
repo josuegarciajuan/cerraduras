@@ -2462,7 +2462,9 @@ ventana agotada:
 403 {"error":{"code":"qr_expired","message":"...","details":{"jti":"<uuid>","window":"usage"}}}
 ```
 
-- `window: "arrival"` → nunca se escaneó y se agotó `QR_ARRIVAL_WINDOW_MINUTES`.
+- `window: "arrival"` → nunca se escaneó y se agotó una ventana de llegada **finita**
+  (`QR_ARRIVAL_WINDOW_MINUTES > 0`). Con llegada ilimitada (`<= 0`, default desde F205) este
+  error no se alcanza.
 - `window: "usage"`   → ya usado y se agotó `first_used_at + stays.duracion_minutos`.
 - El `exp` sellado puede producir `qr_expired` **sin** `window` (comportamiento previo); los
   clientes deben tratar `window` como opcional.
@@ -2484,11 +2486,11 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
     "expired": false,
     "jti": "<uuid>",
     "stay_id": 123,
-    "expires_at": "2026-09-22 10:45:00.000",
+    "expires_at": null,
     "qr_text": "<token HMAC reconstruido de issued_at/expires_at>",
     "first_used_at": null,
     "valid_until": null,
-    "arrival_deadline": "2026-09-22 10:15:00.000",
+    "arrival_deadline": null,
     "in_use": false
   }
 }
@@ -2498,12 +2500,13 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
 |-------|------|-----------|
 | `first_used_at` | `string\|null` | Instante del primer escaneo (UTC `DATETIME(3)`); `null` si no usado. |
 | `valid_until` | `string\|null` | `first_used_at + duracion_minutos`; `null` si no usado. |
-| `arrival_deadline` | `string` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`). |
+| `arrival_deadline` | `string\|null` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`); `null` con llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`). |
 | `in_use` | `bool` | `true` si el QR ya tuvo su primer uso. |
 
 `expired` pasa a calcularse así:
 
-- Sin uso → `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
+- Sin uso → con llegada ilimitada (`<= 0`, default) nunca expira por llegada; con ventana
+  finita, `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
 - Con uso → `now > valid_until` (o `first_used_at + duracion_minutos` si `valid_until` es `null`).
 
 Cuando no hay credencial, los cuatro campos aditivos se devuelven a `null`/`false` junto al resto
@@ -2512,15 +2515,18 @@ del objeto por defecto.
 ## 3. Emisión — sello del token
 
 Sin cambios de esquema de respuesta en `POST /api/v1/qr`: `issued_at` y `expires_at` siguen
-presentes. Semánticamente, `expires_at` ahora es
-`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`. `room_type.qr_usage_window_minutes`
+presentes. F205: con llegada ilimitada `expires_at` es `null` (también en BD,
+`qr_credentials.expires_at = NULL`). Con ventana finita, `expires_at` es
+`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)` con ventana finita; con llegada
+ilimitada (F205, default) `expires_at` es `null` y el token se sella con `exp` centinela
+`iat + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS`). `room_type.qr_usage_window_minutes`
 queda deprecado para el QR de huésped.
 
 ## 4. Configuración
 
 | Variable | Default | Descripción |
 |----------|---------|-------------|
-| `QR_ARRIVAL_WINDOW_MINUTES` | `15` | Ventana de llegada global (minutos); común a todas las habitaciones. |
+| `QR_ARRIVAL_WINDOW_MINUTES` | `0` | Ventana de llegada global (minutos); común a todas las habitaciones. `<= 0` (o ausente) = llegada ilimitada (F205). Un valor positivo restaura la ventana clásica (rollback: `15`). |
 
 ---
 
@@ -6245,7 +6251,9 @@ ventana agotada:
 403 {"error":{"code":"qr_expired","message":"...","details":{"jti":"<uuid>","window":"usage"}}}
 ```
 
-- `window: "arrival"` → nunca se escaneó y se agotó `QR_ARRIVAL_WINDOW_MINUTES`.
+- `window: "arrival"` → nunca se escaneó y se agotó una ventana de llegada **finita**
+  (`QR_ARRIVAL_WINDOW_MINUTES > 0`). Con llegada ilimitada (`<= 0`, default desde F205) este
+  error no se alcanza.
 - `window: "usage"`   → ya usado y se agotó `first_used_at + stays.duracion_minutos`.
 - El `exp` sellado puede producir `qr_expired` **sin** `window` (comportamiento previo); los
   clientes deben tratar `window` como opcional.
@@ -6267,11 +6275,11 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
     "expired": false,
     "jti": "<uuid>",
     "stay_id": 123,
-    "expires_at": "2026-09-22 10:45:00.000",
+    "expires_at": null,
     "qr_text": "<token HMAC reconstruido de issued_at/expires_at>",
     "first_used_at": null,
     "valid_until": null,
-    "arrival_deadline": "2026-09-22 10:15:00.000",
+    "arrival_deadline": null,
     "in_use": false
   }
 }
@@ -6281,12 +6289,13 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
 |-------|------|-----------|
 | `first_used_at` | `string\|null` | Instante del primer escaneo (UTC `DATETIME(3)`); `null` si no usado. |
 | `valid_until` | `string\|null` | `first_used_at + duracion_minutos`; `null` si no usado. |
-| `arrival_deadline` | `string` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`). |
+| `arrival_deadline` | `string\|null` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`); `null` con llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`). |
 | `in_use` | `bool` | `true` si el QR ya tuvo su primer uso. |
 
 `expired` pasa a calcularse así:
 
-- Sin uso → `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
+- Sin uso → con llegada ilimitada (`<= 0`, default) nunca expira por llegada; con ventana
+  finita, `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
 - Con uso → `now > valid_until` (o `first_used_at + duracion_minutos` si `valid_until` es `null`).
 
 Cuando no hay credencial, los cuatro campos aditivos se devuelven a `null`/`false` junto al resto
@@ -6295,15 +6304,18 @@ del objeto por defecto.
 ## 3. Emisión — sello del token
 
 Sin cambios de esquema de respuesta en `POST /api/v1/qr`: `issued_at` y `expires_at` siguen
-presentes. Semánticamente, `expires_at` ahora es
-`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`. `room_type.qr_usage_window_minutes`
+presentes. F205: con llegada ilimitada `expires_at` es `null` (también en BD,
+`qr_credentials.expires_at = NULL`). Con ventana finita, `expires_at` es
+`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)` con ventana finita; con llegada
+ilimitada (F205, default) `expires_at` es `null` y el token se sella con `exp` centinela
+`iat + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS`). `room_type.qr_usage_window_minutes`
 queda deprecado para el QR de huésped.
 
 ## 4. Configuración
 
 | Variable | Default | Descripción |
 |----------|---------|-------------|
-| `QR_ARRIVAL_WINDOW_MINUTES` | `15` | Ventana de llegada global (minutos); común a todas las habitaciones. |
+| `QR_ARRIVAL_WINDOW_MINUTES` | `0` | Ventana de llegada global (minutos); común a todas las habitaciones. `<= 0` (o ausente) = llegada ilimitada (F205). Un valor positivo restaura la ventana clásica (rollback: `15`). |
 
 ---
 
@@ -10179,7 +10191,9 @@ ventana agotada:
 403 {"error":{"code":"qr_expired","message":"...","details":{"jti":"<uuid>","window":"usage"}}}
 ```
 
-- `window: "arrival"` → nunca se escaneó y se agotó `QR_ARRIVAL_WINDOW_MINUTES`.
+- `window: "arrival"` → nunca se escaneó y se agotó una ventana de llegada **finita**
+  (`QR_ARRIVAL_WINDOW_MINUTES > 0`). Con llegada ilimitada (`<= 0`, default desde F205) este
+  error no se alcanza.
 - `window: "usage"`   → ya usado y se agotó `first_used_at + stays.duracion_minutos`.
 - El `exp` sellado puede producir `qr_expired` **sin** `window` (comportamiento previo); los
   clientes deben tratar `window` como opcional.
@@ -10201,11 +10215,11 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
     "expired": false,
     "jti": "<uuid>",
     "stay_id": 123,
-    "expires_at": "2026-09-22 10:45:00.000",
+    "expires_at": null,
     "qr_text": "<token HMAC reconstruido de issued_at/expires_at>",
     "first_used_at": null,
     "valid_until": null,
-    "arrival_deadline": "2026-09-22 10:15:00.000",
+    "arrival_deadline": null,
     "in_use": false
   }
 }
@@ -10215,12 +10229,13 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
 |-------|------|-----------|
 | `first_used_at` | `string\|null` | Instante del primer escaneo (UTC `DATETIME(3)`); `null` si no usado. |
 | `valid_until` | `string\|null` | `first_used_at + duracion_minutos`; `null` si no usado. |
-| `arrival_deadline` | `string` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`). |
+| `arrival_deadline` | `string\|null` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`); `null` con llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`). |
 | `in_use` | `bool` | `true` si el QR ya tuvo su primer uso. |
 
 `expired` pasa a calcularse así:
 
-- Sin uso → `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
+- Sin uso → con llegada ilimitada (`<= 0`, default) nunca expira por llegada; con ventana
+  finita, `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
 - Con uso → `now > valid_until` (o `first_used_at + duracion_minutos` si `valid_until` es `null`).
 
 Cuando no hay credencial, los cuatro campos aditivos se devuelven a `null`/`false` junto al resto
@@ -10229,15 +10244,18 @@ del objeto por defecto.
 ## 3. Emisión — sello del token
 
 Sin cambios de esquema de respuesta en `POST /api/v1/qr`: `issued_at` y `expires_at` siguen
-presentes. Semánticamente, `expires_at` ahora es
-`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`. `room_type.qr_usage_window_minutes`
+presentes. F205: con llegada ilimitada `expires_at` es `null` (también en BD,
+`qr_credentials.expires_at = NULL`). Con ventana finita, `expires_at` es
+`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)` con ventana finita; con llegada
+ilimitada (F205, default) `expires_at` es `null` y el token se sella con `exp` centinela
+`iat + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS`). `room_type.qr_usage_window_minutes`
 queda deprecado para el QR de huésped.
 
 ## 4. Configuración
 
 | Variable | Default | Descripción |
 |----------|---------|-------------|
-| `QR_ARRIVAL_WINDOW_MINUTES` | `15` | Ventana de llegada global (minutos); común a todas las habitaciones. |
+| `QR_ARRIVAL_WINDOW_MINUTES` | `0` | Ventana de llegada global (minutos); común a todas las habitaciones. `<= 0` (o ausente) = llegada ilimitada (F205). Un valor positivo restaura la ventana clásica (rollback: `15`). |
 
 ---
 
@@ -13959,7 +13977,9 @@ ventana agotada:
 403 {"error":{"code":"qr_expired","message":"...","details":{"jti":"<uuid>","window":"usage"}}}
 ```
 
-- `window: "arrival"` → nunca se escaneó y se agotó `QR_ARRIVAL_WINDOW_MINUTES`.
+- `window: "arrival"` → nunca se escaneó y se agotó una ventana de llegada **finita**
+  (`QR_ARRIVAL_WINDOW_MINUTES > 0`). Con llegada ilimitada (`<= 0`, default desde F205) este
+  error no se alcanza.
 - `window: "usage"`   → ya usado y se agotó `first_used_at + stays.duracion_minutos`.
 - El `exp` sellado puede producir `qr_expired` **sin** `window` (comportamiento previo); los
   clientes deben tratar `window` como opcional.
@@ -13981,11 +14001,11 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
     "expired": false,
     "jti": "<uuid>",
     "stay_id": 123,
-    "expires_at": "2026-09-22 10:45:00.000",
+    "expires_at": null,
     "qr_text": "<token HMAC reconstruido de issued_at/expires_at>",
     "first_used_at": null,
     "valid_until": null,
-    "arrival_deadline": "2026-09-22 10:15:00.000",
+    "arrival_deadline": null,
     "in_use": false
   }
 }
@@ -13995,12 +14015,13 @@ uso es válida). No hay cambios en la respuesta 200 de éxito.
 |-------|------|-----------|
 | `first_used_at` | `string\|null` | Instante del primer escaneo (UTC `DATETIME(3)`); `null` si no usado. |
 | `valid_until` | `string\|null` | `first_used_at + duracion_minutos`; `null` si no usado. |
-| `arrival_deadline` | `string` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`). |
+| `arrival_deadline` | `string\|null` | `issued_at + QR_ARRIVAL_WINDOW_MINUTES` (UTC `DATETIME(3)`); `null` con llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`). |
 | `in_use` | `bool` | `true` si el QR ya tuvo su primer uso. |
 
 `expired` pasa a calcularse así:
 
-- Sin uso → `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
+- Sin uso → con llegada ilimitada (`<= 0`, default) nunca expira por llegada; con ventana
+  finita, `now > issued_at + QR_ARRIVAL_WINDOW_MINUTES`.
 - Con uso → `now > valid_until` (o `first_used_at + duracion_minutos` si `valid_until` es `null`).
 
 Cuando no hay credencial, los cuatro campos aditivos se devuelven a `null`/`false` junto al resto
@@ -14009,15 +14030,18 @@ del objeto por defecto.
 ## 3. Emisión — sello del token
 
 Sin cambios de esquema de respuesta en `POST /api/v1/qr`: `issued_at` y `expires_at` siguen
-presentes. Semánticamente, `expires_at` ahora es
-`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`. `room_type.qr_usage_window_minutes`
+presentes. F205: con llegada ilimitada `expires_at` es `null` (también en BD,
+`qr_credentials.expires_at = NULL`). Con ventana finita, `expires_at` es
+`issued_at + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)` con ventana finita; con llegada
+ilimitada (F205, default) `expires_at` es `null` y el token se sella con `exp` centinela
+`iat + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS`). `room_type.qr_usage_window_minutes`
 queda deprecado para el QR de huésped.
 
 ## 4. Configuración
 
 | Variable | Default | Descripción |
 |----------|---------|-------------|
-| `QR_ARRIVAL_WINDOW_MINUTES` | `15` | Ventana de llegada global (minutos); común a todas las habitaciones. |
+| `QR_ARRIVAL_WINDOW_MINUTES` | `0` | Ventana de llegada global (minutos); común a todas las habitaciones. `<= 0` (o ausente) = llegada ilimitada (F205). Un valor positivo restaura la ventana clásica (rollback: `15`). |
 
 ---
 

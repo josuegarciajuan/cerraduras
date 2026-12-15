@@ -312,6 +312,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F192 Purga de estancias de prueba y salas sintéticas** | **`TestStayPurgeTest` (29) + guardia del runner** | **Implementado: `bin/purge-test-stays.php` (dry-run/`--apply`/`--rollback`/`--from-idempotency`, snapshot y criterio único `TestStaySignature`); runner con pack+sala+RPI sintéticos y limpieza al salir; bloques 8, 9, 17, 19, 20, 21, 22, F41, F42 y F51 sin salas reales; `sim-scenario.php` y `dev-create-stay.php` ya no eligen salas reales; E2E F54 borra su estancia; `_assert_no_real_room_stays` falla si reaparecen; purgadas 8.503 estancias de prueba en total (11 con referencias VB6 quedan para revisión); sin migración, sin Tuya y sin pollers** |
 | **F194 Ningún script de prueba crea estancias en salas reales ni demo** | **`TestRoomPolicyTest` (37) + `TestStayPurgeTest` (57) + guardia global del runner** | **Implementado: `TestRoomPolicy` (`TST-*` única permitida, motivo `not_synthetic_room`); `sim-scenario.php` sin auto-selección ni `--allow-real` (SKIP sin `--room-id`, exit 2 en sala no `TST-*`); `dev-create-stay.php` igual; F126/F188 con salas `TST-*`; guardia del runner por lista `code:id` de todas las salas no `TST-*` + aviso de claves; limpieza de claves de idempotencia en el `trap`; fixture demo sin estancias; `--demo-and-test-rooms` y prefijos completos en el purgador; sin migración, sin Tuya y sin pollers** |
 | **F203 Actividad física sin estancia** | **`UnattendedActivityClassifierTest` + BLOCK 125** | **Implementado: aperturas `PROXIMITY=OPEN` sin estancia vigente visibles en el cajón de la sala, el listado de habitaciones, el registro de eventos (filtro `without_stay`), el plano 3D y el endpoint `/api/v1/analytics/unattended-activity`; solo lectura, sin migración, sin Tuya y sin pollers** |
+| **F205 QR de huésped con llegada infinita** | **`QrArrivalWindowTest`/`QrIssueServiceTest`/`QrValidateServiceTest` + BLOCK 126** | **Implementado: `QR_ARRIVAL_WINDOW_MINUTES <= 0` (default 0) = llegada ilimitada; `expires_at` NULL en BD y `null` en la emisión; token con `exp` centinela de 10 años; `arrival_deadline` null; ventana de uso intacta (`valid_until`); migración 0175; rollback con `QR_ARRIVAL_WINDOW_MINUTES=15`; sin Tuya y sin pollers** |
 | **F202 Ocupación veraz: salida sin auto-cancelación y puerta abierta** | **`F202OccupationTruthTest` (27) + `StandardOccupancyPolicyTest`/`StandardOccupancyV2Test`/`StandardOccupancyEngineTest`/`OccupationBackfillPlannerTest`** | **Implementado: la actividad de la trama ABSENT ya no cancela la salida; solo cancela la actividad DENTRO de la calma; puerta abierta + ausencia sostenida (30 min, radar sano, sin estancia ni acceso pendiente) cierra la ocupación (`door_open_long_absence`); una república cacheada de OPEN no reinicia el reloj de 3 h; `recordOccupancyConfirmed` deja de crear una «entrada» por cada vuelta de INCERTIDUMBRE; `bin/occupation-trim.php` recorta con hueco exacto (`open_at`) y retira republicaciones cacheadas; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
 
@@ -3727,6 +3728,27 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Sin migración, sin Tuya y sin pollers.** Verificación:
   `php tests/Unit/UnattendedActivityClassifierTest.php` (25) y BLOCK 125.
 
+
+### F205 — QR de huésped con llegada infinita
+
+- **Motivo**: un QR recién emitido caducaba a los 15 minutos si el huésped no había
+  escaneado aún (`QR_ARRIVAL_WINDOW_MINUTES=15`), obligando a reimprimir el ticket.
+- **Cambio**: la ventana de llegada pasa a ser **ilimitada por defecto**
+  (`QR_ARRIVAL_WINDOW_MINUTES=0` o ausente). Un QR sin usar se puede consumir en
+  cualquier momento; una vez usado, la ventana de uso sigue siendo
+  `first_used_at + duracion_minutos` (`qr_credentials.valid_until`). Con llegada
+  ilimitada se persiste `qr_credentials.expires_at = NULL` (migración `0175`),
+  la respuesta de emisión devuelve `expires_at: null`, el token se sella con un
+  `exp` centinela (`iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS`, 10 años) y el
+  validador no aplica el chequeo de `exp` del token ni el de `expires_at` NULL;
+  `qr_status.arrival_deadline` es `null` y el `qr_text` reconstruido usa el mismo
+  centinela. El panel muestra «Sin caducidad» cuando no hay fecha. Una reserva
+  cuyo QR nunca se usa no se libera automáticamente (decisión del operador).
+- **Rollback**: poner `QR_ARRIVAL_WINDOW_MINUTES=15` en `api/.env` restaura la
+  ventana finita clásica sin tocar código. Verificación:
+  `php tests/Unit/QrArrivalWindowTest.php`, `QrIssueServiceTest.php`,
+  `QrValidateServiceTest.php`, `QrTestControllerTest.php`, `QrTokenizerTest.php`
+  y BLOCK 126 del runner. Sin Tuya y sin pollers nuevos.
 
 ### F204 — Vigilancia y recuperación del Zigbee del hotel
 

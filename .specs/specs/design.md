@@ -3591,7 +3591,11 @@ conviven (comando = intención; estado = realidad).
 
 # Fase 51: Ciclo de vida del QR de huésped (Bug 4)
 
-## 16.1 Modelo de datos (migración 0114)
+## 16.1 Modelo de datos (migraciones 0114 y 0175)
+
+F205: `0175_qr_expires_at_nullable.sql` permite `qr_credentials.expires_at = NULL` para la
+llegada ilimitada (default `QR_ARRIVAL_WINDOW_MINUTES=0`); la caducidad de uso sigue en
+`valid_until`.
 
 `qr_credentials` añade dos columnas idempotentes (`ADD COLUMN IF NOT EXISTS`):
 
@@ -3621,7 +3625,8 @@ QrWindows::evaluate($issuedAt, $firstUsedAt, $validUntil, $duracionMin, $arrival
 // → STATE_OK_UNUSED | STATE_EXPIRED_ARRIVAL | STATE_OK_IN_USE | STATE_EXPIRED_USAGE
 ```
 
-- Sin uso (`firstUsedAt === null`): expira si `now > issuedAt + arrivalMin*60`.
+- Sin uso (`firstUsedAt === null`): con `arrivalMin <= 0` (F205, default 0) llegada ilimitada
+  → siempre `STATE_OK_UNUSED`; con `arrivalMin > 0` expira si `now > issuedAt + arrivalMin*60`.
 - Con uso: deadline = `validUntil ?? firstUsedAt + duracionMin*60`; expira si `now > deadline`.
 - Comparación estricta `>`: justo en el deadline aún es válido (caso límite cubierto en tests).
 
@@ -3633,7 +3638,10 @@ El panel reutiliza el mismo helper (`RoomLiveController::fetchQrStatus`,
 El token HMAC **no** se puede re-firmar, así que `exp` cubre ambas ventanas:
 
 ```
+# ventana finita (QR_ARRIVAL_WINDOW_MINUTES > 0)
 exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos) * 60
+# llegada ilimitada (F205, QR_ARRIVAL_WINDOW_MINUTES <= 0, default 0)
+exp = iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS   # 315360000 s (10 años, centinela)
 ```
 
 Unificado en `QrIssueService`, `QrTestController::create/doCreate` (y, por delegación,
@@ -3647,7 +3655,8 @@ reutiliza la instancia en el paso 8). Nota: un stay ausente/desajustado ahora de
 `not_found` antes de los checks de room/device/cooldown (antes iba al final). El antiguo paso
 "consumed / S11" se sustituye por:
 
-1. No usado + fuera de llegada → 403 `qr_expired` `{window:'arrival'}`.
+1. No usado + ventana de llegada finita agotada → 403 `qr_expired` `{window:'arrival'}`.
+   Con llegada ilimitada (`<= 0`, default) este paso nunca expira por llegada (F205).
 2. No usado + dentro → se permite; el primer uso se reclama **al final** del flujo, tras pasar
    todos los checks (device, cooldown, estado del stay), para no quemar el QR en un intento
    rechazado.
@@ -3660,14 +3669,18 @@ El reclamo atómico es `QrCredentialRepository::markFirstUse($jti, $validUntilUt
 WHERE jti=:j AND consumed_at IS NULL AND revoked_at IS NULL`). Solo el ganador transiciona
 `RESERVED → OCCUPIED`.
 
-El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene; con el nuevo sello no bloquea
-dentro de ninguna de las dos ventanas. El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at`.
+El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene solo con ventana de llegada
+finita (`QR_ARRIVAL_WINDOW_MINUTES > 0`); con llegada ilimitada el `exp` es centinela y no se
+comprueba (F205). El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at` solo si no es `NULL`.
 
 ## 16.5 Panel
 
 `qr_status` (en `/live` y en el SSE) recalcula `expired` con `QrWindows` y expone de forma aditiva
 `first_used_at`, `valid_until`, `arrival_deadline` e `in_use`. `consumed` y `scannable` conservan su
-semántica previa. El `qr_text` reconstruido sigue usando `issued_at`/`expires_at`.
+semántica previa. F205: con llegada ilimitada `arrival_deadline` es `null`, `expires_at` es `null`
+y el `qr_text` reconstruido usa `iat + TOKEN_EXP_FALLBACK_SECONDS` cuando `expires_at` es `NULL`
+(o `expires_at` si existe). Migración `0175_qr_expires_at_nullable.sql` hace nullable
+`qr_credentials.expires_at`.
 
 ## 16.6 Pruebas
 
@@ -9703,7 +9716,11 @@ conviven (comando = intención; estado = realidad).
 
 # Fase 51: Ciclo de vida del QR de huésped (Bug 4)
 
-## 16.1 Modelo de datos (migración 0114)
+## 16.1 Modelo de datos (migraciones 0114 y 0175)
+
+F205: `0175_qr_expires_at_nullable.sql` permite `qr_credentials.expires_at = NULL` para la
+llegada ilimitada (default `QR_ARRIVAL_WINDOW_MINUTES=0`); la caducidad de uso sigue en
+`valid_until`.
 
 `qr_credentials` añade dos columnas idempotentes (`ADD COLUMN IF NOT EXISTS`):
 
@@ -9733,7 +9750,8 @@ QrWindows::evaluate($issuedAt, $firstUsedAt, $validUntil, $duracionMin, $arrival
 // → STATE_OK_UNUSED | STATE_EXPIRED_ARRIVAL | STATE_OK_IN_USE | STATE_EXPIRED_USAGE
 ```
 
-- Sin uso (`firstUsedAt === null`): expira si `now > issuedAt + arrivalMin*60`.
+- Sin uso (`firstUsedAt === null`): con `arrivalMin <= 0` (F205, default 0) llegada ilimitada
+  → siempre `STATE_OK_UNUSED`; con `arrivalMin > 0` expira si `now > issuedAt + arrivalMin*60`.
 - Con uso: deadline = `validUntil ?? firstUsedAt + duracionMin*60`; expira si `now > deadline`.
 - Comparación estricta `>`: justo en el deadline aún es válido (caso límite cubierto en tests).
 
@@ -9745,7 +9763,10 @@ El panel reutiliza el mismo helper (`RoomLiveController::fetchQrStatus`,
 El token HMAC **no** se puede re-firmar, así que `exp` cubre ambas ventanas:
 
 ```
+# ventana finita (QR_ARRIVAL_WINDOW_MINUTES > 0)
 exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos) * 60
+# llegada ilimitada (F205, QR_ARRIVAL_WINDOW_MINUTES <= 0, default 0)
+exp = iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS   # 315360000 s (10 años, centinela)
 ```
 
 Unificado en `QrIssueService`, `QrTestController::create/doCreate` (y, por delegación,
@@ -9759,7 +9780,8 @@ reutiliza la instancia en el paso 8). Nota: un stay ausente/desajustado ahora de
 `not_found` antes de los checks de room/device/cooldown (antes iba al final). El antiguo paso
 "consumed / S11" se sustituye por:
 
-1. No usado + fuera de llegada → 403 `qr_expired` `{window:'arrival'}`.
+1. No usado + ventana de llegada finita agotada → 403 `qr_expired` `{window:'arrival'}`.
+   Con llegada ilimitada (`<= 0`, default) este paso nunca expira por llegada (F205).
 2. No usado + dentro → se permite; el primer uso se reclama **al final** del flujo, tras pasar
    todos los checks (device, cooldown, estado del stay), para no quemar el QR en un intento
    rechazado.
@@ -9772,14 +9794,18 @@ El reclamo atómico es `QrCredentialRepository::markFirstUse($jti, $validUntilUt
 WHERE jti=:j AND consumed_at IS NULL AND revoked_at IS NULL`). Solo el ganador transiciona
 `RESERVED → OCCUPIED`.
 
-El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene; con el nuevo sello no bloquea
-dentro de ninguna de las dos ventanas. El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at`.
+El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene solo con ventana de llegada
+finita (`QR_ARRIVAL_WINDOW_MINUTES > 0`); con llegada ilimitada el `exp` es centinela y no se
+comprueba (F205). El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at` solo si no es `NULL`.
 
 ## 16.5 Panel
 
 `qr_status` (en `/live` y en el SSE) recalcula `expired` con `QrWindows` y expone de forma aditiva
 `first_used_at`, `valid_until`, `arrival_deadline` e `in_use`. `consumed` y `scannable` conservan su
-semántica previa. El `qr_text` reconstruido sigue usando `issued_at`/`expires_at`.
+semántica previa. F205: con llegada ilimitada `arrival_deadline` es `null`, `expires_at` es `null`
+y el `qr_text` reconstruido usa `iat + TOKEN_EXP_FALLBACK_SECONDS` cuando `expires_at` es `NULL`
+(o `expires_at` si existe). Migración `0175_qr_expires_at_nullable.sql` hace nullable
+`qr_credentials.expires_at`.
 
 ## 16.6 Pruebas
 
@@ -16017,7 +16043,11 @@ conviven (comando = intención; estado = realidad).
 
 # Fase 51: Ciclo de vida del QR de huésped (Bug 4)
 
-## 16.1 Modelo de datos (migración 0114)
+## 16.1 Modelo de datos (migraciones 0114 y 0175)
+
+F205: `0175_qr_expires_at_nullable.sql` permite `qr_credentials.expires_at = NULL` para la
+llegada ilimitada (default `QR_ARRIVAL_WINDOW_MINUTES=0`); la caducidad de uso sigue en
+`valid_until`.
 
 `qr_credentials` añade dos columnas idempotentes (`ADD COLUMN IF NOT EXISTS`):
 
@@ -16047,7 +16077,8 @@ QrWindows::evaluate($issuedAt, $firstUsedAt, $validUntil, $duracionMin, $arrival
 // → STATE_OK_UNUSED | STATE_EXPIRED_ARRIVAL | STATE_OK_IN_USE | STATE_EXPIRED_USAGE
 ```
 
-- Sin uso (`firstUsedAt === null`): expira si `now > issuedAt + arrivalMin*60`.
+- Sin uso (`firstUsedAt === null`): con `arrivalMin <= 0` (F205, default 0) llegada ilimitada
+  → siempre `STATE_OK_UNUSED`; con `arrivalMin > 0` expira si `now > issuedAt + arrivalMin*60`.
 - Con uso: deadline = `validUntil ?? firstUsedAt + duracionMin*60`; expira si `now > deadline`.
 - Comparación estricta `>`: justo en el deadline aún es válido (caso límite cubierto en tests).
 
@@ -16059,7 +16090,10 @@ El panel reutiliza el mismo helper (`RoomLiveController::fetchQrStatus`,
 El token HMAC **no** se puede re-firmar, así que `exp` cubre ambas ventanas:
 
 ```
+# ventana finita (QR_ARRIVAL_WINDOW_MINUTES > 0)
 exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos) * 60
+# llegada ilimitada (F205, QR_ARRIVAL_WINDOW_MINUTES <= 0, default 0)
+exp = iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS   # 315360000 s (10 años, centinela)
 ```
 
 Unificado en `QrIssueService`, `QrTestController::create/doCreate` (y, por delegación,
@@ -16073,7 +16107,8 @@ reutiliza la instancia en el paso 8). Nota: un stay ausente/desajustado ahora de
 `not_found` antes de los checks de room/device/cooldown (antes iba al final). El antiguo paso
 "consumed / S11" se sustituye por:
 
-1. No usado + fuera de llegada → 403 `qr_expired` `{window:'arrival'}`.
+1. No usado + ventana de llegada finita agotada → 403 `qr_expired` `{window:'arrival'}`.
+   Con llegada ilimitada (`<= 0`, default) este paso nunca expira por llegada (F205).
 2. No usado + dentro → se permite; el primer uso se reclama **al final** del flujo, tras pasar
    todos los checks (device, cooldown, estado del stay), para no quemar el QR en un intento
    rechazado.
@@ -16086,14 +16121,18 @@ El reclamo atómico es `QrCredentialRepository::markFirstUse($jti, $validUntilUt
 WHERE jti=:j AND consumed_at IS NULL AND revoked_at IS NULL`). Solo el ganador transiciona
 `RESERVED → OCCUPIED`.
 
-El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene; con el nuevo sello no bloquea
-dentro de ninguna de las dos ventanas. El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at`.
+El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene solo con ventana de llegada
+finita (`QR_ARRIVAL_WINDOW_MINUTES > 0`); con llegada ilimitada el `exp` es centinela y no se
+comprueba (F205). El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at` solo si no es `NULL`.
 
 ## 16.5 Panel
 
 `qr_status` (en `/live` y en el SSE) recalcula `expired` con `QrWindows` y expone de forma aditiva
 `first_used_at`, `valid_until`, `arrival_deadline` e `in_use`. `consumed` y `scannable` conservan su
-semántica previa. El `qr_text` reconstruido sigue usando `issued_at`/`expires_at`.
+semántica previa. F205: con llegada ilimitada `arrival_deadline` es `null`, `expires_at` es `null`
+y el `qr_text` reconstruido usa `iat + TOKEN_EXP_FALLBACK_SECONDS` cuando `expires_at` es `NULL`
+(o `expires_at` si existe). Migración `0175_qr_expires_at_nullable.sql` hace nullable
+`qr_credentials.expires_at`.
 
 ## 16.6 Pruebas
 
@@ -22129,7 +22168,11 @@ conviven (comando = intención; estado = realidad).
 
 # Fase 51: Ciclo de vida del QR de huésped (Bug 4)
 
-## 16.1 Modelo de datos (migración 0114)
+## 16.1 Modelo de datos (migraciones 0114 y 0175)
+
+F205: `0175_qr_expires_at_nullable.sql` permite `qr_credentials.expires_at = NULL` para la
+llegada ilimitada (default `QR_ARRIVAL_WINDOW_MINUTES=0`); la caducidad de uso sigue en
+`valid_until`.
 
 `qr_credentials` añade dos columnas idempotentes (`ADD COLUMN IF NOT EXISTS`):
 
@@ -22159,7 +22202,8 @@ QrWindows::evaluate($issuedAt, $firstUsedAt, $validUntil, $duracionMin, $arrival
 // → STATE_OK_UNUSED | STATE_EXPIRED_ARRIVAL | STATE_OK_IN_USE | STATE_EXPIRED_USAGE
 ```
 
-- Sin uso (`firstUsedAt === null`): expira si `now > issuedAt + arrivalMin*60`.
+- Sin uso (`firstUsedAt === null`): con `arrivalMin <= 0` (F205, default 0) llegada ilimitada
+  → siempre `STATE_OK_UNUSED`; con `arrivalMin > 0` expira si `now > issuedAt + arrivalMin*60`.
 - Con uso: deadline = `validUntil ?? firstUsedAt + duracionMin*60`; expira si `now > deadline`.
 - Comparación estricta `>`: justo en el deadline aún es válido (caso límite cubierto en tests).
 
@@ -22171,7 +22215,10 @@ El panel reutiliza el mismo helper (`RoomLiveController::fetchQrStatus`,
 El token HMAC **no** se puede re-firmar, así que `exp` cubre ambas ventanas:
 
 ```
+# ventana finita (QR_ARRIVAL_WINDOW_MINUTES > 0)
 exp = iat + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos) * 60
+# llegada ilimitada (F205, QR_ARRIVAL_WINDOW_MINUTES <= 0, default 0)
+exp = iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS   # 315360000 s (10 años, centinela)
 ```
 
 Unificado en `QrIssueService`, `QrTestController::create/doCreate` (y, por delegación,
@@ -22185,7 +22232,8 @@ reutiliza la instancia en el paso 8). Nota: un stay ausente/desajustado ahora de
 `not_found` antes de los checks de room/device/cooldown (antes iba al final). El antiguo paso
 "consumed / S11" se sustituye por:
 
-1. No usado + fuera de llegada → 403 `qr_expired` `{window:'arrival'}`.
+1. No usado + ventana de llegada finita agotada → 403 `qr_expired` `{window:'arrival'}`.
+   Con llegada ilimitada (`<= 0`, default) este paso nunca expira por llegada (F205).
 2. No usado + dentro → se permite; el primer uso se reclama **al final** del flujo, tras pasar
    todos los checks (device, cooldown, estado del stay), para no quemar el QR en un intento
    rechazado.
@@ -22198,14 +22246,18 @@ El reclamo atómico es `QrCredentialRepository::markFirstUse($jti, $validUntilUt
 WHERE jti=:j AND consumed_at IS NULL AND revoked_at IS NULL`). Solo el ganador transiciona
 `RESERVED → OCCUPIED`.
 
-El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene; con el nuevo sello no bloquea
-dentro de ninguna de las dos ventanas. El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at`.
+El chequeo del `exp` sellado (`QR_EXP_FROM_DB=false`) se mantiene solo con ventana de llegada
+finita (`QR_ARRIVAL_WINDOW_MINUTES > 0`); con llegada ilimitada el `exp` es centinela y no se
+comprueba (F205). El modo `QR_EXP_FROM_DB=true` sigue usando `expires_at` solo si no es `NULL`.
 
 ## 16.5 Panel
 
 `qr_status` (en `/live` y en el SSE) recalcula `expired` con `QrWindows` y expone de forma aditiva
 `first_used_at`, `valid_until`, `arrival_deadline` e `in_use`. `consumed` y `scannable` conservan su
-semántica previa. El `qr_text` reconstruido sigue usando `issued_at`/`expires_at`.
+semántica previa. F205: con llegada ilimitada `arrival_deadline` es `null`, `expires_at` es `null`
+y el `qr_text` reconstruido usa `iat + TOKEN_EXP_FALLBACK_SECONDS` cuando `expires_at` es `NULL`
+(o `expires_at` si existe). Migración `0175_qr_expires_at_nullable.sql` hace nullable
+`qr_credentials.expires_at`.
 
 ## 16.6 Pruebas
 
