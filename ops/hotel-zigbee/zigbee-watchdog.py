@@ -29,15 +29,34 @@ import time
 DEFAULT_CONFIG = {
     "grace_seconds": 60,
     "min_action_interval_seconds": 30,
-    "loop_window_seconds": 600,
-    "loop_restart_threshold": 3,
+    # F204.1: espera de estabilización real después de cada acción.
+    "restart_container_stabilization_seconds": 90,
+    "reboot_mg24_stabilization_seconds": 120,
+    "reboot_all_stabilization_seconds": 240,
+    # F204.1: detección de bucle más sensible (2 reinicios en 120 s).
+    "loop_window_seconds": 120,
+    "loop_restart_threshold": 2,
     "loop_pause_seconds": 60,
     "restart_container_max_per_hour": 2,
     "reboot_mg24_max_per_hour": 2,
     "reboot_all_min_interval_seconds": 1800,
-    "long_cooldown_seconds": 3600,
+    # F204.1: tras needs_physical solo 5 min de espera antes de reintentar.
+    "long_cooldown_seconds": 300,
+    # F204.2: bridge desconocido no escala al Dongle (solo diagnóstico).
+    "unknown_grace_seconds": 300,
+    # F204.3: online sostenido para declarar recuperación.
+    "online_stable_seconds": 120,
+    # F204.3: los intentos caducan por tiempo, no se borran al recuperar.
+    "attempts_retention_seconds": 3600,
     "attempts_keep": 50,
 }
+
+EXEC_ACTIONS = (
+    "restart_container",
+    "stop_start_container",
+    "reboot_mg24",
+    "reboot_all",
+)
 
 DEFAULT_STATE_FILE = "/var/lib/cerraduras-zigbee-watchdog/state.json"
 DEFAULT_ENV_FILE = "/opt/cerraduras-zigbee/.env"
@@ -92,6 +111,12 @@ def new_state():
         "physical_until": None,
         "restart_samples": [],
         "last_recovery_at": None,
+        # F204.2 / F204.3
+        "broker_running": None,
+        "unknown_reason": None,
+        "unknown_since": None,
+        "unknown_restart_used": False,
+        "healthy_since": None,
     }
 
 
@@ -131,6 +156,9 @@ def _get_observation_fields(observation):
     bridge = obs.get("bridge_state")
     if bridge not in ("online", "offline", "unknown"):
         bridge = "unknown"
+    unknown_reason = obs.get("bridge_unknown_reason")
+    if unknown_reason is None:
+        unknown_reason = obs.get("unknown_reason")
     return {
         "running": obs.get("container_running", cont.get("running")),
         "status": obs.get("container_status", cont.get("status")),
@@ -139,8 +167,51 @@ def _get_observation_fields(observation):
         "health": obs.get("health", cont.get("health")),
         "bridge_state": bridge,
         "adapter_tcp_ok": obs.get("adapter_tcp_ok"),
+        "broker_running": obs.get("broker_running"),
+        "unknown_reason": unknown_reason,
         "error": obs.get("error"),
     }
+
+
+def _stabilization_seconds(action_type, cfg):
+    """Espera real de estabilización según la última acción (F204.1)."""
+    table = {
+        "restart_container": cfg["restart_container_stabilization_seconds"],
+        "stop_start_container": cfg["restart_container_stabilization_seconds"],
+        "reboot_mg24": cfg["reboot_mg24_stabilization_seconds"],
+        "reboot_all": cfg["reboot_all_stabilization_seconds"],
+    }
+    wait = table.get(action_type, cfg["min_action_interval_seconds"])
+    return max(wait, cfg.get("min_action_interval_seconds", 0))
+
+
+def _stabilization_remaining(state, now, cfg):
+    """Segundos que faltan para poder lanzar la siguiente acción."""
+    latest = None
+    latest_action = None
+    for attempt in state.get("attempts") or []:
+        action = attempt.get("action")
+        if action not in EXEC_ACTIONS:
+            continue
+        at = parse_iso(attempt.get("at"))
+        if at is not None and (latest is None or at > latest):
+            latest = at
+            latest_action = action
+    if latest is None:
+        return 0.0
+    wait = _stabilization_seconds(latest_action, cfg)
+    return max(0.0, latest + wait - now)
+
+
+def _prune_attempts(state, now, cfg):
+    """F204.3: los intentos caducan por ventana y no se borran al recuperar."""
+    retain = cfg.get("attempts_retention_seconds", 3600)
+    kept = []
+    for attempt in state.get("attempts") or []:
+        at = parse_iso(attempt.get("at"))
+        if at is None or now - at <= retain:
+            kept.append(attempt)
+    state["attempts"] = kept[-cfg["attempts_keep"]:]
 
 
 def _detect_loop(state, now, cfg):
@@ -172,6 +243,12 @@ def decide(state, observation, now, config=None):
       - action: None o {type, reason, ...} a ejecutar por el llamador
       - new_state: estado persistible actualizado
       - reason: motivo del tick
+
+    F204.1: cada acción tiene su propia espera de estabilización y el
+    cooldown largo es corto para reintentar reboot_all.
+    F204.2: bridge `unknown` no escala al Dongle; solo restart de diagnóstico.
+    F204.3: los intentos caducan por tiempo y la recuperación exige online
+    sostenido.
     """
     cfg = merge_config(config)
     st = json.loads(json.dumps(state)) if state else new_state()
@@ -179,9 +256,13 @@ def decide(state, observation, now, config=None):
         st.setdefault(key, value)
     obs = _get_observation_fields(observation)
 
+    _prune_attempts(st, now, cfg)
+
     st["updated_at"] = iso(now)
     st["bridge_state"] = obs["bridge_state"]
     st["adapter_tcp_ok"] = obs["adapter_tcp_ok"]
+    st["broker_running"] = obs["broker_running"]
+    st["unknown_reason"] = obs["unknown_reason"]
     st["container"] = {
         "running": obs["running"],
         "status": obs["status"],
@@ -206,67 +287,52 @@ def decide(state, observation, now, config=None):
 
     healthy = (obs["bridge_state"] == "online" and obs["running"] is True)
     if healthy:
-        prev = st.get("state")
-        recovered = prev not in ("ok", None) or bool(st.get("attempts"))
-        if recovered:
-            st["last_recovery_at"] = iso(now)
-            st["last_action"] = "recovered"
+        st["unknown_since"] = None
+        was_ok = st.get("state") == "ok" and st.get("unhealthy_since") is None
+        if was_ok:
+            st["healthy_since"] = st.get("healthy_since") or now
+            st["state"] = "ok"
+            return {
+                "state": "ok",
+                "action": None,
+                "new_state": st,
+                "reason": "healthy",
+            }
+        # F204.3: online sostenido antes de declarar recuperación.
+        if st.get("healthy_since") is None:
+            st["healthy_since"] = now
+        if now - st["healthy_since"] < cfg["online_stable_seconds"]:
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "stabilizing",
+            }
+        st["last_recovery_at"] = iso(now)
+        st["last_action"] = "recovered"
         st["state"] = "ok"
         st["unhealthy_since"] = None
         st["stage"] = 0
         st["last_action_at"] = None
         st["physical_until"] = None
         st["restart_samples"] = []
-        st["attempts"] = []
+        st["healthy_since"] = None
+        st["unknown_since"] = None
+        st["unknown_restart_used"] = False
         st["last_error"] = None
         return {
             "state": "ok",
             "action": None,
             "new_state": st,
-            "reason": "recovered" if recovered else "healthy",
+            "reason": "recovered",
         }
 
     # No sano
+    st["healthy_since"] = None
     if st.get("unhealthy_since") is None:
         st["unhealthy_since"] = now
 
-    # Fin del cooldown largo: reintentar escalera desde el principio
-    if st.get("physical_until") is not None and now >= st["physical_until"]:
-        st["physical_until"] = None
-        st["stage"] = 0
-        st["unhealthy_since"] = st.get("unhealthy_since") or now
-        st["last_action_at"] = None
-
-    if st.get("physical_until") is not None and now < st["physical_until"]:
-        st["state"] = "needs_physical"
-        return {
-            "state": "needs_physical",
-            "action": None,
-            "new_state": st,
-            "reason": "long_cooldown",
-        }
-
-    elapsed = now - st["unhealthy_since"]
-    if elapsed < cfg["grace_seconds"]:
-        st["state"] = "recovering"
-        return {
-            "state": "recovering",
-            "action": None,
-            "new_state": st,
-            "reason": "grace",
-        }
-
-    if st.get("last_action_at") is not None and \
-            now - st["last_action_at"] < cfg["min_action_interval_seconds"]:
-        st["state"] = "recovering"
-        return {
-            "state": "recovering",
-            "action": None,
-            "new_state": st,
-            "reason": "cooldown",
-        }
-
-    loop = _detect_loop(st, now, cfg)
     reason = "bridge_%s" % obs["bridge_state"]
     if obs["running"] is not True:
         reason = "container_not_running"
@@ -282,6 +348,116 @@ def decide(state, observation, now, config=None):
             action.update(extra)
         return action
 
+    # Fin del cooldown largo: se reintenta reboot_all si la cuota lo permite.
+    if st.get("physical_until") is not None:
+        if now < st["physical_until"]:
+            st["state"] = "needs_physical"
+            return {
+                "state": "needs_physical",
+                "action": None,
+                "new_state": st,
+                "reason": "long_cooldown",
+            }
+        last_all = _last_attempt_at(st, ("reboot_all",))
+        interval = cfg["reboot_all_min_interval_seconds"]
+        if last_all is not None and now - last_all < interval:
+            st["physical_until"] = last_all + interval
+            st["state"] = "needs_physical"
+            return {
+                "state": "needs_physical",
+                "action": None,
+                "new_state": st,
+                "reason": "quota_reboot_all",
+            }
+        st["physical_until"] = None
+        st["stage"] = 2
+        st["last_action_at"] = None
+
+    # F204.2: bridge desconocido no escala al Dongle (solo diagnóstico).
+    if obs["bridge_state"] == "unknown" and obs["running"] is True:
+        if st.get("unknown_since") is None:
+            st["unknown_since"] = now
+        elapsed = now - st["unhealthy_since"]
+        if elapsed < cfg["grace_seconds"]:
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "grace",
+            }
+        if now - st["unknown_since"] < cfg["unknown_grace_seconds"]:
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "unknown_hold",
+            }
+        if st.get("unknown_restart_used"):
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "unknown_diagnostic",
+            }
+        if obs["broker_running"] is False:
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "unknown_broker_down",
+            }
+        if obs["adapter_tcp_ok"] is not True:
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "unknown_adapter_unreachable",
+            }
+        if _stabilization_remaining(st, now, cfg) > 0:
+            st["state"] = "recovering"
+            return {
+                "state": "recovering",
+                "action": None,
+                "new_state": st,
+                "reason": "cooldown",
+            }
+        st["unknown_restart_used"] = True
+        st["state"] = "recovering"
+        action = emit("restart_container")
+        return {
+            "state": "recovering",
+            "action": action,
+            "new_state": st,
+            "reason": "unknown_restart",
+        }
+
+    st["unknown_since"] = None
+
+    elapsed = now - st["unhealthy_since"]
+    if elapsed < cfg["grace_seconds"]:
+        st["state"] = "recovering"
+        return {
+            "state": "recovering",
+            "action": None,
+            "new_state": st,
+            "reason": "grace",
+        }
+
+    if _stabilization_remaining(st, now, cfg) > 0:
+        st["state"] = "recovering"
+        return {
+            "state": "recovering",
+            "action": None,
+            "new_state": st,
+            "reason": "cooldown",
+        }
+
+    loop = _detect_loop(st, now, cfg)
     stage = int(st.get("stage") or 0)
 
     # 1) Reinicio del contenedor (o stop+start si hay bucle)
@@ -342,8 +518,15 @@ def decide(state, observation, now, config=None):
                 "new_state": st,
                 "reason": reason,
             }
-        stage = 3
-        st["stage"] = 3
+        # Cuota agotada: seguir monitorizando sin martillear el Dongle.
+        st["stage"] = 2
+        st["state"] = "recovering"
+        return {
+            "state": "recovering",
+            "action": None,
+            "new_state": st,
+            "reason": "quota_reboot_all",
+        }
 
     # 4) Agotado: requiere intervención física
     st["state"] = "needs_physical"
@@ -381,6 +564,21 @@ def read_env_file(path):
     return values
 
 
+def _broker_container_running(config):
+    """F204.2: ¿está vivo el contenedor Mosquitto? None si no se puede saber."""
+    try:
+        proc = subprocess.run(
+            ["docker", "inspect", "--format", "{{.State.Running}}",
+             config["mosquitto_container"]],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        if proc.returncode == 0:
+            return (proc.stdout or "").strip().lower() == "true"
+    except Exception:
+        pass
+    return None
+
+
 def observe(config):
     """Toma una observación del contenedor, bridge/state y TCP del adaptador."""
     obs = {
@@ -390,6 +588,8 @@ def observe(config):
         "restart_count": None,
         "health": None,
         "bridge_state": "unknown",
+        "bridge_unknown_reason": None,
+        "broker_running": None,
         "adapter_tcp_ok": None,
         "error": None,
     }
@@ -451,11 +651,23 @@ def observe(config):
                 obs["bridge_state"] = value
             else:
                 obs["bridge_state"] = "unknown"
+                obs["bridge_unknown_reason"] = "parse_error"
         else:
             obs["bridge_state"] = "unknown"
+            obs["broker_running"] = _broker_container_running(config)
+            obs["bridge_unknown_reason"] = (
+                "broker_down" if obs["broker_running"] is False else "sub_error"
+            )
             errors.append("mosquitto_sub rc=%s" % proc.returncode)
+    except subprocess.TimeoutExpired:
+        obs["bridge_state"] = "unknown"
+        obs["broker_running"] = _broker_container_running(config)
+        obs["bridge_unknown_reason"] = "timeout"
+        errors.append("mosquitto_sub: timeout")
     except Exception as exc:
         obs["bridge_state"] = "unknown"
+        obs["broker_running"] = _broker_container_running(config)
+        obs["bridge_unknown_reason"] = "sub_error"
         errors.append("mosquitto_sub: %s" % exc)
 
     # 3) TCP al adaptador Zigbee del Dongle-M
@@ -646,10 +858,24 @@ def build_parser():
     parser.add_argument("--state-file", default=DEFAULT_STATE_FILE)
     parser.add_argument("--env-file", default=DEFAULT_ENV_FILE)
     parser.add_argument("--interval", type=int, default=15)
-    parser.add_argument("--grace", type=int, default=60)
-    parser.add_argument("--loop-pause", type=int, default=60)
-    parser.add_argument("--long-cooldown", type=int, default=3600)
-    parser.add_argument("--min-action-interval", type=int, default=30)
+    parser.add_argument("--grace", type=int, default=DEFAULT_CONFIG["grace_seconds"])
+    parser.add_argument("--loop-pause", type=int, default=DEFAULT_CONFIG["loop_pause_seconds"])
+    parser.add_argument("--long-cooldown", type=int, default=DEFAULT_CONFIG["long_cooldown_seconds"])
+    parser.add_argument("--min-action-interval", type=int, default=DEFAULT_CONFIG["min_action_interval_seconds"])
+    parser.add_argument("--restart-stabilization", type=int,
+                        default=DEFAULT_CONFIG["restart_container_stabilization_seconds"])
+    parser.add_argument("--mg24-stabilization", type=int,
+                        default=DEFAULT_CONFIG["reboot_mg24_stabilization_seconds"])
+    parser.add_argument("--reboot-all-stabilization", type=int,
+                        default=DEFAULT_CONFIG["reboot_all_stabilization_seconds"])
+    parser.add_argument("--unknown-grace", type=int,
+                        default=DEFAULT_CONFIG["unknown_grace_seconds"])
+    parser.add_argument("--online-stable", type=int,
+                        default=DEFAULT_CONFIG["online_stable_seconds"])
+    parser.add_argument("--loop-window", type=int,
+                        default=DEFAULT_CONFIG["loop_window_seconds"])
+    parser.add_argument("--loop-threshold", type=int,
+                        default=DEFAULT_CONFIG["loop_restart_threshold"])
     parser.add_argument("--z2m-container", default=DEFAULT_Z2M_CONTAINER)
     parser.add_argument("--mosquitto-container", default=DEFAULT_MOSQUITTO_CONTAINER)
     parser.add_argument("--topic-prefix", default=DEFAULT_TOPIC_PREFIX)
@@ -668,6 +894,13 @@ def main(argv=None):
         "loop_pause_seconds": args.loop_pause,
         "long_cooldown_seconds": args.long_cooldown,
         "min_action_interval_seconds": args.min_action_interval,
+        "restart_container_stabilization_seconds": args.restart_stabilization,
+        "reboot_mg24_stabilization_seconds": args.mg24_stabilization,
+        "reboot_all_stabilization_seconds": args.reboot_all_stabilization,
+        "unknown_grace_seconds": args.unknown_grace,
+        "online_stable_seconds": args.online_stable,
+        "loop_window_seconds": args.loop_window,
+        "loop_restart_threshold": args.loop_threshold,
         "z2m_container": args.z2m_container,
         "mosquitto_container": args.mosquitto_container,
         "topic_prefix": args.topic_prefix,

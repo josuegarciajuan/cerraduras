@@ -16122,12 +16122,27 @@ y la misma autenticación: el navegador nunca habla con `mail`.
   reiniciar el MG24 del Dongle-M, reiniciar el Dongle completo y, agotados los
   intentos, dejar `needs_physical` con espera larga.
 - **RF-F204.6.** El watchdog persiste su estado en JSON atómico y escribe logs
-  legibles por journald; al recuperarse el bridge vuelve a `ok` y reinicia
-  contadores. No reempareja dispositivos, no modifica la configuración Zigbee,
-  no llama a Tuya y no hace polling de sensores.
+  legibles por journald; al recuperarse el bridge vuelve a `ok` y reinicia la
+  etapa (los intentos caducan por tiempo). No reempareja dispositivos, no
+  modifica la configuración Zigbee, no llama a Tuya y no hace polling de
+  sensores.
 - **RF-F204.7.** El control local del Dongle-M usa un cliente WebSocket con la
   contraseña de panel (creada en el primer uso y guardada 0600) y expone `info`
   y `reboot mg24|esp32|all`; nunca imprime secretos.
 - **RF-F204.8.** La documentación operativa describe el incidente, la escalera
   de recuperación, el fichero de estado y la actuación física cuando se llega a
   `needs_physical`.
+- **RF-F204.9.** Cada acción de la escalera tiene su propia espera de
+  estabilización: 90 s tras reiniciar el contenedor, 120 s tras `reboot_mg24` y
+  240 s tras `reboot_all`. No se pasa a la siguiente etapa antes. El cooldown
+  largo tras `needs_physical` es de 300 s y tras él se reintenta `reboot_all`
+  cuando la cuota de 30 min lo permite, sin martillear el Dongle. La detección
+  de bucle considera 2 reinicios en 120 s.
+- **RF-F204.10.** `bridge/state = unknown` (no se pudo leer el broker) es solo
+  diagnóstico: no activa la escalera del Dongle. Si el broker está caído o el
+  TCP no responde no se actúa. Tras 5 min de `unknown` con el contenedor Z2M
+  corriendo, broker vivo y TCP correcto se permite un único `docker restart`
+  y después solo se monitoriza. El motivo se publica en `unknown_reason`.
+- **RF-F204.11.** Los intentos de la escalera caducan por ventana de tiempo
+  (1 h) y no se borran al recuperar. La recuperación exige `bridge/state =
+  online` sostenido 120 s; un parpadeo no reinicia la etapa.
