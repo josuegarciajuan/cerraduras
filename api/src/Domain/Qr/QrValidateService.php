@@ -197,7 +197,11 @@ final class QrValidateService
         // Same tolerance of ±30 s and same error code as the token-based
         // check, so the API contract is unchanged.
         // ----------------------------------------------------------------
-        if (Config::getBool('QR_EXP_FROM_DB', false) && $cred->expiresAt !== null) {
+        // F205: with unlimited arrival the token exp is a sentinel, so any
+        // legacy row that still carries a non-NULL expires_at (issued under a
+        // finite arrival window) keeps its original deadline here.
+        $checkDbExpiry = Config::getBool('QR_EXP_FROM_DB', false) || $arrivalMinutes <= 0;
+        if ($checkDbExpiry && $cred->expiresAt !== null) {
             $dbExpTs = strtotime($cred->expiresAt . ' UTC');
             if ($dbExpTs !== false && $dbExpTs + 30 < Clock::nowUtc()->getTimestamp()) {
                 $this->writeAccessEvent(

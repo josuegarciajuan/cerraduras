@@ -634,6 +634,22 @@ try {
 }
 Clock::freeze(new DateTimeImmutable('2026-04-28T10:00:00Z', new DateTimeZone('UTC')));
 
+// 4) Legacy row issued under a finite arrival window (expires_at NOT NULL and
+//    already past) must still expire even with unlimited arrival configured.
+putenv('QR_EXP_FROM_DB=false');
+$f205LegacyJti    = Uuid::v4();
+$f205LegacyIssued = $now - 3600;
+$f205LegacyToken  = $tk->issue($f205RoomId, $f205StayId, $f205LegacyJti, $f205LegacyIssued, $f205LegacyIssued + 4500);
+$f205Cred->byJti[$f205LegacyJti] = new QrCredential(
+    206, $f205StayId, $f205RoomId, $f205LegacyJti, 'f205-legacy',
+    gmdate('Y-m-d H:i:s', $f205LegacyIssued) . '.000',
+    '2026-04-28 09:50:00.000', // expires_at legacy en el pasado
+    null, null
+);
+expect('qr_expired', function () use ($f205Service, $f205LegacyToken) {
+    $f205Service->validate($f205LegacyToken, 'rpi-205', 'f205-legacy-expired');
+}, 'F205: fila legacy con expires_at pasado → qr_expired (aunque la llegada sea ilimitada)');
+
 // Restore env.
 if ($f205PrevArrival === false) { putenv('QR_ARRIVAL_WINDOW_MINUTES'); }
 else { putenv('QR_ARRIVAL_WINDOW_MINUTES=' . $f205PrevArrival); }

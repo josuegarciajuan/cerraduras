@@ -3741,8 +3741,9 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   la respuesta de emisión devuelve `expires_at: null`, el token se sella con un
   `exp` centinela (`iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS`, 10 años) y el
   validador no aplica el chequeo de `exp` del token ni el de `expires_at` NULL;
-  `qr_status.arrival_deadline` es `null` y el `qr_text` reconstruido usa el mismo
-  centinela. El panel muestra «Sin caducidad» cuando no hay fecha. Una reserva
+  una fila legacy que aún tenga `expires_at` no nulo (emitida con ventana finita)
+  conserva su caducidad original. `qr_status.arrival_deadline` es `null` y el
+  `qr_text` reconstruido usa el mismo centinela. El panel muestra «Sin caducidad» cuando no hay fecha. Una reserva
   cuyo QR nunca se usa no se libera automáticamente (decisión del operador).
 - **Rollback**: poner `QR_ARRIVAL_WINDOW_MINUTES=15` en `api/.env` restaura la
   ventana finita clásica sin tocar código. Verificación:
