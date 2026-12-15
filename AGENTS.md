@@ -3797,6 +3797,6 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `api/src/Http/Controllers/RoomAvailabilityController.php` y ruta estática
   antes de `/api/v1/rooms/{id}/status`.
 - **Verificación**: `php api/tests/Unit/RoomAvailabilityStateTest.php` (32) y
-  BLOCK 126 del runner (401/403/200, forma, solo `STANDARD` y orden igual al de
+  BLOCK 127 del runner (401/403/200, forma, solo `STANDARD` y orden igual al de
   la BD, los cuatro estados con una sala `TST-AV-*` purgada).
 - Sin migración, sin Tuya y sin pollers.
