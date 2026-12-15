@@ -406,10 +406,16 @@ def observe(config):
             obs["container_running"] = bool(data.get("Running"))
             obs["container_status"] = data.get("Status")
             obs["started_at"] = data.get("StartedAt")
-            obs["restart_count"] = data.get("RestartCount")
             health = data.get("Health")
             if isinstance(health, dict):
                 obs["health"] = health.get("Status")
+            # RestartCount está en la raíz del inspect, no dentro de .State.
+            rc = subprocess.run(
+                ["docker", "inspect", "--format", "{{.RestartCount}}", config["z2m_container"]],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            if rc.returncode == 0 and (rc.stdout or "").strip().isdigit():
+                obs["restart_count"] = int(rc.stdout.strip())
         else:
             errors.append("docker inspect rc=%s" % proc.returncode)
     except Exception as exc:
