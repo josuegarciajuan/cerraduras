@@ -29558,3 +29558,37 @@ migración `0174` es aditiva; las filas anteriores quedan con las columnas a
   `reboot_all`.
 - `_prune_attempts()` retira intentos de más de 1 h; la recuperación exige
   `online_stable_seconds` (120 s) y no borra `attempts`.
+
+## Fase F206 — Listado ligero de disponibilidad de habitaciones
+
+### Motivo
+El listado de habitaciones (`/api/v1/rooms/controls`) calcula luz, componentes,
+anomalías y cámaras. Se necesita un endpoint pequeño que solo diga si cada
+habitación está ocupada, reservada, libre o fuera de servicio.
+
+### Lógica pura
+`api/src/Domain/Rooms/RoomAvailabilityState.php`:
+- `classify(array $room): string` con la precedencia
+  `UNAVAILABLE → OCCUPIED → RESERVED → FREE`.
+  - `UNAVAILABLE`: `rooms.status ∈ {CLEANING, OUT_OF_SERVICE}`.
+  - `OCCUPIED`: `stay_status ∈ {OCCUPIED, OVERSTAY}` o `guest_inside` o
+    `workers_inside > 0`.
+  - `RESERVED`: `stay_status = RESERVED`.
+  - `FREE`: resto (también salas sin pack/dispositivos).
+- `guestInside(presence_state, last_presence_event_at, entry_confirmed_at,
+  now, stale_seconds)`: entrada confirmada o presencia `PRESENT` con edad
+  ≤ `PRESENCE_STALE_SECONDS`.
+
+### Servicio
+`api/src/Domain/Rooms/RoomAvailabilityService.php`: una consulta a `rooms`,
+`room_types`, `stays`, `worker_sessions` e `iot_sessions`, filtrando
+`rt.code = 'STANDARD'` y ordenando por `r.code`. Devuelve
+`{generated_at, rooms[]}`. Sin componentes, luz, cámaras ni red.
+
+### Exposición
+`RoomAvailabilityController` (PDO) + ruta estática `GET /api/v1/rooms/availability`
+con scope `rooms:read`, registrada antes de `/api/v1/rooms/{id}/status`.
+
+### Sin cambios en
+`/api/v1/rooms/controls`, luz, ocupación, cerradura, MQTT, Zigbee, Tuya,
+migraciones y pollers.

@@ -2491,6 +2491,14 @@ $router->get(
     [$roomControlController, 'lightStates'],
     $authFactory(['rooms:read'])
 );
+// F206: listado ligero de disponibilidad (solo salas STANDARD, una consulta).
+$router->get(
+    '/api/v1/rooms/availability',
+    function (\App\Http\Request $request) use ($pdo) {
+        return (new \App\Http\Controllers\RoomAvailabilityController($pdo))->index($request);
+    },
+    $authFactory(['rooms:read'])
+);
 $router->get(
     '/api/v1/rooms/{id}/status',
     [$roomControlController, 'status'],
