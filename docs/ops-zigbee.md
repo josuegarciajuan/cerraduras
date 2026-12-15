@@ -803,3 +803,25 @@ antena anterior o si no se puede releer.
 Los reintentos tienen tope (5) y solo se registra un evento cuando el estado
 cambia, así el registro no se llena de avisos repetidos. Agotado el tope el
 estado es `FAILED`, visible en el panel.
+
+## F204 — Vigilancia y recuperación automática del hotel
+
+- Guía operativa: [`ops/hotel-zigbee/README.md`](../ops/hotel-zigbee/README.md).
+- El watchdog (`cerraduras-zigbee-watchdog.service`, en
+  `/opt/cerraduras-zigbee-watchdog/`) vigila cada 15 s el contenedor
+  `zigbee-local-zigbee2mqtt-1`, el estado retenido `bridge/state` en el broker
+  local y el TCP del Dongle-M (`ZIGBEE_ADAPTER_HOST:6638`). Estado en
+  `/var/lib/cerraduras-zigbee-watchdog/state.json`.
+- Escalera tras `--grace` (60 s) sin pipeline sano: `restart_container`
+  (máx. 2/hora); si detecta bucle de reinicios, `docker stop` + pausa de 60 s +
+  `docker start`; después `reboot_mg24` (máx. 2/hora), `reboot_all` (máx. 1
+  cada 30 min) y, agotado, `needs_physical` con cooldown largo (1 h) sin
+  repetir acciones. Al volver `online` + `Running=true` se resetea a `ok`.
+- Contraseña del panel Dongle-M en `/etc/cerraduras/dongle-m.pass` (0600);
+  `dongle_ctrl.py info|reboot mg24|esp32|all` (alias `DEVICE`).
+- El estado `bridge/state` también se expone en `health/deep`
+  (`checks.zigbee.bridge_state`, `bridge_state_at`, `z2m_online`) y degrada si
+  Z2M está `offline` (`STATE_Z2M_OFFLINE`).
+- Ante `needs_physical`: corte de alimentación del Dongle-M, comprobar panel
+  web `192.168.1.7` (coordinador MG24) y no reemparejar.
+- Sin polling de sensores, sin Tuya y sin tocar la configuración de Z2M/red.
