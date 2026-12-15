@@ -311,6 +311,7 @@ hasta el momento (regresión completa). Debe ejecutarse:
 | **F193 Clips del hotel en el almacén remoto `mail`** | **`HotelClipPathTest`/`HotelClipRangeTest`/`HotelClipStoreTest`/`HotelClipUploaderTest`/`HotelClipStorageContractTest` + BLOCK 122** | **Implementado: los MP4 de entrada/salida se suben comprimidos al nodo `mail` (H.264 CRF 30 a 10 fps, −80 %), retención de 30 días y lectura por el mismo endpoint con `Range`; verificación sha256 antes de borrar el local; modo `shadow` previo al corte; gate SSH con sshd dedicado en el tailnet (2222) y sin abrir puertos; migración 0173; sin Tuya y sin pollers nuevos** |
 | **F192 Purga de estancias de prueba y salas sintéticas** | **`TestStayPurgeTest` (29) + guardia del runner** | **Implementado: `bin/purge-test-stays.php` (dry-run/`--apply`/`--rollback`/`--from-idempotency`, snapshot y criterio único `TestStaySignature`); runner con pack+sala+RPI sintéticos y limpieza al salir; bloques 8, 9, 17, 19, 20, 21, 22, F41, F42 y F51 sin salas reales; `sim-scenario.php` y `dev-create-stay.php` ya no eligen salas reales; E2E F54 borra su estancia; `_assert_no_real_room_stays` falla si reaparecen; purgadas 8.503 estancias de prueba en total (11 con referencias VB6 quedan para revisión); sin migración, sin Tuya y sin pollers** |
 | **F194 Ningún script de prueba crea estancias en salas reales ni demo** | **`TestRoomPolicyTest` (37) + `TestStayPurgeTest` (57) + guardia global del runner** | **Implementado: `TestRoomPolicy` (`TST-*` única permitida, motivo `not_synthetic_room`); `sim-scenario.php` sin auto-selección ni `--allow-real` (SKIP sin `--room-id`, exit 2 en sala no `TST-*`); `dev-create-stay.php` igual; F126/F188 con salas `TST-*`; guardia del runner por lista `code:id` de todas las salas no `TST-*` + aviso de claves; limpieza de claves de idempotencia en el `trap`; fixture demo sin estancias; `--demo-and-test-rooms` y prefijos completos en el purgador; sin migración, sin Tuya y sin pollers** |
+| **F205 Listado ligero de disponibilidad de habitaciones** | **`RoomAvailabilityStateTest` + BLOCK 126** | **Implementado: `GET /api/v1/rooms/availability` (`rooms:read`) devuelve por sala `STANDARD` uno de `UNAVAILABLE` (CLEANING/OUT_OF_SERVICE) · `OCCUPIED` (huésped/ trabajadores/estancia OCCUPIED o OVERSTAY) · `RESERVED` · `FREE` (incluye salas sin pack); una consulta local, `{generated_at, rooms:[{room_id, code, state}]}`; sin migración, sin Tuya y sin pollers** |
 | **F203 Actividad física sin estancia** | **`UnattendedActivityClassifierTest` + BLOCK 125** | **Implementado: aperturas `PROXIMITY=OPEN` sin estancia vigente visibles en el cajón de la sala, el listado de habitaciones, el registro de eventos (filtro `without_stay`), el plano 3D y el endpoint `/api/v1/analytics/unattended-activity`; solo lectura, sin migración, sin Tuya y sin pollers** |
 | **F202 Ocupación veraz: salida sin auto-cancelación y puerta abierta** | **`F202OccupationTruthTest` (27) + `StandardOccupancyPolicyTest`/`StandardOccupancyV2Test`/`StandardOccupancyEngineTest`/`OccupationBackfillPlannerTest`** | **Implementado: la actividad de la trama ABSENT ya no cancela la salida; solo cancela la actividad DENTRO de la calma; puerta abierta + ausencia sostenida (30 min, radar sano, sin estancia ni acceso pendiente) cierra la ocupación (`door_open_long_absence`); una república cacheada de OPEN no reinicia el reloj de 3 h; `recordOccupancyConfirmed` deja de crear una «entrada» por cada vuelta de INCERTIDUMBRE; `bin/occupation-trim.php` recorta con hueco exacto (`open_at`) y retira republicaciones cacheadas; sin migración, sin Tuya y sin pollers** |
 | **F151.1 Reset de WiFi con pulsación larga y diagnóstico del portal** | **`WifiProvisioningResetTest` + `EspVariantTest`/`FirmwareOtaTest`/`FirmwarePackDeclarationTest`/`F116RemoteOpenTest`** | **Implementado: el borrado de credenciales exige mantener GPIO21 3 s, la espera de liberación está acotada, 3 reintentos de conexión antes del AP y motivo (`no_ssid`/`wifi_fail`/`button`) en `meta_json.provisioning`; `CERRADURA 2.9-ota-r2` flasheada en HOTEL1 (`4423d19fc114`) el 2026-11-24** |
@@ -3755,3 +3756,24 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
   `php tests/Unit/ZigbeePipelineHealthTest.php`,
   `python3 -m unittest discover -s ops/hotel-zigbee -p 'test_*.py'` y
   `health/deep` en vivo.
+
+### F205 — Listado ligero de disponibilidad de habitaciones
+
+- **Endpoint**: `GET /api/v1/rooms/availability` (`rooms:read`, solo lectura) →
+  `{generated_at, rooms:[{room_id, code, state}]}` por sala `STANDARD`,
+  ordenado por `rooms.code`.
+- **Estados** (`state`): `UNAVAILABLE` (`rooms.status` `CLEANING` u
+  `OUT_OF_SERVICE`), `OCCUPIED` (huésped dentro, trabajadores dentro o estancia
+  `OCCUPIED`/`OVERSTAY`), `RESERVED` (estancia `RESERVED`) y `FREE` (resto,
+  también salas sin pack ni dispositivos).
+- **Huésped dentro**: presencia `PRESENT` con edad ≤ `PRESENCE_STALE_SECONDS`
+  (def. 180) o `stays.entry_confirmed_at`; una ocupación sin confirmar sigue
+  `OCCUPIED` mientras la estancia esté abierta.
+- **Código**: `api/src/Domain/Rooms/RoomAvailabilityState.php` (puro),
+  `RoomAvailabilityService.php` (una consulta local),
+  `api/src/Http/Controllers/RoomAvailabilityController.php` y ruta estática
+  antes de `/api/v1/rooms/{id}/status`.
+- **Verificación**: `php api/tests/Unit/RoomAvailabilityStateTest.php` (32) y
+  BLOCK 126 del runner (401/403/200, forma, solo `STANDARD` y orden igual al de
+  la BD, los cuatro estados con una sala `TST-AV-*` purgada).
+- Sin migración, sin Tuya y sin pollers.

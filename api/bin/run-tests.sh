@@ -14385,6 +14385,152 @@ else
 fi
 
 # =============================================================================
+# BLOCK 126 — F205: listado ligero de disponibilidad de habitaciones
+# Trazabilidad: RF-F205.1…RF-F205.8, TSK-F205-01…TSK-F205-05
+# =============================================================================
+block "BLOCK 126 — F205: disponibilidad de habitaciones"
+
+F205_UNIT=$(cd "$PROJECT_DIR" && php tests/Unit/RoomAvailabilityStateTest.php 2>&1)
+if [ $? -eq 0 ] && printf '%s' "$F205_UNIT" | grep -Eq '[^0-9]0 failed'; then
+    pass "F205: lógica pura (RoomAvailabilityStateTest)"
+else
+    fail "F205: falla RoomAvailabilityStateTest" "$(printf '%s' "$F205_UNIT" | tail -4)"
+fi
+
+http_test GET "/api/v1/rooms/availability" 401 "F205: sin clave → 401"
+http_test GET "/api/v1/rooms/availability" 401 "F205: clave inválida → 401" \
+    --header "X-API-Key: clave_invalida_000000000000000000000000000000000000"
+http_test GET "/api/v1/rooms/availability" 403 "F205: RPI-DEV sin rooms:read → 403" --key RPI-DEV
+http_test GET "/api/v1/rooms/availability" 200 "F205: listado con ADMIN-CLI → 200" --key ADMIN-CLI
+
+F205_SHAPE=$(php -r '
+$d = json_decode((string) file_get_contents($argv[1]), true);
+$ok = is_array($d)
+    && is_string($d["generated_at"] ?? null)
+    && preg_match("/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/", (string) $d["generated_at"])
+    && is_array($d["rooms"] ?? null) && count($d["rooms"]) > 0;
+$seen = [];
+if ($ok) {
+    foreach ($d["rooms"] as $r) {
+        if (!is_array($r) || array_keys($r) !== ["room_id", "code", "state"]) { $ok = false; break; }
+        if (!is_int($r["room_id"]) || !is_string($r["code"])
+            || !in_array($r["state"], ["OCCUPIED", "RESERVED", "FREE", "UNAVAILABLE"], true)) { $ok = false; break; }
+        if (isset($seen[$r["code"]])) { $ok = false; break; }
+        $seen[$r["code"]] = true;
+    }
+}
+echo $ok ? "ok" : "bad";
+' "$TMP_BODY" 2>&1)
+if [ "$F205_SHAPE" = "ok" ]; then
+    pass "F205: forma generated_at + rooms[{room_id, code, state}]"
+else
+    fail "F205: forma inesperada" "$F205_SHAPE $(head -c 200 "$TMP_BODY")"
+fi
+
+# Solo salas STANDARD y en el mismo orden que la BD (ORDER BY code ASC).
+if db_exec "SELECT 1" >/dev/null 2>&1; then
+    F205_API_CODES=$(php -r '
+$d = json_decode((string) file_get_contents($argv[1]), true);
+echo implode("\n", array_column($d["rooms"] ?? [], "code"));
+' "$TMP_BODY" 2>/dev/null)
+    F205_DB_CODES=$($MYSQL -sN -e "SELECT r.code FROM rooms r INNER JOIN room_types rt ON rt.id = r.room_type_id WHERE rt.code = 'STANDARD' ORDER BY r.code ASC" 2>/dev/null)
+    if [ -n "$F205_API_CODES" ] && [ "$F205_API_CODES" = "$F205_DB_CODES" ]; then
+        pass "F205: solo STANDARD y orden por code igual al de la BD"
+    else
+        fail "F205: conjunto u orden distinto de las salas STANDARD" \
+            "api=$(printf '%s' "$F205_API_CODES" | head -c 200) db=$(printf '%s' "$F205_DB_CODES" | head -c 200)"
+    fi
+else
+    skip "F205: sin BD para comparar salas STANDARD"
+fi
+
+# Estados con una sala sintética TST-* (nunca una sala real).
+F205_ROOM_ID=""
+if db_exec "SELECT 1" >/dev/null 2>&1; then
+    F205_TYPE_ID=$($MYSQL -sN -e "SELECT id FROM room_types WHERE code = 'STANDARD' LIMIT 1" 2>/dev/null)
+    F205_ROOM_CODE="TST-AV-$(date +%s)-$$"
+    if [ -n "$F205_TYPE_ID" ]; then
+        $MYSQL -e "INSERT INTO rooms (code, room_type_id, status) VALUES ('$F205_ROOM_CODE', $F205_TYPE_ID, 'FREE')" >/dev/null 2>&1 || true
+        F205_ROOM_ID=$($MYSQL -sN -e "SELECT id FROM rooms WHERE code = '$F205_ROOM_CODE' LIMIT 1" 2>/dev/null)
+    fi
+fi
+
+if [ -n "$F205_ROOM_ID" ]; then
+    F205_KEY=$(get_key ADMIN-CLI)
+    f205_fetch() {
+        curl -s --max-time 10 -H "X-API-Key: $F205_KEY" "$API_BASE/api/v1/rooms/availability" -o "$TMP_BODY" 2>/dev/null
+    }
+    f205_check() {
+        local expected="$1" label="$2" got
+        got=$(php -r '
+$d = json_decode((string) file_get_contents($argv[1]), true);
+foreach (($d["rooms"] ?? []) as $r) { if (($r["code"] ?? "") === $argv[2]) { echo $r["state"]; return; } }
+echo "missing";
+' "$TMP_BODY" "$F205_ROOM_CODE" 2>&1)
+        if [ "$got" = "$expected" ]; then
+            pass "F205: $label → $expected"
+        else
+            fail "F205: $label" "expected=$expected got=$got"
+        fi
+    }
+
+    f205_fetch; f205_check FREE "sala nueva sin estancia ni presencia"
+
+    $MYSQL -e "INSERT INTO stays (room_id, status, duracion_minutos, reserved_at) VALUES ($F205_ROOM_ID, 'RESERVED', 60, UTC_TIMESTAMP(3))" >/dev/null 2>&1 || true
+    f205_fetch; f205_check RESERVED "estancia RESERVED"
+
+    $MYSQL -e "UPDATE stays SET status = 'OCCUPIED' WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check OCCUPIED "estancia OCCUPIED sin presencia"
+
+    $MYSQL -e "UPDATE stays SET status = 'EXITED', entry_confirmed_at = NULL WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    $MYSQL -e "INSERT INTO iot_sessions (room_id, presence_state, last_presence_event_at, updated_at)
+               VALUES ($F205_ROOM_ID, 'PRESENT', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))
+               ON DUPLICATE KEY UPDATE presence_state = 'PRESENT', last_presence_event_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)" >/dev/null 2>&1 || true
+    f205_fetch; f205_check OCCUPIED "presencia PRESENT fresca sin estancia"
+
+    $MYSQL -e "UPDATE iot_sessions SET last_presence_event_at = '2020-01-01 00:00:00' WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check FREE "presencia PRESENT caducada"
+
+    $MYSQL -e "UPDATE rooms SET status = 'CLEANING' WHERE id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check UNAVAILABLE "sala CLEANING"
+
+    $MYSQL -e "UPDATE rooms SET status = 'OUT_OF_SERVICE' WHERE id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check UNAVAILABLE "sala OUT_OF_SERVICE"
+
+    $MYSQL -e "UPDATE rooms SET status = 'FREE' WHERE id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    $MYSQL -e "UPDATE iot_sessions SET presence_state = 'ABSENT' WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    $MYSQL -e "UPDATE stays SET status = 'RESERVED', entry_confirmed_at = '2026-12-15 10:00:00' WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check OCCUPIED "entrada confirmada gana a RESERVED"
+
+    $MYSQL -e "UPDATE stays SET status = 'OVERSTAY', entry_confirmed_at = NULL WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check OCCUPIED "estancia OVERSTAY"
+
+    $MYSQL -e "UPDATE stays SET status = 'CANCELED' WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    f205_fetch; f205_check FREE "estancia CANCELED sin presencia"
+
+    $MYSQL -e "DELETE FROM iot_sessions WHERE room_id = $F205_ROOM_ID" >/dev/null 2>&1 || true
+    F205_LEFT=$(purge_synthetic_room "$F205_ROOM_ID" 0)
+    if [ "$F205_LEFT" = "0" ]; then
+        pass "F205: sala sintética purgada"
+    else
+        fail "F205: quedan restos de la sala sintética" "left=$F205_LEFT"
+    fi
+else
+    skip "F205: sala sintética no disponible"
+fi
+
+# Guardias: sin Tuya, sin pollers y sin tocar el listado completo existente.
+if ! grep -Eiq 'tuya' "$PROJECT_DIR/src/Domain/Rooms/RoomAvailabilityState.php" \
+      "$PROJECT_DIR/src/Domain/Rooms/RoomAvailabilityService.php" \
+      "$PROJECT_DIR/src/Http/Controllers/RoomAvailabilityController.php" \
+   && ! grep -Eq 'setInterval|cron|while *\(' "$PROJECT_DIR/src/Domain/Rooms/RoomAvailabilityService.php" \
+   && grep -q "'/api/v1/rooms/controls'" "$PROJECT_DIR/public/index.php"; then
+    pass "F205: sin Tuya, sin pollers y /rooms/controls intacto"
+else
+    fail "F205: guardia de Tuya/pollers/controls"
+fi
+
+# =============================================================================
 # F192: guardia de salas reales
 # =============================================================================
 # Si algún bloque futuro vuelve a emitir QR o insertar estancias en 101/102,

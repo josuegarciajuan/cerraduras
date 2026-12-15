@@ -16146,3 +16146,29 @@ y la misma autenticación: el navegador nunca habla con `mail`.
 - **RF-F204.11.** Los intentos de la escalera caducan por ventana de tiempo
   (1 h) y no se borran al recuperar. La recuperación exige `bridge/state =
   online` sostenido 120 s; un parpadeo no reinicia la etapa.
+
+## Fase F205 — Listado ligero de disponibilidad de habitaciones
+
+- **RF-F205.1.** Existirá `GET /api/v1/rooms/availability` (`rooms:read`, solo
+  lectura) que devolverá el estado de disponibilidad de cada habitación
+  `STANDARD`, ordenado por `rooms.code` ascendente.
+- **RF-F205.2.** Cada habitación tendrá exactamente un estado:
+  `UNAVAILABLE`, `OCCUPIED`, `RESERVED` o `FREE`.
+- **RF-F205.3.** La precedencia será: `UNAVAILABLE` (sala `CLEANING` u
+  `OUT_OF_SERVICE`), `OCCUPIED` (huésped dentro, trabajadores dentro o estancia
+  `OCCUPIED`/`OVERSTAY`), `RESERVED` (estancia `RESERVED` sin entrada
+  confirmada) y `FREE` en el resto, incluidas las salas sin pack ni
+  dispositivos.
+- **RF-F205.4.** Una ocupación sin confirmar cuenta como `OCCUPIED` mientras la
+  estancia siga abierta. HUÉSPED DENTRO = presencia `PRESENT` no caducada
+  (`PRESENCE_STALE_SECONDS`, def. 180) o `stays.entry_confirmed_at` informado.
+- **RF-F205.5.** Solo se incluyen salas cuyo tipo sea `STANDARD`. Almacén y
+  TIMBRADO quedan fuera del listado.
+- **RF-F205.6.** La respuesta será `{ generated_at, rooms: [{ room_id, code,
+  state }] }`; sin campos adicionales ni N+1. Una sola consulta local, sin red
+  ni MQTT.
+- **RF-F205.7.** Sin scope `rooms:read` responderá 401/403 como el resto de la
+  API. Sin migración ni cambios en `/api/v1/rooms/controls`.
+- **RF-F205.8.** La lógica de precedencia vivirá en una clase pura
+  (`RoomAvailabilityState`) cubierta por un test unitario; el endpoint por un
+  bloque del runner. Sin Tuya y sin pollers.

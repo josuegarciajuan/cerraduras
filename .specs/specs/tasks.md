@@ -12999,3 +12999,18 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
   con `online` sostenido de 120 s.
 - **TSK-F204-16.** (RF-F204.9…RF-F204.11) Tests unittest de la nueva escalera,
   `unknown`, parpadeo y caducidad; actualización de README y `docs/ops-zigbee.md`.
+
+## Fase F205 — Listado ligero de disponibilidad de habitaciones
+
+- **TSK-F205-01.** (RF-F205.1…RF-F205.5) `RoomAvailabilityState` pura con
+  `classify()` y `guestInside()`.
+- **TSK-F205-02.** (RF-F205.1, RF-F205.5, RF-F205.6) `RoomAvailabilityService`
+  con una consulta local solo de salas `STANDARD`.
+- **TSK-F205-03.** (RF-F205.1, RF-F205.7) `RoomAvailabilityController` y ruta
+  `GET /api/v1/rooms/availability` con `rooms:read`.
+- **TSK-F205-04.** (RF-F205.8) Unit `RoomAvailabilityStateTest` (precedencia,
+  frescura de presencia, trabajadores, sin dispositivos, tipo de sala).
+- **TSK-F205-05.** (RF-F205.6, RF-F205.7) Bloque del runner: 200, 401, 403,
+  forma, orden, solo `STANDARD`, 404 de `/rooms/{id}` intacto y guardias sin
+  Tuya/pollers.
+- **TSK-F205-06.** (RF-F205.8) Regresión y despliegue.

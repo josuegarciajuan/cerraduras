@@ -19061,3 +19061,28 @@ JSON atómico:
 ### CLI hotel
 - `python3 dongle_ctrl.py info`
 - `python3 dongle_ctrl.py reboot mg24|esp32|all`
+
+## Fase F205 — Contrato de disponibilidad de habitaciones
+
+### `GET /api/v1/rooms/availability`
+Scope: `rooms:read`. Solo lectura.
+
+Respuesta 200:
+```json
+{
+  "generated_at": "2026-12-15T12:00:00Z",
+  "rooms": [
+    {"room_id": 12, "code": "201", "state": "FREE"}
+  ]
+}
+```
+- `rooms[]`: solo salas `STANDARD`, ordenadas por `code` ascendente.
+- `state`: `UNAVAILABLE | OCCUPIED | RESERVED | FREE`.
+- `UNAVAILABLE`: `rooms.status` en `CLEANING` u `OUT_OF_SERVICE`.
+- `OCCUPIED`: huésped dentro (presencia `PRESENT` fresca o
+  `stays.entry_confirmed_at`), `workers_inside > 0`, o estancia
+  `OCCUPIED`/`OVERSTAY`.
+- `RESERVED`: estancia `RESERVED` sin entrada confirmada.
+- `FREE`: cualquier otro caso (también salas sin pack ni dispositivos).
+- Errores: `401 auth_required`, `403 auth_insufficient_scope` como el resto de
+  la API.
