@@ -116,5 +116,64 @@ eq('cuarentena no cambia el estado del pipeline', $quarantine['state'], ZigbeePi
 $dev = $policy->resolve(array_merge($base, ['profile' => 'dev']), $now, 180);
 eq('perfil dev conservado', $dev['profile'], 'dev');
 
+/* ── F204: estado real del bridge de Zigbee2MQTT ─────────────────────── */
+
+$bridgeOnline = $policy->resolve(array_merge($base, [
+    'bridge' => ['state' => 'online', 'state_at' => $ts(10)],
+]), $now, 180);
+eq('bridge online → ok', $bridgeOnline['state'], ZigbeePipelineHealth::STATE_OK);
+check('bridge online → healthy', $bridgeOnline['healthy'] === true);
+eq('bridge online se expone', $bridgeOnline['bridge_state'], 'online');
+eq('edad del bridge calculada', $bridgeOnline['bridge_age_seconds'], 10);
+
+$bridgeOffline = $policy->resolve(array_merge($base, [
+    'bridge' => ['state' => 'offline', 'state_at' => $ts(900)],
+]), $now, 180);
+eq('bridge offline → z2m_offline', $bridgeOffline['state'], ZigbeePipelineHealth::STATE_Z2M_OFFLINE);
+check('bridge offline → unhealthy', $bridgeOffline['healthy'] === false);
+eq('motivo bridge offline', $bridgeOffline['reason'], 'z2m_offline');
+eq('bridge offline se expone', $bridgeOffline['bridge_state'], 'offline');
+eq('bridge_state_at se expone', $bridgeOffline['bridge_state_at'], $ts(900));
+eq('edad del bridge offline calculada', $bridgeOffline['bridge_age_seconds'], 900);
+
+$bridgeOfflineUpper = $policy->resolve(array_merge($base, [
+    'bridge_state' => 'OFFLINE',
+]), $now, 180);
+eq('bridge_state plano case-insensitive → z2m_offline', $bridgeOfflineUpper['state'], ZigbeePipelineHealth::STATE_Z2M_OFFLINE);
+eq('bridge_state plano se expone', $bridgeOfflineUpper['bridge_state'], 'OFFLINE');
+
+$bridgeNull = $policy->resolve(array_merge($base, ['bridge' => null]), $now, 180);
+eq('bridge ausente → ok', $bridgeNull['state'], ZigbeePipelineHealth::STATE_OK);
+check('bridge ausente → healthy', $bridgeNull['healthy'] === true);
+eq('bridge ausente expone null', $bridgeNull['bridge_state'], null);
+eq('bridge ausente sin edad', $bridgeNull['bridge_age_seconds'], null);
+
+$bridgeDisabled = $policy->resolve(array_merge($base, [
+    'enabled' => false,
+    'bridge' => ['state' => 'offline', 'state_at' => $ts(900)],
+]), $now, 180);
+eq('bridge offline con disabled → disabled', $bridgeDisabled['state'], ZigbeePipelineHealth::STATE_DISABLED);
+
+$bridgeStopped = $policy->resolve(array_merge($base, [
+    'active' => false,
+    'bridge' => ['state' => 'offline', 'state_at' => $ts(900)],
+]), $now, 180);
+eq('bridge offline con parado → stopped', $bridgeStopped['state'], ZigbeePipelineHealth::STATE_STOPPED);
+eq('motivo de parada manda', $bridgeStopped['reason'], 'service_inactive');
+
+$bridgeDisconnected = $policy->resolve(array_merge($base, [
+    'connected' => false,
+    'bridge' => ['state' => 'offline', 'state_at' => $ts(900)],
+]), $now, 180);
+eq('bridge offline sin broker → disconnected', $bridgeDisconnected['state'], ZigbeePipelineHealth::STATE_DISCONNECTED);
+eq('motivo de desconexión manda', $bridgeDisconnected['reason'], 'ingress_disconnected');
+
+$bridgeStalled = $policy->resolve(array_merge($base, [
+    'pending' => 5,
+    'status_updated_at' => $ts(400),
+    'bridge' => ['state' => 'offline', 'state_at' => $ts(900)],
+]), $now, 180);
+eq('bridge offline con cola parada → z2m_offline manda', $bridgeStalled['state'], ZigbeePipelineHealth::STATE_Z2M_OFFLINE);
+
 echo "\nTotal: {$P} passed, {$F} failed\n\n";
 exit($F === 0 ? 0 : 1);

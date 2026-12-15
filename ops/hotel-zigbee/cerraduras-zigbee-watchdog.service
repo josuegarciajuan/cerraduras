@@ -1,0 +1,15 @@
+[Unit]
+Description=Watchdog de Zigbee2MQTT del hotel (F204)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=root
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/cerraduras-zigbee-watchdog/zigbee-watchdog.py --state-file /var/lib/cerraduras-zigbee-watchdog/state.json
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

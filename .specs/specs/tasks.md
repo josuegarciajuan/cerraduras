@@ -12961,3 +12961,29 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F201-12.** (RF-F201.12) Dry-run sobre datos reales, aplicación de las
   19 parejas de alta confianza, verificación de integridad y prueba física en
   PROTO2.
+
+## Fase F204 — Vigilancia y recuperación del Zigbee del hotel
+
+- **TSK-F204-01.** (RF-F204.1…RF-F204.4) Requisitos, diseño y contratos de la
+  fase.
+- **TSK-F204-02.** (RF-F204.1, RF-F204.2) `ZigbeePipelineStatusReader` lee el
+  fichero de bridge derivado del ingress; ausente → `bridge=null`.
+- **TSK-F204-03.** (RF-F204.1, RF-F204.4) `ZigbeePipelineHealth`: estado
+  `z2m_offline`, precedencias y campos `bridge_state`/`bridge_state_at`/
+  `bridge_age_seconds`.
+- **TSK-F204-04.** (RF-F204.3) `HealthController::deep` propaga el bridge a
+  `checks.zigbee`; warning y `degraded`.
+- **TSK-F204-05.** (RF-F204.8) Tests unitarios PHP: bridge online/offline/ausente
+  y precedencias.
+- **TSK-F204-06.** (RF-F204.7) `ops/hotel-zigbee/dongle_ctrl.py` (WS, contraseña
+  0600, `reboot mg24|esp32|all`, `info`).
+- **TSK-F204-07.** (RF-F204.5, RF-F204.6) `ops/hotel-zigbee/zigbee-watchdog.py`
+  con `decide()` puro, escalera con cooldowns, detección de bucle de reinicios y
+  estado JSON atómico.
+- **TSK-F204-08.** (RF-F204.5) Unidad `cerraduras-zigbee-watchdog.service` e
+  `install.sh` idempotente para el hotel.
+- **TSK-F204-09.** (RF-F204.8) `ops/hotel-zigbee/README.md` y sección en
+  `docs/ops-zigbee.md`.
+- **TSK-F204-10.** (RF-F204.6) Pruebas Python de `decide()`, cifrado y digest.
+- **TSK-F204-11.** (RF-F204.3) Verificación en vivo: `health/deep` degraded con
+  `prod: z2m_offline`; despliegue del watchdog en el hotel.

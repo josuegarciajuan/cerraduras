@@ -19024,3 +19024,40 @@ de presencia son `review`; el resto es `info`.
   ni en ninguna otra tabla.
 - Sin Tuya, sin MQTT y sin pollers.
 - Un evento con estancia vigente nunca aparece como actividad sin estancia.
+
+## Fase F204 — Detección de bridge Zigbee offline
+
+### `GET /api/v1/health/deep` (aditivo)
+`checks.zigbee` añade:
+- `bridge_state`: `"online" | "offline" | null` del pipeline `prod`.
+- `bridge_state_at`: ISO-8601 del último `bridge/state` o `null`.
+- `z2m_online`: `true` solo si `bridge_state === "online"`.
+- `pipelines.<perfil>` añade `bridge_state`, `bridge_state_at`,
+  `bridge_age_seconds` y puede devolver `state: "z2m_offline"` con
+  `healthy: false`, `reason: "z2m_offline"`.
+- `warnings[]` incluye `<perfil>: z2m_offline`; `status` global pasa a `degraded`.
+
+### Fichero de bridge (existente, F150)
+- Ruta derivada: `zigbee-ingress-status*.json` → `zigbee-bridge-status*.json`.
+- Forma: `{ "state": "online|offline", "state_at": "<ISO>", ... }`.
+
+### Estado persistido del watchdog del hotel
+Archivo `--state-file` (def. `/var/lib/cerraduras-zigbee-watchdog/state.json`),
+JSON atómico:
+```json
+{
+  "updated_at": "<ISO-8601>",
+  "state": "ok|recovering|needs_physical",
+  "bridge_state": "online|offline|unknown",
+  "container": {"running": true, "restart_count": 0, "started_at": "<ISO>", "health": "healthy"},
+  "adapter_tcp_ok": true,
+  "attempts": [{"at": "<ISO>", "action": "restart_container|reboot_mg24|reboot_all", "result": "ok|error|skipped"}],
+  "last_action": null,
+  "last_error": null
+}
+```
+- Contrato interno del hotel; la API no lo lee. Los campos son aditivos.
+
+### CLI hotel
+- `python3 dongle_ctrl.py info`
+- `python3 dongle_ctrl.py reboot mg24|esp32|all`

@@ -16098,3 +16098,36 @@ y la misma autenticación: el navegador nunca habla con `mail`.
   Las pruebas usarán exclusivamente salas `TST-*`.
 - **RF-F201.12.** Los valores iniciales serán 600 s de espera de credencial,
   600 s de tope de apertura y 60 s de guarda de cierre, ajustables por entorno.
+
+## Fase F204 — Vigilancia y recuperación del Zigbee del hotel
+
+- **RF-F204.1.** La salud de cada pipeline Zigbee incluirá el estado real publicado
+  por Zigbee2MQTT (`bridge/state`, fichero `zigbee-bridge-status*.json` que escribe
+  el bridge-watch del ingress). Con el pipeline habilitado, activo, conectado y
+  fresco, `bridge.state = offline` lo deja en estado `z2m_offline`, no sano, con
+  motivo `z2m_offline`.
+- **RF-F204.2.** La ausencia del fichero de bridge (perfiles sin bridge-watch) no
+  degrada el pipeline: `bridge_state` será `null` y el resto de reglas no cambia.
+- **RF-F204.3.** `GET /api/v1/health/deep` refleja el fallo: `status: degraded`,
+  `checks.zigbee.warnings` incluye `<perfil>: z2m_offline` y añade de forma
+  aditiva `bridge_state`, `bridge_state_at` y `z2m_online`.
+- **RF-F204.4.** La precedencia de estados del pipeline es: `disabled`,
+  `stopped`, `unknown`/`stale` sin systemd, `disconnected`, `z2m_offline`,
+  `stale` por cola y `ok`.
+- **RF-F204.5.** El servidor físico del hotel ejecuta un watchdog systemd
+  autónomo que vigila el contenedor Zigbee2MQTT (estado, reinicios, salud), el
+  `bridge/state` retenido del broker local y la conectividad TCP del coordinador.
+  Tras una gracia configurable (def. 60 s) aplica una escalera con cooldowns:
+  reiniciar el contenedor (rompiendo bucles de reinicio con stop, pausa y start),
+  reiniciar el MG24 del Dongle-M, reiniciar el Dongle completo y, agotados los
+  intentos, dejar `needs_physical` con espera larga.
+- **RF-F204.6.** El watchdog persiste su estado en JSON atómico y escribe logs
+  legibles por journald; al recuperarse el bridge vuelve a `ok` y reinicia
+  contadores. No reempareja dispositivos, no modifica la configuración Zigbee,
+  no llama a Tuya y no hace polling de sensores.
+- **RF-F204.7.** El control local del Dongle-M usa un cliente WebSocket con la
+  contraseña de panel (creada en el primer uso y guardada 0600) y expone `info`
+  y `reboot mg24|esp32|all`; nunca imprime secretos.
+- **RF-F204.8.** La documentación operativa describe el incidente, la escalera
+  de recuperación, el fichero de estado y la actuación física cuando se llega a
+  `needs_physical`.
