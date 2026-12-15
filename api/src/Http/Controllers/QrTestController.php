@@ -189,12 +189,16 @@ final class QrTestController
         $this->pdo->prepare("UPDATE rooms SET status = 'RESERVED' WHERE id = :rid")
             ->execute([':rid' => $roomId]);
 
-        // Generate QR token. exp must cover the arrival window + the stay
-        // duration because the signed token cannot be re-signed (Fase 51).
+        // Generate QR token. F205: unlimited arrival (<= 0, default) uses a
+        // sentinel exp and stores expires_at NULL; a finite arrival window
+        // seals arrival + duration because the token cannot be re-signed.
         $jti = bin2hex(random_bytes(16));
         $iat = time();
-        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15;
-        $exp = $iat + (($arrivalMinutes + $duracionMinutos) * 60);
+        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 0) ?? 0;
+        $unlimitedArrival = $arrivalMinutes <= 0;
+        $exp = $unlimitedArrival
+            ? $iat + \App\Domain\Qr\QrWindows::TOKEN_EXP_FALLBACK_SECONDS
+            : $iat + (($arrivalMinutes + $duracionMinutos) * 60);
 
         try {
             $qrText = $this->qrTokenizer->issue($roomId, $stayId, $jti, $iat, $exp);
@@ -207,7 +211,7 @@ final class QrTestController
         // Store in qr_credentials
         $tokenHash = hash('sha256', $qrText);
         $iatUtc = gmdate('Y-m-d H:i:s.v', $iat);
-        $expUtc = gmdate('Y-m-d H:i:s.v', $exp);
+        $expUtc = $unlimitedArrival ? null : gmdate('Y-m-d H:i:s.v', $exp);
         $this->pdo->prepare(
             'INSERT INTO qr_credentials (stay_id, room_id, jti, token_hash, issued_at, expires_at, created_at, updated_at)
              VALUES (:sid, :rid, :jti, :hash, :iat_utc, :exp_utc, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))'
@@ -225,7 +229,7 @@ final class QrTestController
             'jti'        => $jti,
             'qr_text'    => $qrText,
             'room_id'    => $roomId,
-            'expires_at' => gmdate('Y-m-d\TH:i:s.v\Z', $exp),
+            'expires_at' => $unlimitedArrival ? null : gmdate('Y-m-d\TH:i:s.v\Z', $exp),
             'duracion_minutos' => $duracionMinutos,
         ]);
     }

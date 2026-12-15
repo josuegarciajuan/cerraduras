@@ -18,6 +18,7 @@ use App\Domain\Locks\AccessEventRepositoryInterface;
 use App\Domain\Qr\QrCredential;
 use App\Domain\Qr\QrCredentialRepositoryInterface;
 use App\Domain\Qr\QrValidateService;
+use App\Domain\Qr\QrWindows;
 use App\Domain\Rooms\Room;
 use App\Domain\Rooms\RoomRepositoryInterface;
 use App\Domain\Rooms\RoomType;
@@ -43,7 +44,7 @@ final class FakeCredentialRepo implements QrCredentialRepositoryInterface
     public array $byHash  = [];
     public array $consumed = [];
 
-    public function insert(int $sId, int $rId, string $j, string $h, string $i, string $e): int
+    public function insert(int $sId, int $rId, string $j, string $h, string $i, ?string $e): int
     {
         $c = new QrCredential(count($this->byJti)+1, $sId, $rId, $j, $h, $i, $e, null, null);
         $this->byJti[$j] = $c;
@@ -414,10 +415,13 @@ $expiredToken = $tk->issue($roomId, $stayId, $jti_exp, $now - 7200, $now - 5400)
 $credRepo->byJti[$jti_exp] = new QrCredential(7, $stayId, $roomId, $jti_exp, 't',
     '2026-04-28 08:00:00.000', '2026-04-28 08:30:00.000', null, null
 );
+// F205: the token exp check applies only with a finite arrival window.
+putenv('QR_ARRIVAL_WINDOW_MINUTES=15');
 Clock::freeze(new DateTimeImmutable('2026-04-28T12:00:00Z', new DateTimeZone('UTC')));
 expect('qr_expired', function () use ($service, $expiredToken) {
     $service->validate($expiredToken, 'rpi-101', 'test-corr-6');
-}, 'expired token → qr_expired');
+}, 'expired token → qr_expired (finite arrival)');
+putenv('QR_ARRIVAL_WINDOW_MINUTES=0');
 Clock::freeze(new DateTimeImmutable('2026-04-28T10:00:00Z', new DateTimeZone('UTC')));
 
 // ============================================================================
@@ -546,6 +550,111 @@ if (($f124Switch->meta['last_command'] ?? null) !== 'ON') {
 } else {
     bad('F124: almacén/timbrado no encienden por credencial', json_encode($f124Switch->meta));
 }
+
+// ============================================================================
+// F205 — QR con llegada ilimitada (QR_ARRIVAL_WINDOW_MINUTES=0)
+// ============================================================================
+$f205PrevArrival = getenv('QR_ARRIVAL_WINDOW_MINUTES');
+$f205PrevFromDb  = getenv('QR_EXP_FROM_DB');
+putenv('QR_ARRIVAL_WINDOW_MINUTES=0');
+
+$f205RoomId = 205;
+$f205StayId = 2050;
+$f205Jti    = Uuid::v4();
+$f205Issued = $now - 365 * 86400; // issued one year before "now"
+$f205Exp    = $f205Issued + QrWindows::TOKEN_EXP_FALLBACK_SECONDS;
+$f205Token  = $tk->issue($f205RoomId, $f205StayId, $f205Jti, $f205Issued, $f205Exp);
+
+$f205Cred = new FakeCredentialRepo();
+$f205Cred->byJti[$f205Jti] = new QrCredential(
+    205, $f205StayId, $f205RoomId, $f205Jti, 'f205',
+    gmdate('Y-m-d H:i:s', $f205Issued) . '.000',
+    null, // F205: unlimited arrival → expires_at NULL
+    null, null
+);
+$f205Rooms = new FakeRoomRepo();
+$f205Rooms->byId[$f205RoomId] = new Room($f205RoomId, '205', 1, null, Room::STATUS_RESERVED, true, null);
+$f205Stays = new FakeStayRepo();
+$f205Stay = new Stay($f205StayId, $f205RoomId, Stay::STATUS_RESERVED, 60,
+    '2026-04-28 09:55:00.000', null, null, null,
+    null, null, null, null, null, null, null, null, null,
+    '2026-04-28 09:55:00.000', '2026-04-28 09:55:00.000');
+$f205Stays->byId[$f205StayId] = $f205Stay;
+$f205Stays->activeByRoom[$f205RoomId] = $f205Stay;
+$f205Lock   = new FakeLockGateway();
+$f205Events = new FakeAccessEventRepo();
+$f205Service = new QrValidateService(
+    $tk, $f205Cred, $f205Rooms, new FakeDeviceRepo(), $f205Stays,
+    new StayStateMachine($f205Stays), $f205Lock, $f205Events
+);
+
+// 1) Token exp is the sentinel (not expired after 1 year); first use opens.
+putenv('QR_EXP_FROM_DB=false');
+$resF205 = $f205Service->validate($f205Token, 'rpi-205', 'f205-open');
+if (($resF205['allow'] ?? false) === true && ($resF205['action'] ?? null) === 'open') {
+    ok('F205: unlimited arrival + old iat + sentinel exp + expires_at null → open');
+} else {
+    bad('F205: unlimited arrival first use allowed', json_encode($resF205));
+}
+$credF205 = $f205Cred->byJti[$f205Jti];
+if ($credF205->firstUsedAt !== null && $credF205->validUntil === '2026-04-28 11:00:00.000') {
+    ok('F205: first use sets first_used_at and valid_until (+duracion)');
+} else {
+    bad('F205: first use sets valid_until', var_export([$credF205->firstUsedAt, $credF205->validUntil], true));
+}
+
+// 2) QR_EXP_FROM_DB=true with expiresAt null must not fail; re-entry inside window.
+putenv('QR_EXP_FROM_DB=true');
+$resF205Re = $f205Service->validate($f205Token, 'rpi-205', 'f205-reentry');
+if (($resF205Re['allow'] ?? false) === true && ($resF205Re['action'] ?? null) === 're_entry') {
+    ok('F205: QR_EXP_FROM_DB=true with expiresAt null → re_entry allowed');
+} else {
+    bad('F205: QR_EXP_FROM_DB=true with expiresAt null', json_encode($resF205Re));
+}
+
+// 3) Outside usage window → qr_expired{usage}.
+Clock::freeze(new DateTimeImmutable('2026-04-28T11:01:00Z', new DateTimeZone('UTC')));
+$f205UsageWindow = null;
+try {
+    $f205Service->validate($f205Token, 'rpi-205', 'f205-expired');
+    bad('F205: used QR outside duration → qr_expired{usage}', '(no exception)');
+} catch (ApiException $e) {
+    if ($e->errorCode() === 'qr_expired') {
+        $details = $e->errorDetails() ?? [];
+        if (is_array($details) && ($details['window'] ?? null) === 'usage') {
+            ok('F205: used QR outside duration → qr_expired{usage}');
+        } else {
+            bad('F205: qr_expired window usage', json_encode($details));
+        }
+    } else {
+        bad('F205: used QR outside duration → qr_expired{usage}', "got code={$e->errorCode()}");
+    }
+} catch (\Throwable $e) {
+    bad('F205: used QR outside duration → qr_expired{usage}', '(unexpected ' . get_class($e) . ': ' . $e->getMessage() . ')');
+}
+Clock::freeze(new DateTimeImmutable('2026-04-28T10:00:00Z', new DateTimeZone('UTC')));
+
+// 4) Legacy row issued under a finite arrival window (expires_at NOT NULL and
+//    already past) must still expire even with unlimited arrival configured.
+putenv('QR_EXP_FROM_DB=false');
+$f205LegacyJti    = Uuid::v4();
+$f205LegacyIssued = $now - 3600;
+$f205LegacyToken  = $tk->issue($f205RoomId, $f205StayId, $f205LegacyJti, $f205LegacyIssued, $f205LegacyIssued + 4500);
+$f205Cred->byJti[$f205LegacyJti] = new QrCredential(
+    206, $f205StayId, $f205RoomId, $f205LegacyJti, 'f205-legacy',
+    gmdate('Y-m-d H:i:s', $f205LegacyIssued) . '.000',
+    '2026-04-28 09:50:00.000', // expires_at legacy en el pasado
+    null, null
+);
+expect('qr_expired', function () use ($f205Service, $f205LegacyToken) {
+    $f205Service->validate($f205LegacyToken, 'rpi-205', 'f205-legacy-expired');
+}, 'F205: fila legacy con expires_at pasado → qr_expired (aunque la llegada sea ilimitada)');
+
+// Restore env.
+if ($f205PrevArrival === false) { putenv('QR_ARRIVAL_WINDOW_MINUTES'); }
+else { putenv('QR_ARRIVAL_WINDOW_MINUTES=' . $f205PrevArrival); }
+if ($f205PrevFromDb === false) { putenv('QR_EXP_FROM_DB'); }
+else { putenv('QR_EXP_FROM_DB=' . $f205PrevFromDb); }
 
 Clock::unfreeze();
 

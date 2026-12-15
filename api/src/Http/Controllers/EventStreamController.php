@@ -701,12 +701,15 @@ final class EventStreamController
 
         $nowEpoch = Clock::nowUtc()->getTimestamp();
         $iatEpoch = self::sqlEpoch($row['issued_at'] ?? null) ?? $nowEpoch;
-        $expEpoch = self::sqlEpoch($row['expires_at'] ?? null) ?? $iatEpoch;
+        // F205: expires_at is NULL with unlimited arrival; rebuild the token
+        // with the same sentinel exp as issuance.
+        $expEpoch = self::sqlEpoch($row['expires_at'] ?? null)
+            ?? ($iatEpoch + QrWindows::TOKEN_EXP_FALLBACK_SECONDS);
 
         $firstUsedEpoch  = self::sqlEpoch($row['first_used_at'] ?? null)
             ?? self::sqlEpoch($row['consumed_at'] ?? null);
         $validUntilEpoch = self::sqlEpoch($row['valid_until'] ?? null);
-        $arrivalMinutes  = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15;
+        $arrivalMinutes  = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 0) ?? 0;
         $stayDuration    = (int) ($row['stay_duracion'] ?? 0);
 
         $state   = QrWindows::evaluate(
@@ -728,6 +731,8 @@ final class EventStreamController
             $expEpoch
         );
 
+        $arrivalDeadlineEpoch = QrWindows::arrivalDeadline($iatEpoch, $arrivalMinutes);
+
         return [
             'scannable'  => !$row['consumed_at'] && !$row['revoked_at'] && !$expired,
             'consumed'   => (bool) $row['consumed_at'],
@@ -738,10 +743,12 @@ final class EventStreamController
             'expires_at' => $row['expires_at'],
             'qr_text'    => $qrText,
             // Fase 51 — additive fields for the new arrival/usage lifecycle.
+            // F205: arrival_deadline is null when the arrival window is unlimited.
             'first_used_at'    => $row['first_used_at'] ?? null,
             'valid_until'      => $row['valid_until'] ?? null,
-            'arrival_deadline' => gmdate('Y-m-d H:i:s',
-                QrWindows::arrivalDeadline($iatEpoch, $arrivalMinutes)) . '.000',
+            'arrival_deadline' => $arrivalDeadlineEpoch !== null
+                ? gmdate('Y-m-d H:i:s', $arrivalDeadlineEpoch) . '.000'
+                : null,
             'in_use'           => $firstUsedEpoch !== null,
         ];
     }

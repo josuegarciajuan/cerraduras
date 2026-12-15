@@ -23,7 +23,7 @@ final class QrCredentialRepository implements QrCredentialRepositoryInterface
         string $jti,
         string $tokenHash,
         string $issuedAtUtc,
-        string $expiresAtUtc
+        ?string $expiresAtUtc
     ): int {
         $stmt = $this->pdo->prepare(
             'INSERT INTO qr_credentials
@@ -123,13 +123,18 @@ final class QrCredentialRepository implements QrCredentialRepositoryInterface
         // Status filter
         $status = $filters['status'] ?? null;
         if ($status === 'active') {
-            $where[] = 'qc.consumed_at IS NULL AND qc.revoked_at IS NULL AND qc.expires_at > UTC_TIMESTAMP(3)';
+            // F205: expires_at NULL (unlimited arrival) never expires by arrival.
+            $where[] = 'qc.consumed_at IS NULL AND qc.revoked_at IS NULL'
+                . ' AND (qc.expires_at IS NULL OR qc.expires_at > UTC_TIMESTAMP(3))'
+                . ' AND (qc.valid_until IS NULL OR qc.valid_until > UTC_TIMESTAMP(3))';
         } elseif ($status === 'consumed') {
             $where[] = 'qc.consumed_at IS NOT NULL';
         } elseif ($status === 'revoked') {
             $where[] = 'qc.revoked_at IS NOT NULL';
         } elseif ($status === 'expired') {
-            $where[] = 'qc.expires_at <= UTC_TIMESTAMP(3) AND qc.consumed_at IS NULL AND qc.revoked_at IS NULL';
+            $where[] = 'qc.consumed_at IS NULL AND qc.revoked_at IS NULL'
+                . ' AND ((qc.expires_at IS NOT NULL AND qc.expires_at <= UTC_TIMESTAMP(3))'
+                . ' OR (qc.valid_until IS NOT NULL AND qc.valid_until <= UTC_TIMESTAMP(3)))';
         }
 
         $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
@@ -158,9 +163,9 @@ final class QrCredentialRepository implements QrCredentialRepositoryInterface
             (string) $row['jti'],
             (string) $row['token_hash'],
             (string) $row['issued_at'],
-            (string) $row['expires_at'],
-            $row['consumed_at'] === null ? null : (string) $row['consumed_at'],
-            $row['revoked_at'] === null ? null : (string) $row['revoked_at'],
+            ($row['expires_at'] ?? null) === null ? null : (string) $row['expires_at'],
+            ($row['consumed_at'] ?? null) === null ? null : (string) $row['consumed_at'],
+            ($row['revoked_at'] ?? null) === null ? null : (string) $row['revoked_at'],
             ($row['first_used_at'] ?? null) === null ? null : (string) $row['first_used_at'],
             ($row['valid_until'] ?? null) === null ? null : (string) $row['valid_until']
         );

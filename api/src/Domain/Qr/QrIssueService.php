@@ -29,10 +29,14 @@ use App\Support\Uuid;
  *      (slot_not_rentable). Missing slot configuration is treated as
  *      slot_not_rentable to fail closed.
  *   5. Insert a stay in RESERVED, capturing the supplied vb6 refs.
- *   6. Generate a UUID v4 jti, sign a token using QrTokenizer with
- *      exp = now + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos). The token
- *      cannot be re-signed, so it must span BOTH the arrival window and the
- *      full stay usage window (Fase 51 / Bug 4).
+ *   6. Generate a UUID v4 jti, sign a token using QrTokenizer.
+ *      F205: `QR_ARRIVAL_WINDOW_MINUTES <= 0` (or absent, default 0) means
+ *      UNLIMITED arrival: the token is sealed with a sentinel
+ *      exp = now + QrWindows::TOKEN_EXP_FALLBACK_SECONDS and `expires_at` is
+ *      persisted as NULL (validity is governed by `valid_until` after the
+ *      first scan). With a positive arrival window the token keeps
+ *      exp = now + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos), covering
+ *      both windows (Fase 51 / Bug 4). The token cannot be re-signed.
  *      NOTE: `room_type.qr_usage_window_minutes` is DEPRECATED for guest QR
  *      issuance; it is no longer used to seal the token.
  *   7. Persist a qr_credentials row with the SHA-256 hash of the token.
@@ -82,7 +86,7 @@ final class QrIssueService
      *
      * @return array{
      *   stay_id:int, jti:string, qr_text:string,
-     *   issued_at:string, expires_at:string, room_id:int
+     *   issued_at:string, expires_at:?string, room_id:int, room_code:string
      * }
      */
     public function issue(
@@ -173,18 +177,21 @@ final class QrIssueService
         $stayId = $this->stays->insertReserved($roomId, $duracionMinutos, $vb6Refs);
 
         // 2) Mint the token.
-        // The HMAC token cannot be re-signed, so seal exp covering the arrival
-        // window plus the whole stay duration (Fase 51 / Bug 4).
+        // F205: unlimited arrival (<= 0) uses a sentinel exp and stores NULL
+        // expires_at; a finite arrival window seals both windows (Fase 51).
         $iat = $nowUtc->getTimestamp();
-        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 15) ?? 15;
-        $exp = $iat + (($arrivalMinutes + $duracionMinutos) * 60);
+        $arrivalMinutes = Config::getInt('QR_ARRIVAL_WINDOW_MINUTES', 0) ?? 0;
+        $unlimitedArrival = $arrivalMinutes <= 0;
+        $exp = $unlimitedArrival
+            ? $iat + QrWindows::TOKEN_EXP_FALLBACK_SECONDS
+            : $iat + (($arrivalMinutes + $duracionMinutos) * 60);
         $jti = Uuid::v4();
         $token = $this->tokenizer->issue($roomId, $stayId, $jti, $iat, $exp);
         $tokenHash = QrTokenizer::hashForStorage($token);
 
         // 3) Persist the credential row (we never store the raw token).
         $issuedAtSql = self::utcSql($iat);
-        $expiresAtSql = self::utcSql($exp);
+        $expiresAtSql = $unlimitedArrival ? null : self::utcSql($exp);
         $this->credentials->insert($stayId, $roomId, $jti, $tokenHash, $issuedAtSql, $expiresAtSql);
 
         return [
@@ -192,7 +199,7 @@ final class QrIssueService
             'jti' => $jti,
             'qr_text' => $token,
             'issued_at' => self::iso($iat),
-            'expires_at' => self::iso($exp),
+            'expires_at' => $unlimitedArrival ? null : self::iso($exp),
             'room_id' => $roomId,
             'room_code' => $room->code,
         ];

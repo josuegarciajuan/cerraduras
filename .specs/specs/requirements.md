@@ -1552,11 +1552,15 @@ ciclo de vida en DOS ventanas consecutivas.
 ## RF-59: Doble ventana de validez del QR de huésped
 
 ### RF-59.1: Ventana de LLEGADA
-- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**, durante
-  una ventana global `QR_ARRIVAL_WINDOW_MINUTES` (default **15** min), común a todas las
-  habitaciones (no depende del `room_type`).
-- **RF-59.1.2**: Si el primer escaneo llega con la ventana de llegada agotada, la validación
-  responde **403 `qr_expired`** con detalle `{"window":"arrival"}`.
+- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**.
+  F205: la ventana de llegada global `QR_ARRIVAL_WINDOW_MINUTES` tiene default **0**: un valor
+  `<= 0` (o ausente) significa llegada **ILIMITADA** (el QR puede consumirse en cualquier
+  momento; `expires_at = NULL` y `arrival_deadline = null`). Un valor positivo conserva la
+  ventana finita clásica (p. ej. `15` min) común a todas las habitaciones (no depende del
+  `room_type`).
+- **RF-59.1.2**: Si el primer escaneo llega con una ventana de llegada finita agotada, la
+  validación responde **403 `qr_expired`** con detalle `{"window":"arrival"}`. Con llegada
+  ilimitada este error no se alcanza.
 
 ### RF-59.2: Ventana de USO (estancia, multi-uso)
 - **RF-59.2.1**: En el primer escaneo válido el QR pasa a estado **EN USO** (`first_used_at` queda
@@ -1570,7 +1574,10 @@ ciclo de vida en DOS ventanas consecutivas.
   NULL`): solo un llamador concurrente gana y fija `valid_until`.
 
 ### RF-59.3: Sello del token HMAC
-- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella
+- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella `exp`. F205: con
+  llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`) se usa un `exp` centinela
+  `emisión + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS = 315360000`) y no se aplica el
+  chequeo de expiración del token; con ventana finita se mantiene
   `exp = emisión + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`, cubriendo ambas ventanas.
 - **RF-59.3.2**: `room_type.qr_usage_window_minutes` queda **deprecado** para el QR de huésped:
   no interviene en el sello ni en la validación.
@@ -1588,7 +1595,10 @@ ciclo de vida en DOS ventanas consecutivas.
 - **RF-59.5.1**: `expired` se recalcula según la ventana vigente (llegada si no hay uso; uso si
   ya se usó).
 - **RF-59.5.2**: `qr_status` expone de forma **aditiva** `first_used_at`, `valid_until`,
-  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad.
+  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad. F205: con llegada
+  ilimitada `arrival_deadline` es `null` y `expires_at` es `null`; el `qr_text` reconstruido usa
+  el `exp` centinela. La respuesta de emisión devuelve `expires_at: null` y persiste
+  `qr_credentials.expires_at = NULL` (migración `0175_qr_expires_at_nullable.sql`).
 
 ---
 
@@ -4554,11 +4564,15 @@ ciclo de vida en DOS ventanas consecutivas.
 ## RF-59: Doble ventana de validez del QR de huésped
 
 ### RF-59.1: Ventana de LLEGADA
-- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**, durante
-  una ventana global `QR_ARRIVAL_WINDOW_MINUTES` (default **15** min), común a todas las
-  habitaciones (no depende del `room_type`).
-- **RF-59.1.2**: Si el primer escaneo llega con la ventana de llegada agotada, la validación
-  responde **403 `qr_expired`** con detalle `{"window":"arrival"}`.
+- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**.
+  F205: la ventana de llegada global `QR_ARRIVAL_WINDOW_MINUTES` tiene default **0**: un valor
+  `<= 0` (o ausente) significa llegada **ILIMITADA** (el QR puede consumirse en cualquier
+  momento; `expires_at = NULL` y `arrival_deadline = null`). Un valor positivo conserva la
+  ventana finita clásica (p. ej. `15` min) común a todas las habitaciones (no depende del
+  `room_type`).
+- **RF-59.1.2**: Si el primer escaneo llega con una ventana de llegada finita agotada, la
+  validación responde **403 `qr_expired`** con detalle `{"window":"arrival"}`. Con llegada
+  ilimitada este error no se alcanza.
 
 ### RF-59.2: Ventana de USO (estancia, multi-uso)
 - **RF-59.2.1**: En el primer escaneo válido el QR pasa a estado **EN USO** (`first_used_at` queda
@@ -4572,7 +4586,10 @@ ciclo de vida en DOS ventanas consecutivas.
   NULL`): solo un llamador concurrente gana y fija `valid_until`.
 
 ### RF-59.3: Sello del token HMAC
-- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella
+- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella `exp`. F205: con
+  llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`) se usa un `exp` centinela
+  `emisión + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS = 315360000`) y no se aplica el
+  chequeo de expiración del token; con ventana finita se mantiene
   `exp = emisión + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`, cubriendo ambas ventanas.
 - **RF-59.3.2**: `room_type.qr_usage_window_minutes` queda **deprecado** para el QR de huésped:
   no interviene en el sello ni en la validación.
@@ -4590,7 +4607,10 @@ ciclo de vida en DOS ventanas consecutivas.
 - **RF-59.5.1**: `expired` se recalcula según la ventana vigente (llegada si no hay uso; uso si
   ya se usó).
 - **RF-59.5.2**: `qr_status` expone de forma **aditiva** `first_used_at`, `valid_until`,
-  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad.
+  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad. F205: con llegada
+  ilimitada `arrival_deadline` es `null` y `expires_at` es `null`; el `qr_text` reconstruido usa
+  el `exp` centinela. La respuesta de emisión devuelve `expires_at: null` y persiste
+  `qr_credentials.expires_at = NULL` (migración `0175_qr_expires_at_nullable.sql`).
 
 ---
 
@@ -7708,11 +7728,15 @@ ciclo de vida en DOS ventanas consecutivas.
 ## RF-59: Doble ventana de validez del QR de huésped
 
 ### RF-59.1: Ventana de LLEGADA
-- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**, durante
-  una ventana global `QR_ARRIVAL_WINDOW_MINUTES` (default **15** min), común a todas las
-  habitaciones (no depende del `room_type`).
-- **RF-59.1.2**: Si el primer escaneo llega con la ventana de llegada agotada, la validación
-  responde **403 `qr_expired`** con detalle `{"window":"arrival"}`.
+- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**.
+  F205: la ventana de llegada global `QR_ARRIVAL_WINDOW_MINUTES` tiene default **0**: un valor
+  `<= 0` (o ausente) significa llegada **ILIMITADA** (el QR puede consumirse en cualquier
+  momento; `expires_at = NULL` y `arrival_deadline = null`). Un valor positivo conserva la
+  ventana finita clásica (p. ej. `15` min) común a todas las habitaciones (no depende del
+  `room_type`).
+- **RF-59.1.2**: Si el primer escaneo llega con una ventana de llegada finita agotada, la
+  validación responde **403 `qr_expired`** con detalle `{"window":"arrival"}`. Con llegada
+  ilimitada este error no se alcanza.
 
 ### RF-59.2: Ventana de USO (estancia, multi-uso)
 - **RF-59.2.1**: En el primer escaneo válido el QR pasa a estado **EN USO** (`first_used_at` queda
@@ -7726,7 +7750,10 @@ ciclo de vida en DOS ventanas consecutivas.
   NULL`): solo un llamador concurrente gana y fija `valid_until`.
 
 ### RF-59.3: Sello del token HMAC
-- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella
+- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella `exp`. F205: con
+  llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`) se usa un `exp` centinela
+  `emisión + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS = 315360000`) y no se aplica el
+  chequeo de expiración del token; con ventana finita se mantiene
   `exp = emisión + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`, cubriendo ambas ventanas.
 - **RF-59.3.2**: `room_type.qr_usage_window_minutes` queda **deprecado** para el QR de huésped:
   no interviene en el sello ni en la validación.
@@ -7744,7 +7771,10 @@ ciclo de vida en DOS ventanas consecutivas.
 - **RF-59.5.1**: `expired` se recalcula según la ventana vigente (llegada si no hay uso; uso si
   ya se usó).
 - **RF-59.5.2**: `qr_status` expone de forma **aditiva** `first_used_at`, `valid_until`,
-  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad.
+  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad. F205: con llegada
+  ilimitada `arrival_deadline` es `null` y `expires_at` es `null`; el `qr_text` reconstruido usa
+  el `exp` centinela. La respuesta de emisión devuelve `expires_at: null` y persiste
+  `qr_credentials.expires_at = NULL` (migración `0175_qr_expires_at_nullable.sql`).
 
 ---
 
@@ -10706,11 +10736,15 @@ ciclo de vida en DOS ventanas consecutivas.
 ## RF-59: Doble ventana de validez del QR de huésped
 
 ### RF-59.1: Ventana de LLEGADA
-- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**, durante
-  una ventana global `QR_ARRIVAL_WINDOW_MINUTES` (default **15** min), común a todas las
-  habitaciones (no depende del `room_type`).
-- **RF-59.1.2**: Si el primer escaneo llega con la ventana de llegada agotada, la validación
-  responde **403 `qr_expired`** con detalle `{"window":"arrival"}`.
+- **RF-59.1.1**: El QR de huésped es válido desde su emisión hasta el **primer escaneo**.
+  F205: la ventana de llegada global `QR_ARRIVAL_WINDOW_MINUTES` tiene default **0**: un valor
+  `<= 0` (o ausente) significa llegada **ILIMITADA** (el QR puede consumirse en cualquier
+  momento; `expires_at = NULL` y `arrival_deadline = null`). Un valor positivo conserva la
+  ventana finita clásica (p. ej. `15` min) común a todas las habitaciones (no depende del
+  `room_type`).
+- **RF-59.1.2**: Si el primer escaneo llega con una ventana de llegada finita agotada, la
+  validación responde **403 `qr_expired`** con detalle `{"window":"arrival"}`. Con llegada
+  ilimitada este error no se alcanza.
 
 ### RF-59.2: Ventana de USO (estancia, multi-uso)
 - **RF-59.2.1**: En el primer escaneo válido el QR pasa a estado **EN USO** (`first_used_at` queda
@@ -10724,7 +10758,10 @@ ciclo de vida en DOS ventanas consecutivas.
   NULL`): solo un llamador concurrente gana y fija `valid_until`.
 
 ### RF-59.3: Sello del token HMAC
-- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella
+- **RF-59.3.1**: Como el token no se puede re-firmar, al emitir se sella `exp`. F205: con
+  llegada ilimitada (`QR_ARRIVAL_WINDOW_MINUTES <= 0`) se usa un `exp` centinela
+  `emisión + 10 años` (`QrWindows::TOKEN_EXP_FALLBACK_SECONDS = 315360000`) y no se aplica el
+  chequeo de expiración del token; con ventana finita se mantiene
   `exp = emisión + (QR_ARRIVAL_WINDOW_MINUTES + duracion_minutos)`, cubriendo ambas ventanas.
 - **RF-59.3.2**: `room_type.qr_usage_window_minutes` queda **deprecado** para el QR de huésped:
   no interviene en el sello ni en la validación.
@@ -10742,7 +10779,10 @@ ciclo de vida en DOS ventanas consecutivas.
 - **RF-59.5.1**: `expired` se recalcula según la ventana vigente (llegada si no hay uso; uso si
   ya se usó).
 - **RF-59.5.2**: `qr_status` expone de forma **aditiva** `first_used_at`, `valid_until`,
-  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad.
+  `arrival_deadline` e `in_use`, manteniendo `consumed` por compatibilidad. F205: con llegada
+  ilimitada `arrival_deadline` es `null` y `expires_at` es `null`; el `qr_text` reconstruido usa
+  el `exp` centinela. La respuesta de emisión devuelve `expires_at: null` y persiste
+  `qr_credentials.expires_at = NULL` (migración `0175_qr_expires_at_nullable.sql`).
 
 ---
 
