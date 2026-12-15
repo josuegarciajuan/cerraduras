@@ -3727,3 +3727,31 @@ control, navegación/axe, editor y panel. Guía en `docs/ops-viavalentia.md`.
 - **Sin migración, sin Tuya y sin pollers.** Verificación:
   `php tests/Unit/UnattendedActivityClassifierTest.php` (25) y BLOCK 125.
 
+
+### F204 — Vigilancia y recuperación del Zigbee del hotel
+
+- **Incidente (2026-12-09 13:20:56Z)**: `zigbee2mqtt/bridge/state` pasó a
+  `offline`; el NCP EFR32MG24 del Dongle-M (`192.168.1.7`) entró en bucle
+  `ASH connected → EZSP started → RESET_SOFTWARE/HOST_FATAL_ERROR` y Z2M se
+  reinicia cada ~27 s. El broker, el túnel y los workers del VPS seguían sanos,
+  así que `health/deep` decía `healthy`. Los reinicios por software del MG24 y
+  del Dongle completo no lo recuperaron; queda `needs_physical`.
+- **Detección (API)**: `ZigbeePipelineStatusReader` lee el fichero
+  `zigbee-bridge-status*.json` (bridge-watch F150) junto al del ingress;
+  `ZigbeePipelineHealth` añade `STATE_Z2M_OFFLINE` (`z2m_offline`, no sano,
+  motivo `z2m_offline`) con `bridge_state`, `bridge_state_at` y
+  `bridge_age_seconds`. `health/deep` expone `checks.zigbee.bridge_state`,
+  `bridge_state_at`, `z2m_online` y pasa a `degraded` con el warning
+  `prod: z2m_offline`. Un fichero de bridge ausente no degrada (compatibilidad).
+- **Hotel (`ops/hotel-zigbee/`)**: `dongle_ctrl.py` (WebSocket `/api/ws`,
+  contraseña de panel en `/etc/cerraduras/dongle-m.pass` 0600, `reboot
+  mg24|esp32|all`, `info`); `zigbee-watchdog.py` (decide puro + escalera con
+  cooldowns: restart contenedor con rotura de bucle, reboot MG24, reboot Dongle,
+  `needs_physical`; estado JSON atómico en
+  `/var/lib/cerraduras-zigbee-watchdog/state.json`);
+  `cerraduras-zigbee-watchdog.service` e `install.sh`; guía en
+  `ops/hotel-zigbee/README.md`.
+- **Sin migración, sin Tuya y sin polling de sensores.** Verificación:
+  `php tests/Unit/ZigbeePipelineHealthTest.php`,
+  `python3 -m unittest discover -s ops/hotel-zigbee -p 'test_*.py'` y
+  `health/deep` en vivo.

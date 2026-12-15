@@ -203,6 +203,11 @@ final class HealthController
                 'updated_at' => $prod['status_updated_at'] ?? null,
                 'status_age_seconds' => $prod['status_age_seconds'] ?? null,
                 'last_event_age_seconds' => $prod['last_event_age_seconds'] ?? null,
+                // F204: estado real de Zigbee2MQTT (bridge-watch), aditivo.
+                'bridge_state' => $prod['bridge_state'] ?? null,
+                'bridge_state_at' => $prod['bridge_state_at'] ?? null,
+                'z2m_online' => isset($prod['bridge_state'])
+                    && strtolower((string) $prod['bridge_state']) === 'online',
                 'pipelines' => $pipelines,
                 'warnings' => $warnings,
             ];

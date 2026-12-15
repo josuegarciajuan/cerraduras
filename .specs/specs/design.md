@@ -29430,3 +29430,63 @@ rollback restaura ids y referencias originales.
 Sin Tuya, sin pollers y sin cambios en los contratos HTTP existentes. La
 migración `0174` es aditiva; las filas anteriores quedan con las columnas a
 `NULL` y conservan su comportamiento.
+
+## Fase F204 — Vigilancia y recuperación del Zigbee del hotel
+
+### Detección en la API
+- `ZigbeePipelineStatusReader` lee, junto al fichero de estado del ingress
+  (`*zigbee-ingress-status*.json`), el fichero del bridge
+  (`*zigbee-bridge-status*.json`) que mantiene
+  `api/bin/zigbee-ingress/bridge-watch.js`. Si no existe, `bridge = null`.
+- `ZigbeePipelineHealth` incorpora `STATE_Z2M_OFFLINE`: con el pipeline
+  habilitado, activo, conectado y fresco, `bridge.state = offline` degrada a
+  `z2m_offline` (`healthy=false`, `reason=z2m_offline`) y expone
+  `bridge_state`, `bridge_state_at` y `bridge_age_seconds`.
+- `HealthController::deep` propaga el resultado a `checks.zigbee` (campos
+  aditivos `bridge_state`, `bridge_state_at`, `z2m_online`); el warning
+  `<perfil>: z2m_offline` y `allOk=false` salen del bucle de pipelines existente.
+- La UI existente (`radar-scope.js::pipelineDown` y avisos F134) ya reacciona a
+  `healthy=false`; no requiere cambios.
+
+### Vigilancia y recuperación en el hotel (`ops/hotel-zigbee/`)
+- `dongle_ctrl.py`: cliente WebSocket del panel Dongle-M (`/api/ws`) con
+  AES-256-CBC/PKCS7 para `Sys.SetPassword` y digest SHA-256 para
+  `Sys.SetLoginState`; comandos `reboot mg24|esp32|all` e `info`. Contraseña en
+  `/etc/cerraduras/dongle-m.pass` (0600).
+- `zigbee-watchdog.py`: demonio systemd (tick 15 s). Observación: contenedor
+  `zigbee-local-zigbee2mqtt-1` (`docker inspect`), `bridge/state` retenido
+  (`mosquitto_sub` dentro del contenedor Mosquitto con credenciales del `.env`)
+  y TCP al coordinador. Decisión pura `decide(estado, observación, ahora,
+  config)` → acción + nuevo estado; ejecución con cooldowns y estado persistido
+  atómico.
+  - Escalera: `restart_container` (detectando bucle de reinicios → `docker stop`,
+    pausa y `docker start`), `reboot_mg24`, `reboot_all`, `needs_physical` con
+    espera larga.
+  - Al volver `bridge/state = online` y contenedor `Running=true`: estado `ok` y
+    contadores a cero.
+- Unidad `cerraduras-zigbee-watchdog.service` e `install.sh` idempotente
+  (`--dry-run`).
+
+### Operación
+- `ops/hotel-zigbee/README.md` y sección en `docs/ops-zigbee.md`.
+- Incidente 2026-12-09: `bridge/state` offline a las 13:20:56Z; NCP EFR32MG24 en
+  bucle `RESET_SOFTWARE` / `HOST_FATAL_ERROR`; los reinicios software (`mg24` y
+  `all`) no lo recuperaron → `needs_physical` (corte de alimentación).
+
+### Riesgos y límites
+- Si el firmware del NCP entra en bucle de reset, ninguna acción software lo
+  recupera: el watchdog lo informa como `needs_physical` y deja de martillear.
+- El watchdog no sustituye a la alerta humana; `health/deep` es la señal objetiva.
+
+### Rollback
+- API: revertir los cambios de `ZigbeePipelineHealth`, `ZigbeePipelineStatusReader`
+  y `HealthController`.
+- Hotel: `systemctl disable --now cerraduras-zigbee-watchdog` y retirar la unidad;
+  no toca datos ni la red Zigbee.
+
+### Verificación
+- `php api/tests/Unit/ZigbeePipelineHealthTest.php` (bridge online/offline/ausente
+  y precedencias) y `php api/tests/Unit/ZigbeeRuntimeWiringTest.php`.
+- `python3 -m unittest discover -s ops/hotel-zigbee -p 'test_*.py'`.
+- En vivo: `health/deep` del VPS con el bridge offline → `degraded` y
+  `prod: z2m_offline`.

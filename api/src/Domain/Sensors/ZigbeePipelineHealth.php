@@ -27,16 +27,19 @@ final class ZigbeePipelineHealth
     public const STATE_STALE        = 'stale';
     public const STATE_UNKNOWN      = 'unknown';
     public const STATE_DISABLED     = 'disabled';
+    public const STATE_Z2M_OFFLINE  = 'z2m_offline';
 
     /**
      * @param array<string,mixed> $snapshot Keys: profile, enabled, active,
      *        connected, status_updated_at, last_event_at, last_processed_at,
-     *        pending, quarantine, units.
+     *        pending, quarantine, units, y opcionalmente `bridge` (array con
+     *        `state`/`state_at`) o `bridge_state`/`bridge_state_at`.
      * @return array{
      *   profile:string,state:string,healthy:bool,reason:?string,enabled:bool,
      *   active:?bool,connected:bool,status_age_seconds:?int,status_updated_at:?string,
      *   last_event_age_seconds:?int,last_event_at:?string,last_processed_at:?string,
-     *   pending:int,quarantine:int,units:array<string,mixed>
+     *   pending:int,quarantine:int,units:array<string,mixed>,
+     *   bridge_state:?string,bridge_state_at:?string,bridge_age_seconds:?int
      * }
      */
     public function resolve(array $snapshot, int $now, int $staleSeconds = 180): array
@@ -51,6 +54,12 @@ final class ZigbeePipelineHealth
         $quarantine = max(0, (int) ($snapshot['quarantine'] ?? 0));
         $statusAge = $this->ageSeconds($snapshot['status_updated_at'] ?? null, $now);
         $eventAge = $this->ageSeconds($snapshot['last_event_at'] ?? null, $now);
+
+        // F204: estado real de Zigbee2MQTT; ausente/null mantiene la compatibilidad.
+        $bridge = is_array($snapshot['bridge'] ?? null) ? $snapshot['bridge'] : [];
+        $bridgeState = $this->normalizeText($bridge['state'] ?? ($snapshot['bridge_state'] ?? null));
+        $bridgeStateAt = $this->normalizeText($bridge['state_at'] ?? ($snapshot['bridge_state_at'] ?? null));
+        $bridgeAge = $this->ageSeconds($bridgeStateAt, $now);
 
         $state = self::STATE_OK;
         $healthy = true;
@@ -77,6 +86,12 @@ final class ZigbeePipelineHealth
             $state = self::STATE_DISCONNECTED;
             $healthy = false;
             $reason = 'ingress_disconnected';
+        } elseif ($bridgeState !== null && strtolower($bridgeState) === 'offline') {
+            // F204: el ingress sigue conectado al broker pero Zigbee2MQTT está
+            // caído (`bridge/state = offline`); los sensores no pueden llegar.
+            $state = self::STATE_Z2M_OFFLINE;
+            $healthy = false;
+            $reason = 'z2m_offline';
         } elseif ($pending > 0 && $statusAge !== null && $statusAge > $staleSeconds) {
             // The process is alive but has stopped draining its queue.
             $state = self::STATE_STALE;
@@ -100,7 +115,19 @@ final class ZigbeePipelineHealth
             'pending' => $pending,
             'quarantine' => $quarantine,
             'units' => is_array($snapshot['units'] ?? null) ? $snapshot['units'] : [],
+            'bridge_state' => $bridgeState,
+            'bridge_state_at' => $bridgeStateAt,
+            'bridge_age_seconds' => $bridgeAge,
         ];
+    }
+
+    private function normalizeText(mixed $value): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        $trimmed = trim($value);
+        return $trimmed === '' ? null : $trimmed;
     }
 
     private function ageSeconds(mixed $value, int $now): ?int

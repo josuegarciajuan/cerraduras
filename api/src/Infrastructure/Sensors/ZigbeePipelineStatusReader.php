@@ -60,49 +60,72 @@ final class ZigbeePipelineStatusReader
      */
     private function readRuntime(string $profile, array $entry): array
     {
-        $ingress = $this->statusFile((string) ($entry['ingress_status_file'] ?? ''));
+        $ingressPath = (string) ($entry['ingress_status_file'] ?? '');
+        $ingress = $this->statusFile($ingressPath);
         $spool = $this->statusFile((string) ($entry['spool_status_file'] ?? ''));
+        $bridge = $this->bridgeForIngress($ingressPath, $ingress);
         $enabled = (bool) ($entry['enabled'] ?? true);
         return $this->snapshot($profile, $enabled, [
             'ingress' => (string) ($entry['ingress_unit'] ?? ''),
             'spool' => (string) ($entry['spool_unit'] ?? ''),
-        ], $ingress, $spool);
+        ], $ingress, $spool, $bridge);
     }
 
     /** @return array<string,mixed> */
     private function readProd(): array
     {
-        $ingress = $this->statusFile($this->configPath('ZIGBEE_INGRESS_STATUS_FILE', 'run/zigbee-ingress-status.json'));
+        $ingressPath = $this->configPath('ZIGBEE_INGRESS_STATUS_FILE', 'run/zigbee-ingress-status.json');
+        $ingress = $this->statusFile($ingressPath);
         $spool = $this->statusFile($this->configPath('ZIGBEE_SPOOL_STATUS_FILE', 'run/zigbee-spool-status.json'));
+        $bridge = $this->bridgeForIngress($ingressPath, $ingress);
         $enabled = Config::getBool('ZIGBEE_INGRESS_ENABLED', false)
             || Config::getBool('ZIGBEE_SPOOL_ENABLED', false);
 
         return $this->snapshot('prod', $enabled, [
             'ingress' => 'cerraduras-zigbee-ingress',
             'spool' => 'cerraduras-zigbee-spool',
-        ], $ingress, $spool);
+        ], $ingress, $spool, $bridge);
     }
 
     /** @return array<string,mixed> */
     private function readDev(): array
     {
-        $ingress = $this->statusFile('run/zigbee-ingress-status-dev.json');
+        $ingressPath = 'run/zigbee-ingress-status-dev.json';
+        $ingress = $this->statusFile($ingressPath);
         $spool = $this->statusFile('run/zigbee-spool-status-dev.json');
+        $bridge = $this->bridgeForIngress($ingressPath, $ingress);
         $enabled = is_file($this->devEnvFile) || $ingress !== null || $spool !== null;
 
         return $this->snapshot('dev', $enabled, [
             'ingress' => 'cerraduras-zigbee-ingress-dev',
             'spool' => 'cerraduras-zigbee-spool-dev',
-        ], $ingress, $spool);
+        ], $ingress, $spool, $bridge);
+    }
+
+    /**
+     * F204: estado real de Zigbee2MQTT (bridge-watch), derivado del fichero de
+     * estado del ingress. Si el ingress no existe, no se lee el bridge.
+     *
+     * @param array<string,mixed>|null $ingress
+     * @return array<string,mixed>|null
+     */
+    private function bridgeForIngress(string $ingressPath, ?array $ingress): ?array
+    {
+        if ($ingress === null || trim($ingressPath) === '') {
+            return null;
+        }
+        $bridgePath = \App\Infrastructure\Zigbee\ZigbeeAntennaConnectivityService::bridgeFileFor($ingressPath);
+        return $bridgePath === '' ? null : $this->statusFile($bridgePath);
     }
 
     /**
      * @param array<string,string> $units
      * @param array<string,mixed>|null $ingress
      * @param array<string,mixed>|null $spool
+     * @param array<string,mixed>|null $bridge
      * @return array<string,mixed>
      */
-    private function snapshot(string $profile, bool $enabled, array $units, ?array $ingress, ?array $spool): array
+    private function snapshot(string $profile, bool $enabled, array $units, ?array $ingress, ?array $spool, ?array $bridge = null): array
     {
         $unitStates = [];
         foreach ($units as $name => $unit) {
@@ -141,6 +164,7 @@ final class ZigbeePipelineStatusReader
             'pending' => $pending,
             'quarantine' => $quarantine,
             'units' => $unitStates,
+            'bridge' => $bridge,
         ];
     }
 
