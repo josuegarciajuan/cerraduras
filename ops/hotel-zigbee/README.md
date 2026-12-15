@@ -10,7 +10,8 @@ Demonio `zigbee-watchdog` (systemd) que cada 15 s observa en el nodo
 - Estado retenido `zigbee2mqtt/bridge/state` en Mosquitto local
   (`zigbee-local-mosquitto-1`), leyendo credenciales de
   `/opt/cerraduras-zigbee/.env`. Si no puede leer el broker, el estado es
-  `unknown` (no se trata como `offline` confirmado hasta pasar la gracia).
+  `unknown` con su motivo (`broker_down`, `sub_error`, `timeout`, `parse_error`)
+  y se trata aparte (ver más abajo).
 - TCP al adaptador Dongle-M (`ZIGBEE_ADAPTER_HOST:ZIGBEE_ADAPTER_PORT`, def.
   `192.168.1.7:6638`).
 
@@ -19,26 +20,49 @@ Tuya**.
 
 ## Escalera de recuperación
 
-Si el pipeline no está sano (bridge no `online` o contenedor no `Running`)
+Si el pipeline no está sano (bridge `offline` o contenedor no `Running`)
 durante `--grace` (def. 60 s):
 
 1. `restart_container`: `docker restart` del contenedor Z2M (máx. 2/hora).
-   Si detecta bucle de reinicios (`RestartCount` +3 en 10 min o `StartedAt`
-   cambiando repetidamente) hace `docker stop`, espera `--loop-pause` (60 s) y
-   `docker start`.
+   Si detecta bucle de reinicios (2 reinicios en 120 s o `StartedAt` cambiando
+   dos veces) hace `docker stop`, espera `--loop-pause` (60 s) y `docker start`.
+   Después espera **90 s** de estabilización.
 2. `reboot_mg24`: reinicio del NCP MG24 vía panel del Dongle-M (máx. 2/hora).
+   Después espera **120 s**.
 3. `reboot_all`: reinicio completo del Dongle-M (máx. 1 cada 30 min).
-4. `needs_physical`: no repite más durante `--long-cooldown` (3600 s), registra
-   motivo y sigue monitorizando. Si el bridge vuelve solo, pasa a `ok` y
-   resetea contadores.
+   Después espera **240 s** (el Dongle tardó ~2 min en el incidente real).
+4. `needs_physical`: espera corta de `--long-cooldown` (def. 300 s), registra
+   motivo y pasa a reintentar `reboot_all` cuando la cuota lo permite. No
+   martillea el Dongle.
 
-Entre acciones hay un intervalo mínimo (`--min-action-interval`, def. 30 s).
+Los tiempos de estabilización tienen flags propios (`--restart-stabilization`,
+`--mg24-stabilization`, `--reboot-all-stabilization`) y la espera mínima entre
+acciones es `--min-action-interval` (def. 30 s).
+
+### Bridge `unknown` (diagnóstico, sin escalar al Dongle)
+
+Un `unknown` significa que no se pudo leer el broker, **no** que Zigbee2MQTT haya
+caído. Por eso no aplica la escalera anterior:
+
+- No escala a `reboot_mg24` ni `reboot_all` jamás.
+- Si el broker está caído (`broker_down`) o el TCP no responde, no actúa.
+- Si tras `--unknown-grace` (def. 300 s) el contenedor Z2M sigue corriendo, el
+  broker está vivo y el TCP responde, permite **un único** `docker restart` de
+  diagnóstico y después solo monitoriza.
+
+### Recuperación
+
+- Se exige `bridge/state = online` sostenido `--online-stable` (def. 120 s)
+  para declarar `ok` y reiniciar la etapa. Un parpadeo no borra la etapa.
+- Los intentos caducan por tiempo (1 h); no se borran al recuperar, así que la
+  cuota por hora se respeta.
 
 ## Ficheros y comandos
 
 - Estado JSON atómico (0644): `/var/lib/cerraduras-zigbee-watchdog/state.json`
   (`updated_at`, `state` `ok|recovering|needs_physical`, `bridge_state`,
-  `container`, `adapter_tcp_ok`, `attempts`, `last_action`, `last_error`).
+  `unknown_reason`, `broker_running`, `container`, `adapter_tcp_ok`,
+  `attempts`, `last_action`, `last_error`, `stage`, `healthy_since`).
 - Logs: `journalctl -u cerraduras-zigbee-watchdog -f`
 - Estado: `systemctl status cerraduras-zigbee-watchdog`
 - Fichero de estado: `cat /var/lib/cerraduras-zigbee-watchdog/state.json`

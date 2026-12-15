@@ -812,11 +812,18 @@ estado es `FAILED`, visible en el panel.
   `zigbee-local-zigbee2mqtt-1`, el estado retenido `bridge/state` en el broker
   local y el TCP del Dongle-M (`ZIGBEE_ADAPTER_HOST:6638`). Estado en
   `/var/lib/cerraduras-zigbee-watchdog/state.json`.
-- Escalera tras `--grace` (60 s) sin pipeline sano: `restart_container`
-  (máx. 2/hora); si detecta bucle de reinicios, `docker stop` + pausa de 60 s +
-  `docker start`; después `reboot_mg24` (máx. 2/hora), `reboot_all` (máx. 1
-  cada 30 min) y, agotado, `needs_physical` con cooldown largo (1 h) sin
-  repetir acciones. Al volver `online` + `Running=true` se resetea a `ok`.
+- Escalera tras `--grace` (60 s) sin pipeline sano (`bridge/state=offline` o
+  contenedor caído): `restart_container` (máx. 2/hora) con espera de 90 s; si
+  detecta bucle de reinicios (2 en 120 s), `docker stop` + pausa de 60 s +
+  `docker start`; después `reboot_mg24` (máx. 2/hora) con 120 s; `reboot_all`
+  (máx. 1 cada 30 min) con 240 s; y, agotado, `needs_physical` con cooldown
+  corto (300 s) tras el cual se reintenta `reboot_all` si la cuota lo permite.
+  La recuperación exige `online` sostenido 120 s y los intentos caducan por
+  tiempo (1 h), sin borrarse al recuperar.
+- `bridge/state=unknown` (no se pudo leer el broker) es solo diagnóstico: no
+  escala al Dongle. Si el broker está caído o el TCP no responde no actúa; tras
+  5 min de `unknown` con Z2M corriendo, broker vivo y TCP correcto permite un
+  único `docker restart` y luego solo monitoriza.
 - Contraseña del panel Dongle-M en `/etc/cerraduras/dongle-m.pass` (0600);
   `dongle_ctrl.py info|reboot mg24|esp32|all` (alias `DEVICE`).
 - El estado `bridge/state` también se expone en `health/deep`

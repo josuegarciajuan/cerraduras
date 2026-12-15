@@ -29490,3 +29490,19 @@ migración `0174` es aditiva; las filas anteriores quedan con las columnas a
 - `python3 -m unittest discover -s ops/hotel-zigbee -p 'test_*.py'`.
 - En vivo: `health/deep` del VPS con el bridge offline → `degraded` y
   `prod: z2m_offline`.
+
+### F204.1 — Escalera afinada y `unknown` como diagnóstico
+
+- `_stabilization_remaining()` calcula la espera pendiente según la última
+  acción de `attempts` (90/120/240 s). El cooldown largo es de 300 s y al
+  vencer se reanuda en la etapa `reboot_all` respetando la cuota de 30 min
+  (`quota_reboot_all` mientras no toque).
+- `_detect_loop()` detecta bucle con 2 reinicios en 120 s (o dos cambios de
+  `StartedAt`).
+- `observe()` añade `broker_running` y `bridge_unknown_reason`; `decide()` trata
+  `bridge_state=unknown` en su propia rama: `unknown_hold` → `unknown_broker_down`
+  / `unknown_adapter_unreachable` → un único `restart_container`
+  (`unknown_restart`) → `unknown_diagnostic`. Nunca emite `reboot_mg24` ni
+  `reboot_all`.
+- `_prune_attempts()` retira intentos de más de 1 h; la recuperación exige
+  `online_stable_seconds` (120 s) y no borra `attempts`.

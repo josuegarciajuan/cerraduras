@@ -12987,3 +12987,15 @@ Cada tarea es pequeña, verificable y trazable. Checkpoint en `api/bin/verify-f1
 - **TSK-F204-10.** (RF-F204.6) Pruebas Python de `decide()`, cifrado y digest.
 - **TSK-F204-11.** (RF-F204.3) Verificación en vivo: `health/deep` degraded con
   `prod: z2m_offline`; despliegue del watchdog en el hotel.
+
+### Fase F204.1 — Escalera afinada
+
+- **TSK-F204-12.** (RF-F204.9) Espera de estabilización por acción (90/120/240 s)
+  y cooldown largo de 300 s con reintento de `reboot_all` según cuota.
+- **TSK-F204-13.** (RF-F204.9) Detección de bucle con 2 reinicios en 120 s.
+- **TSK-F204-14.** (RF-F204.10) Rama `unknown` de diagnóstico: motivo, broker,
+  TCP y único restart; nunca Dongle.
+- **TSK-F204-15.** (RF-F204.11) Caducidad de intentos por tiempo y recuperación
+  con `online` sostenido de 120 s.
+- **TSK-F204-16.** (RF-F204.9…RF-F204.11) Tests unittest de la nueva escalera,
+  `unknown`, parpadeo y caducidad; actualización de README y `docs/ops-zigbee.md`.
